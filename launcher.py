@@ -2,6 +2,8 @@ import json
 import math
 import os
 import queue
+import re
+from weakref import WeakKeyDictionary
 import sys
 import threading
 import webbrowser
@@ -24,16 +26,83 @@ GREEN, YELLOW, RED = "#58E893", "#FFCE67", "#FF807D"
 INVITE = "Play GTA 6 Multiplayer with LeonidaNet Launcher! Download & updates: https://t.me/nok01101"
 
 
-def label(parent, text, size=14, color=TEXT, bold=False, **kwargs):
-    return ctk.CTkLabel(parent, text=text, text_color=color, anchor="w",
-                        font=("Roboto", size, "bold" if bold else "normal"), **kwargs)
+network.VERSION = "1.0.5"
 
-
-def button(parent, text, command, primary=False, **kwargs):
-    return ctk.CTkButton(parent, text=text, command=command, height=37, corner_radius=8,
-                         fg_color=ACCENT if primary else "#271C39",
-                         hover_color="#FF559F" if primary else LINE,
-                         text_color=BG if primary else TEXT, font=("Roboto", 14, "bold"), **kwargs)
+RU = {
+    "Play": "Играть",
+    "Install Build": "Установка сборки",
+    "GTA VI Co-Op Launcher": "Лаунчер совместной игры GTA VI",
+    "Player nickname": "Ник игрока",
+    "Game folder": "Папка игры",
+    "Browse…": "Обзор…",
+    "↻  Refresh": "↻  Обновить",
+    "Settings · Game executable…": "Выбрать файл запуска…",
+    "Larp Preset:": "Профиль Larp:",
+    "Relay servers": "Релейные серверы",
+    "Server #{}": "Сервер №{}",
+    "●   Checking…": "●   Проверка…",
+    "Checking…": "Проверка…",
+    "Tools": "Инструменты",
+    "Play Offline (With Mod)": "Играть оффлайн (с модом)",
+    "Clear DX12 Cache": "Очистить кэш DX12",
+    "Force Close GTA": "Закрыть GTA",
+    "Install Menyoo from Install Build, then play offline or choose a relay server.": "Установите Menyoo на вкладке «Установка сборки», затем играйте оффлайн или выберите релейный сервер.",
+    "Use local ZIP or folder…": "Выбрать ZIP или папку…",
+    "Checking for updates…": "Поиск обновлений…",
+    "Update check unavailable": "Не удалось проверить обновления",
+    "Up to date": "Установлена последняя версия",
+    "Update": "Обновить",
+    "Copy Invite": "Скопировать приглашение",
+    "Copied!": "Скопировано!",
+    "Donate": "Поддержать",
+    "Loading…": "Загрузка…",
+    "Runner": "Среда запуска",
+    "Build": "Сборка",
+    "Install folder": "Папка установки",
+    "GTA game data folder": "Папка с данными GTA",
+    "Download & Install Build + Menyoo": "Скачать и установить сборку с Menyoo",
+    "Select a runner build, install folder and GTA game data folder.": "Выберите сборку, папку установки и папку с данными GTA.",
+    "This community link is currently unavailable.": "Ссылка на сообщество сейчас недоступна.",
+    "No default browser is available.": "Браузер по умолчанию недоступен.",
+    "Select game or runner folder": "Выберите папку игры или среды запуска",
+    "Game folder saved.": "Папка игры сохранена.",
+    "Choose the Windows game executable": "Выберите файл запуска игры для Windows",
+    "Game executable or script": "Файл запуска или скрипт",
+    "Select GTA game data folder containing game_scarlett_master.exe": "Выберите папку с данными GTA, содержащую game_scarlett_master.exe",
+    "Game started offline with Menyoo.": "Игра запущена оффлайн с Menyoo.",
+    "Preparing Menyoo…": "Подготовка Menyoo…",
+    "Local Menyoo install": "Локальная установка Menyoo",
+    "Choose Yes for a ZIP or No for an extracted folder.": "Нажмите «Да», чтобы выбрать ZIP, или «Нет», чтобы выбрать распакованную папку.",
+    "Menyoo archive": "Архив Menyoo",
+    "Folder containing dxgi.dll": "Папка с файлом dxgi.dll",
+    "Ready. Play offline or choose a relay server.": "Готово. Играйте оффлайн или выберите релейный сервер.",
+    "Preparing Menyoo download…": "Подготовка к загрузке Menyoo…",
+    "Reading local Menyoo files…": "Чтение локальных файлов Menyoo…",
+    "Clearing shader and pipeline caches…": "Очистка кэша шейдеров и конвейеров…",
+    "  ✓  Cache cleanup complete  ": "  ✓  Кэш очищен  ",
+    "Closing game processes…": "Завершение процессов игры…",
+    "No matching game process is running.": "Активные процессы игры не найдены.",
+    "Run LeonidaNet.exe to apply a launcher update.": "Запустите LeonidaNet.exe для обновления лаунчера.",
+    "Downloading launcher update…": "Загрузка обновления лаунчера…",
+    "Finishing the current operation before closing…": "Завершение текущей операции перед выходом…",
+    "In Menyoo’s Online menu, keep “Proximity Traffic & NPC Sync” off. Version 3.3.7 controls it in-game.": "В меню Online в Menyoo оставьте «Proximity Traffic & NPC Sync» выключенным. В версии 3.3.7 этот параметр меняется в игре.",
+    "{} and Menyoo installed. Choose a relay server to play.": "{} и Menyoo установлены. Выберите релейный сервер для игры.",
+    "Downloading {}…": "Загрузка {}…",
+    "Couldn’t copy the invite: {}": "Не удалось скопировать приглашение: {}",
+    "Play will start {}.": "Для запуска выбран файл {}.",
+    "●   Scheduled": "●   По расписанию",
+    "●   Offline": "●   Не в сети",
+    "●   {} ms": "●   {} мс",
+    "Game started. Open F7 → Online to use Server #{}.": "Игра запущена. Для подключения к серверу №{} откройте F7 → Online.",
+    "Ready. Play offline or choose a relay server. Backup: {}": "Готово. Играйте оффлайн или выберите релейный сервер. Резервная копия: {}",
+    "DX12 cache cleared. {} files removed, {} entries skipped.": "Кэш DX12 очищен. Удалено файлов: {}. Пропущено: {}.",
+    "Closed {} game processes. Access denied for {}.": "Завершено процессов игры: {}. Отказано в доступе: {}.",
+    "Update Available ({})": "Доступно обновление ({})",
+    "Enter nickname": "Введите ник",
+    "Select a folder": "Выберите папку",
+}
+PATTERNS = [(re.compile("(.*?)".join(re.escape(part) for part in key.split("{}")), re.S), value)
+            for key, value in RU.items() if "{}" in key]
 
 
 def footer_icon(key):
@@ -80,6 +149,68 @@ class Coast(Canvas):
 
 
 class Launcher(ctk.CTk):
+    def label(self, parent, text, size=14, color=TEXT, bold=False, **kwargs):
+        widget = ctk.CTkLabel(parent, text=text, text_color=color, anchor="w",
+                            font=("Roboto", size, "bold" if bold else "normal"), **kwargs)
+        self.set_text(widget, text)
+        return widget
+
+
+    def button(self, parent, text, command, primary=False, **kwargs):
+        widget = ctk.CTkButton(parent, text=text, command=command, height=37, corner_radius=8,
+                             fg_color=ACCENT if primary else "#271C39",
+                             hover_color="#FF559F" if primary else LINE,
+                             text_color=BG if primary else TEXT, font=("Roboto", 14, "bold"), **kwargs)
+        self.set_text(widget, text)
+        return widget
+
+
+    def tr(self, text):
+        if self.language == "ru":
+            if text in RU:
+                return RU[text]
+            if "  ·  " in text:
+                prefix, status = text.split("  ·  ", 1)
+                return prefix + "  ·  " + self.tr(status)
+            for pattern, translation in PATTERNS:
+                match = pattern.fullmatch(text)
+                if match:
+                    return translation.format(*match.groups())
+        return text
+
+    def set_text(self, widget, text, **options):
+        self.captions[widget] = text
+        widget.configure(text=self.tr(text), **options)
+
+    def apply_language(self):
+        self.title("LeonidaNet — " + self.tr("GTA VI Co-Op Launcher"))
+        for widget, text in self.captions.items():
+            widget.configure(text=self.tr(text))
+        for menu in (self.runner_menu, self.build_menu):
+            if menu.get() in ("Loading…", RU["Loading…"]):
+                placeholder = self.tr("Loading…")
+                menu.configure(values=[placeholder])
+                menu.set(placeholder)
+        self.language_button.set(self.language.upper())
+
+    def switch_language(self, value):
+        old = self.language
+        active = self.tabs.get()
+        self.language = self.settings["language"] = value.lower()
+        for key in ("Play", "Install Build"):
+            previous = RU[key] if old == "ru" else key
+            current = self.tr(key)
+            if previous != current:
+                self.tabs.rename(previous, current)
+            if previous == active:
+                selected = current
+        self.tabs.set(selected)
+        self.apply_language()
+        try:
+            game.save_preferences(self.settings)
+        except OSError as exc:
+            self.error(str(exc))
+
     def __init__(self, settings, start_services=True):
         super().__init__()
         self.title("LeonidaNet — GTA VI Co-Op Launcher")
@@ -88,6 +219,8 @@ class Launcher(ctk.CTk):
         self.geometry("960x700")
         self.minsize(790, 560)
         self.settings = settings
+        self.language = settings["language"] = "en" if settings.get("language") == "en" else "ru"
+        self.captions = WeakKeyDictionary()
         self.links = dict(game.FOOTER_URLS)
         self.events = queue.Queue()
         self.pending_save = None
@@ -115,51 +248,54 @@ class Launcher(ctk.CTk):
         mast = ctk.CTkFrame(content, fg_color=BG)
         mast.grid(row=0, column=0, sticky="ew", pady=(0, 16))
         mast.grid_columnconfigure(0, weight=1)
-        label(mast, "LeonidaNet", 38, bold=True).grid(row=0, column=0, sticky="w")
-        label(mast, "GTA VI Co-Op Launcher", 16, CYAN).grid(row=1, column=0, sticky="w")
+        self.label(mast, "LeonidaNet", 38, bold=True).grid(row=0, column=0, sticky="w")
+        self.label(mast, "GTA VI Co-Op Launcher", 16, CYAN).grid(row=1, column=0, sticky="w")
         Coast(mast).grid(row=0, column=1, rowspan=2, sticky="e")
+        self.language_button = ctk.CTkSegmentedButton(mast, values=["EN", "RU"], command=self.switch_language,
+                                                      width=76, height=26, dynamic_resizing=False)
+        self.language_button.grid(row=0, column=2, sticky="ne", padx=(8, 0))
         self.banner = ctk.CTkFrame(mast, fg_color="#25182F", border_color=LINE, border_width=1, corner_radius=8)
         self.banner.grid_columnconfigure(1, weight=1)
         ctk.CTkFrame(self.banner, width=3, height=1, fg_color=ACCENT, corner_radius=1).grid(
             row=0, column=0, sticky="ns", padx=(11, 0), pady=8)
-        self.banner_text = label(self.banner, "", 14, TEXT, wraplength=660, justify="left")
+        self.banner_text = self.label(self.banner, "", 14, TEXT, wraplength=660, justify="left")
         self.banner_text.grid(row=0, column=1, sticky="ew", padx=12, pady=6)
 
         shell = content
         self.tabs = ctk.CTkTabview(shell, fg_color=BG, anchor="w")
         self.tabs.grid(row=1, column=0, sticky="ew")
-        content = self.tabs.add("Play")
+        content = self.tabs.add(self.tr("Play"))
         content.grid_columnconfigure(0, weight=1)
-        self.build_page(self.tabs.add("Install Build"))
+        self.build_page(self.tabs.add(self.tr("Install Build")))
         profile = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12)
         profile.grid(row=1, column=0, sticky="ew")
         profile.grid_columnconfigure(1, weight=1)
-        label(profile, "Player nickname", 13, MUTED, True).grid(row=0, column=0, sticky="w", padx=16, pady=(11, 0))
-        label(profile, "Game folder", 13, MUTED, True).grid(row=0, column=1, sticky="w", padx=4, pady=(11, 0))
+        self.label(profile, "Player nickname", 13, MUTED, True).grid(row=0, column=0, sticky="w", padx=16, pady=(11, 0))
+        self.label(profile, "Game folder", 13, MUTED, True).grid(row=0, column=1, sticky="w", padx=4, pady=(11, 0))
         opts = dict(height=36, fg_color=BG, border_color=LINE, text_color=TEXT, corner_radius=7)
         self.name_input = ctk.CTkEntry(profile, textvariable=self.nickname, width=154, **opts)
         self.name_input.grid(row=1, column=0, padx=(16, 10), pady=(2, 14), sticky="ew")
         self.controls.append(self.name_input)
         self.folder_input = ctk.CTkEntry(profile, textvariable=self.folder, state="readonly", **opts)
         self.folder_input.grid(row=1, column=1, padx=4, pady=(2, 14), sticky="ew")
-        browse = button(profile, "Browse…", self.browse, width=84)
+        browse = self.button(profile, "Browse…", self.browse, width=84)
         browse.grid(row=1, column=2, padx=(4, 8), pady=(2, 14))
         self.controls.append(browse)
-        self.refresh_btn = button(profile, "↻  Refresh", self.refresh, width=100)
+        self.refresh_btn = self.button(profile, "↻  Refresh", self.refresh, width=100)
         self.refresh_btn.grid(row=1, column=3, padx=(0, 16), pady=(2, 14))
-        choose_exe = button(profile, "Settings · Game executable…", self.choose_executable)
+        choose_exe = self.button(profile, "Settings · Game executable…", self.choose_executable)
         choose_exe.grid(row=2, column=0, columnspan=2, padx=16, pady=(0, 10), sticky="w")
         self.controls.append(choose_exe)
         presets = ctk.CTkFrame(profile, fg_color="transparent")
         presets.grid(row=2, column=1, columnspan=3, sticky="e", padx=16, pady=(0, 10))
-        label(presets, "Larp Preset:", 13, MUTED, True).pack(side="left", padx=(0, 8))
+        self.label(presets, "Larp Preset:", 13, MUTED, True).pack(side="left", padx=(0, 8))
         selector = ctk.CTkSegmentedButton(presets, values=list(game.LARP_PRESETS.values()),
                                           command=self.change_preset, height=28)
         selector.set(game.LARP_PRESETS[self.settings.get("larp_preset", "series-s")])
         selector.pack(side="left")
         self.controls.append(selector)
 
-        label(content, "Relay servers", 23, bold=True).grid(row=2, column=0, sticky="w", pady=(20, 7))
+        self.label(content, "Relay servers", 23, bold=True).grid(row=2, column=0, sticky="w", pady=(20, 7))
         servers = ctk.CTkFrame(content, fg_color=BG)
         servers.grid(row=3, column=0, sticky="ew")
         for i, port in enumerate(game.PORTS):
@@ -167,49 +303,50 @@ class Launcher(ctk.CTk):
             panel = ctk.CTkFrame(servers, fg_color=CARD, corner_radius=12, border_width=1, border_color=LINE)
             panel.grid(row=0, column=i, padx=(0 if i == 0 else 6, 0 if i == 2 else 6), sticky="nsew")
             panel.grid_columnconfigure(0, weight=1)
-            label(panel, f"Server #{i + 1}", 20, bold=True).grid(row=0, column=0, padx=16, pady=(13, 0), sticky="w")
-            label(panel, f"{game.HOST}:{port}", 13, MUTED).grid(row=1, column=0, padx=16, sticky="w")
-            status = label(panel, "●   Checking…", 14, MUTED, True)
+            self.label(panel, f"Server #{i + 1}", 20, bold=True).grid(row=0, column=0, padx=16, pady=(13, 0), sticky="w")
+            self.label(panel, f"{game.HOST}:{port}", 13, MUTED).grid(row=1, column=0, padx=16, sticky="w")
+            status = self.label(panel, "●   Checking…", 14, MUTED, True)
             status.grid(row=2, column=0, padx=16, pady=(6, 5), sticky="w")
-            play = button(panel, "Play", lambda p=port: self.play(p))
+            play = self.button(panel, "Play", lambda p=port: self.play(p))
             play.grid(row=3, column=0, padx=16, pady=(2, 15), sticky="ew")
             self.controls.append(play)
             self.cards[port] = status
-        label(content, "In Menyoo’s Online menu, keep “Proximity Traffic & NPC Sync” off. "
+        self.label(content, "In Menyoo’s Online menu, keep “Proximity Traffic & NPC Sync” off. "
               "Version 3.3.7 controls it in-game.", 13, MUTED, wraplength=690).grid(
                   row=4, column=0, sticky="w", pady=(7, 0))
 
-        label(content, "Tools", 22, bold=True).grid(row=5, column=0, sticky="w", pady=(14, 6))
+        self.label(content, "Tools", 22, bold=True).grid(row=5, column=0, sticky="w", pady=(14, 6))
         tools = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12)
         tools.grid(row=6, column=0, sticky="ew")
         for i, (name, action) in enumerate((("Play Offline (With Mod)", self.play), ("Clear DX12 Cache", self.clear),
                                               ("Force Close GTA", self.force_close))):
             tools.grid_columnconfigure(i, weight=1, uniform="tool")
-            control = button(tools, name, action, primary=(i == 0))
+            control = self.button(tools, name, action, primary=(i == 0))
             control.grid(row=0, column=i, sticky="ew", padx=(12 if i == 0 else 5, 12 if i == 2 else 5), pady=12)
             self.controls.append(control)
-        self.notice = label(shell, "Install Menyoo from Install Build, then play offline or choose a relay server.", 14, MUTED, wraplength=700)
+        self.notice = self.label(shell, "Install Menyoo from Install Build, then play offline or choose a relay server.", 14, MUTED, wraplength=700)
         self.notice.grid(row=7, column=0, sticky="w", pady=(8, 0))
         self.progress = ctk.CTkProgressBar(shell, height=5, progress_color=CYAN)
         self.progress.grid(row=8, column=0, sticky="ew", pady=6)
         self.progress.set(0)
-        local = button(content, "Use local ZIP or folder…", self.local_install)
+        local = self.button(content, "Use local ZIP or folder…", self.local_install)
         local.grid(row=9, column=0, sticky="w")
         self.controls.append(local)
 
         footer = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=0)
         footer.grid(row=1, column=0, sticky="ew")
         footer.grid_columnconfigure(0, weight=1)
-        self.version = label(footer, f"v{network.VERSION}  ·  Checking for updates…", 13, MUTED)
+        self.version = self.label(footer, f"v{network.VERSION}  ·  Checking for updates…", 13, MUTED)
         self.version.grid(row=0, column=0, sticky="w", padx=(28, 4), pady=11)
-        self.update_btn = button(footer, "Update", self.update_launcher, primary=True)
-        self.invite_btn = button(footer, "Copy Invite", self.copy_invite, width=96)
+        self.update_btn = self.button(footer, "Update", self.update_launcher, primary=True)
+        self.invite_btn = self.button(footer, "Copy Invite", self.copy_invite, width=96)
         self.invite_btn.grid(row=0, column=2, padx=4, pady=8)
         for i, title in enumerate(("Telegram", "Discord", "Donate")):
             key = title.lower() + "_url"
-            button(footer, title, lambda k=key: self.open_link(k), width=104,
+            self.button(footer, title, lambda k=key: self.open_link(k), width=104,
                    image=footer_icon(key), compound="left").grid(
                        row=0, column=i+3, padx=(4, 18 if title == "Donate" else 4), pady=8)
+        self.apply_language()
         self.nickname.trace_add("write", self.name_changed)
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(40, self.drain)
@@ -224,19 +361,19 @@ class Launcher(ctk.CTk):
         self.runner_menu = ctk.CTkOptionMenu(page, values=["Loading…"], command=self.choose_runner)
         self.build_menu = ctk.CTkOptionMenu(page, values=["Loading…"])
         for row, (caption, menu) in enumerate((("Runner", self.runner_menu), ("Build", self.build_menu))):
-            label(page, caption).grid(row=row, column=0, sticky="w", padx=10)
+            self.label(page, caption).grid(row=row, column=0, sticky="w", padx=10)
             menu.grid(row=row, column=1, sticky="ew", pady=6)
             self.controls.append(menu)
         self.install_folder = StringVar(self)
         self.data_folder = StringVar(self)
         for row, (caption, var) in enumerate((("Install folder", self.install_folder),
                                               ("GTA game data folder", self.data_folder)), 2):
-            label(page, caption).grid(row=row, column=0, sticky="w", padx=10)
+            self.label(page, caption).grid(row=row, column=0, sticky="w", padx=10)
             ctk.CTkEntry(page, textvariable=var, state="readonly").grid(row=row, column=1, sticky="ew")
-            browse = button(page, "Browse…", lambda v=var, c=caption: self.pick_directory(v, c))
+            browse = self.button(page, "Browse…", lambda v=var, c=caption: self.pick_directory(v, c))
             browse.grid(row=row, column=2, padx=8, pady=6)
             self.controls.append(browse)
-        action = button(page, "Download & Install Build + Menyoo", self.install_build, primary=True)
+        action = self.button(page, "Download & Install Build + Menyoo", self.install_build, primary=True)
         action.grid(row=4, column=0, columnspan=3, pady=12)
         self.controls.append(action)
         manifest = Path(__file__).with_name("manifest.json")
@@ -250,7 +387,7 @@ class Launcher(ctk.CTk):
         self.build_menu.set(next(iter(self.builds)))
 
     def pick_directory(self, var, caption):
-        path = filedialog.askdirectory(parent=self, title=caption, mustexist=True)
+        path = filedialog.askdirectory(parent=self, title=self.tr(caption), mustexist=True)
         if path:
             var.set(path)
 
@@ -274,7 +411,7 @@ class Launcher(ctk.CTk):
         def ready(folder):
             self.settings.pop("executable", None)
             self.folder.set(str(folder))
-            self.tabs.set("Play")
+            self.tabs.set(self.tr("Play"))
             if self.save():
                 update((f"{title} and Menyoo installed. Choose a relay server to play.", 1))
 
@@ -286,7 +423,7 @@ class Launcher(ctk.CTk):
         self.refresh()
         self.worker(network.manifest, self.set_links, lambda _: None)
         self.worker(lambda: network.latest(self.settings["github_repo"]), self.checked_update,
-                    lambda e: self.version.configure(text=f"v{network.VERSION}  ·  Update check unavailable"))
+                    lambda e: self.set_text(self.version, f"v{network.VERSION}  ·  Update check unavailable"))
         if not self.folder.get():
             preset = self.settings.get("larp_preset", "series-s")
             self.worker(lambda: game.detect_game(preset), self.detected)
@@ -353,15 +490,15 @@ class Launcher(ctk.CTk):
             return
         if self.invite_reset is not None:
             self.after_cancel(self.invite_reset)
-        self.invite_btn.configure(text="Copied!")
+        self.set_text(self.invite_btn, "Copied!")
         self.invite_reset = self.after(1600, self.reset_invite)
 
     def reset_invite(self):
         self.invite_reset = None
-        self.invite_btn.configure(text="Copy Invite")
+        self.set_text(self.invite_btn, "Copy Invite")
 
     def show(self, text, color=CYAN):
-        self.notice.configure(text=text, text_color=color)
+        self.set_text(self.notice, text, text_color=color)
 
     def error(self, text):
         self.show(text, RED)
@@ -405,7 +542,7 @@ class Launcher(ctk.CTk):
             self.save()
 
     def browse(self):
-        path = filedialog.askdirectory(parent=self, title="Select game or runner folder", mustexist=True)
+        path = filedialog.askdirectory(parent=self, title=self.tr("Select game or runner folder"), mustexist=True)
         if path:
             try:
                 selected = game.locate(path, preset=self.settings.get("larp_preset", "series-s"))
@@ -418,9 +555,9 @@ class Launcher(ctk.CTk):
                 self.error(str(error))
 
     def choose_executable(self):
-        path = filedialog.askopenfilename(parent=self, title="Choose the Windows game executable",
+        path = filedialog.askopenfilename(parent=self, title=self.tr("Choose the Windows game executable"),
                                           initialdir=self.folder.get() or None,
-                                          filetypes=[("Game executable or script", ("*.exe", "*.cmd", "*.bat"))])
+                                          filetypes=[(self.tr("Game executable or script"), ("*.exe", "*.cmd", "*.bat"))])
         if path:
             exe = Path(path).resolve()
             folder = Path(self.folder.get()).resolve() if self.folder.get() else exe.parent
@@ -441,9 +578,9 @@ class Launcher(ctk.CTk):
             return
         self.pings.clear()
         self.status_pending = True
-        self.refresh_btn.configure(state="disabled", text="Checking…")
+        self.set_text(self.refresh_btn, "Checking…", state="disabled")
         for card in self.cards.values():
-            card.configure(text="●   Checking…", text_color=MUTED)
+            self.set_text(card, "●   Checking…", text_color=MUTED)
         self.worker(network.launch_status, self.received_status, lambda _: self.received_status(("", None)))
         report = lambda port, ms: self.events.put((self.ping_result, (port, ms)))
         self.worker(lambda: network.refresh(report), lambda _: None, self.ping_error)
@@ -452,7 +589,7 @@ class Launcher(ctk.CTk):
         banner, self.servers_live = result
         self.status_pending = False
         if banner:
-            self.banner_text.configure(text=banner)
+            self.set_text(self.banner_text, banner)
             self.banner.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
         else:
             self.banner.grid_remove()
@@ -479,11 +616,11 @@ class Launcher(ctk.CTk):
         else:
             text = f"{ms:.1f} ms"
             color = RED if ms > 150 else (YELLOW if ms >= 80 else GREEN)
-        self.cards[port].configure(text=f"●   {text}", text_color=color)
+        self.set_text(self.cards[port], f"●   {text}", text_color=color)
 
     def finish_refresh_if_ready(self):
         if not self.status_pending and len(self.pings) == len(self.cards):
-            self.refresh_btn.configure(state="normal", text="↻  Refresh")
+            self.set_text(self.refresh_btn, "↻  Refresh", state="normal")
 
     def busy_state(self, busy):
         self.busy = busy
@@ -517,7 +654,7 @@ class Launcher(ctk.CTk):
             try:
                 if game.needs_data(selected):
                     data = filedialog.askdirectory(parent=self, mustexist=True,
-                        title="Select GTA game data folder containing game_scarlett_master.exe")
+                        title=self.tr("Select GTA game data folder containing game_scarlett_master.exe"))
                     if not data:
                         return
                     game.configure_data(selected.folder, data)
@@ -535,11 +672,11 @@ class Launcher(ctk.CTk):
                            lambda _: self.show(message))
 
     def local_install(self):
-        choice = messagebox.askyesnocancel("Local Menyoo install", "Choose Yes for a ZIP or No for an extracted folder.", parent=self)
+        choice = messagebox.askyesnocancel(self.tr("Local Menyoo install"), self.tr("Choose Yes for a ZIP or No for an extracted folder."), parent=self)
         if choice is None:
             return
-        path = (filedialog.askopenfilename(parent=self, filetypes=[("Menyoo archive", "*.zip")]) if choice
-                else filedialog.askdirectory(parent=self, title="Folder containing dxgi.dll"))
+        path = (filedialog.askopenfilename(parent=self, filetypes=[(self.tr("Menyoo archive"), "*.zip")]) if choice
+                else filedialog.askdirectory(parent=self, title=self.tr("Folder containing dxgi.dll")))
         if path:
             self.reinstall(Path(path))
 
@@ -579,6 +716,7 @@ class Launcher(ctk.CTk):
         self.show(f"DX12 cache cleared. {removed} files removed, {skipped} entries skipped.")
         toast = ctk.CTkLabel(self, text="  ✓  Cache cleanup complete  ", fg_color=ACCENT, text_color=BG,
                              height=36, corner_radius=8, font=("Roboto", 14, "bold"))
+        self.set_text(toast, "  ✓  Cache cleanup complete  ")
         toast.place(relx=0.98, rely=0.03, anchor="ne")
         self.after(3500, toast.destroy)
 
@@ -594,11 +732,11 @@ class Launcher(ctk.CTk):
     def checked_update(self, result):
         self.asset, message = result
         if self.asset:
-            self.version.configure(text=f"v{network.VERSION}")
-            self.update_btn.configure(text=f"Update Available ({message})")
+            self.set_text(self.version, f"v{network.VERSION}")
+            self.set_text(self.update_btn, f"Update Available ({message})")
             self.update_btn.grid(row=0, column=1, padx=4)
         else:
-            self.version.configure(text=f"v{network.VERSION}  ·  {message}")
+            self.set_text(self.version, f"v{network.VERSION}  ·  {message}")
 
     def update_launcher(self):
         if not getattr(sys, "frozen", False):
@@ -632,7 +770,11 @@ if __name__ == "__main__":
     ctk.set_appearance_mode("dark")
     if sys.argv[1:] == ["--self-test"]:
         from smoke import verify
-        verify(Launcher)
+        # The existing smoke checks assert English status messages.
+        def english_launcher(settings, **options):
+            return Launcher(dict(settings, language="en"), **options)
+
+        verify(english_launcher)
     else:
         try:
             Launcher(game.preferences()).mainloop()
