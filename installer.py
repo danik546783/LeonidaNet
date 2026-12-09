@@ -14,7 +14,15 @@ from urllib.parse import urlsplit
 import game
 
 
-def install_build(title, build, destination, data, player, port, preset, config, report):
+def install_build(title, build, destination, data, player, port, preset, config, report,
+                  *, install_runner=True, install_mod=True):
+    root = Path(destination).resolve()
+    if not install_runner:
+        if not install_mod:
+            raise ValueError("Select at least one component to install.")
+        mod_dir = root / "bin" if (root / "bin" / "larp.exe").is_file() else root
+        install_mod_files(mod_dir, player, port, report, config=config)
+        return root
     url = build["url"]
     parts = urlsplit(url)
     origins = {"Larp": ("github.com", "/larpcity/larp/releases/download/"),
@@ -24,7 +32,6 @@ def install_build(title, build, destination, data, player, port, preset, config,
     if (parts.scheme != "https" or parts.netloc != host or not parts.path.startswith(prefix)
             or not (standalone or parts.path.lower().endswith(".zip"))):
         raise ValueError("Invalid runner release URL.")
-    root = Path(destination).resolve()
     if not (Path(data) / "game_scarlett_master.exe").is_file():
         raise ValueError("Choose the GTA data folder containing game_scarlett_master.exe.")
     with tempfile.TemporaryDirectory(dir=root, prefix=".leonidanet-") as tmp:
@@ -66,7 +73,8 @@ def install_build(title, build, destination, data, player, port, preset, config,
             stage = roots.pop()
         selected = game.locate(stage, preset=preset)
         game.configure_data(stage, data)
-        install(selected, player, port, lambda msg, pct: report(msg, .5 + .49*pct), config=config)
+        if install_mod:
+            install(selected, player, port, lambda msg, pct: report(msg, .5 + .49*pct), config=config)
         entries = list(stage.iterdir())
         if any(os.path.lexists(root / entry.name) for entry in entries):
             raise ValueError("Runner files already exist here. Choose a fresh install folder.")
@@ -137,6 +145,10 @@ def unpack(archive, stage):
 
 
 def install(selected, player, port, report, *, config=None, local=None):
+    return install_mod_files(selected.mod_dir, player, port, report, config=config, local=local)
+
+
+def install_mod_files(root, player, port, report, *, config=None, local=None):
     game.nickname(player)
     with tempfile.TemporaryDirectory(prefix="LeonidaNet-stage-") as tmp:
         stage = Path(tmp) / "payload"
@@ -150,7 +162,6 @@ def install(selected, player, port, report, *, config=None, local=None):
             unpack(archive, stage)
         if not (stage / "dxgi.dll").is_file() or not (stage / game.INI).is_file():
             raise ValueError("Select the Menyoo archive or folder containing dxgi.dll and menyooStuff.")
-        root = selected.mod_dir
         if local and local.is_dir() and (root.is_relative_to(local) or local.is_relative_to(root)):
             raise ValueError("Choose a source folder separate from the game installation.")
         payload = [p.relative_to(stage) for p in (stage / "menyooStuff").rglob("*") if p.is_file()]

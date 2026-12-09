@@ -26,7 +26,7 @@ GREEN, YELLOW, RED = "#58E893", "#FFCE67", "#FF807D"
 INVITE = "Play GTA 6 Multiplayer with LeonidaNet Launcher! Download & updates: https://t.me/nok01101"
 
 
-network.VERSION = "1.0.6"
+network.VERSION = "1.0.7"
 
 RU = {
     "Play": "Играть",
@@ -68,7 +68,13 @@ RU = {
     "Build": "Сборка",
     "Install folder": "Папка установки",
     "GTA game data folder": "Папка с данными GTA",
-    "Download & Install Build + Menyoo": "Скачать и установить сборку с Menyoo",
+    "Install Runner (Larp / Darner)": "Установить сборку (Larp / Darner)",
+    "Install Menyoo DX12 Mod": "Установить мод Menyoo DX12",
+    "Install selected components": "Установить выбранные компоненты",
+    "Select at least one component to install.": "Выберите хотя бы один компонент для установки.",
+    "Choose the install folder.": "Выберите папку установки.",
+    "Runner installed ({}).": "Сборка установлена ({}).",
+    "Menyoo DX12 installed.": "Мод Menyoo DX12 установлен.",
     "Select a runner build, install folder and GTA game data folder.": "Выберите сборку, папку установки и папку с данными GTA.",
     "This community link is currently unavailable.": "Ссылка на сообщество сейчас недоступна.",
     "No default browser is available.": "Браузер по умолчанию недоступен.",
@@ -383,8 +389,16 @@ class Launcher(ctk.CTk):
             browse = self.button(page, "Browse…", lambda v=var, c=caption: self.pick_directory(v, c))
             browse.grid(row=row, column=2, padx=8, pady=6)
             self.controls.append(browse)
-        action = self.button(page, "Download & Install Build + Menyoo", self.install_build, primary=True)
-        action.grid(row=4, column=0, columnspan=3, pady=12)
+        self.runner_check = ctk.CTkCheckBox(page, text="")
+        self.mod_check = ctk.CTkCheckBox(page, text="")
+        for row, (check, caption) in enumerate(((self.runner_check, "Install Runner (Larp / Darner)"),
+                                               (self.mod_check, "Install Menyoo DX12 Mod")), 4):
+            self.set_text(check, caption)
+            check.select()
+            check.grid(row=row, column=0, columnspan=3, sticky="w", padx=10, pady=4)
+            self.controls.append(check)
+        action = self.button(page, "Install selected components", self.install_build, primary=True)
+        action.grid(row=6, column=0, columnspan=3, pady=12)
         self.controls.append(action)
         manifest = Path(__file__).with_name("manifest.json")
         if manifest.is_file():
@@ -402,10 +416,17 @@ class Launcher(ctk.CTk):
             var.set(path)
 
     def install_build(self):
+        runner, mod = bool(self.runner_check.get()), bool(self.mod_check.get())
+        if not (runner or mod):
+            self.error("Select at least one component to install.")
+            return
         title = self.runner_menu.get()
         build = self.builds.get(self.build_menu.get())
         dest, data = self.install_folder.get(), self.data_folder.get()
-        if not build or not dest or not data:
+        if not dest:
+            self.error("Choose the install folder.")
+            return
+        if runner and (not build or not data):
             self.error("Select a runner build, install folder and GTA game data folder.")
             return
         if not self.save():
@@ -423,9 +444,14 @@ class Launcher(ctk.CTk):
             def report(message, fraction):
                 self.events.put((update, (message, fraction)))
 
-            folder = installer.install_build(*args, report)
-            message = f"{title} and Menyoo installed. Choose a relay server to play."
-            if title == "Larp":
+            folder = installer.install_build(*args, report, install_runner=runner, install_mod=mod)
+            if runner and mod:
+                message = f"{title} and Menyoo installed. Choose a relay server to play."
+            elif runner:
+                message = f"Runner installed ({title})."
+            else:
+                message = "Menyoo DX12 installed."
+            if runner and title == "Larp":
                 report("Applying NVIDIA VRAM Fix…", 1)
                 try:
                     mb = game.apply_nvidia_profile(folder, preset)
@@ -444,7 +470,7 @@ class Launcher(ctk.CTk):
                 self.show(message, color)
 
         self.progress.set(0)
-        self.operation(f"Downloading {title}…", install, ready)
+        self.operation(f"Downloading {title}…" if runner else "Preparing Menyoo download…", install, ready)
 
     def start(self):
         self.refresh()
@@ -458,6 +484,8 @@ class Launcher(ctk.CTk):
             self.save()
 
     def set_links(self, config):
+        if "mod_zip_url" in config:
+            self.build_config = config
         self.links.update({key: config[key] for key in game.FOOTER_URLS if key in config})
         runners = {r["title"]: r for r in config.get("runners", [])
                    if r.get("title") in ("Larp", "Darner") and r.get("builds")}
