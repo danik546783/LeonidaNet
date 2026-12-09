@@ -26,7 +26,12 @@ GREEN, YELLOW, RED = "#58E893", "#FFCE67", "#FF807D"
 INVITE = "Play GTA 6 Multiplayer with LeonidaNet Launcher! Download & updates: https://t.me/nok01101"
 
 
-network.VERSION = "1.0.7"
+network.VERSION = "1.0.8"
+PRESET_HINT = "Series S — 8–12 GB VRAM (recommended) | Series X — 16+ GB VRAM"
+INSTALL_HINT = r"Runner extracts here; mod installs to bin\ (Larp). Avoid non-ASCII paths."
+DATA_HINT = "Select the unpacked base game folder (with game_scarlett_master.exe and .rpf files)."
+CACHE_HINT = "Clears the shader cache after crashes"
+NVIDIA_HINT = "Fixes crash 0x887A0005 on NVIDIA cards"
 
 RU = {
     "Play": "Играть",
@@ -55,7 +60,16 @@ RU = {
     "Clear DX12 Cache": "Очистить кэш DX12",
     "Force Close GTA": "Закрыть GTA",
     "Install Menyoo from Install Build, then play offline or choose a relay server.": "Установите Menyoo на вкладке «Установка сборки», затем играйте оффлайн или выберите релейный сервер.",
-    "Use local ZIP or folder…": "Выбрать ZIP или папку…",
+    "Export Settings (.json)": "Экспорт настроек (.json)",
+    "Import Settings (.json)": "Импорт настроек (.json)",
+    "Settings exported.": "Настройки экспортированы.",
+    "Settings imported.": "Настройки импортированы.",
+    "Invalid settings profile.": "Некорректный профиль настроек.",
+    PRESET_HINT: "Series S — 8–12 ГБ VRAM (рекомендуется) | Series X — 16+ ГБ VRAM",
+    INSTALL_HINT: r"Сюда скачается сборка, мод установится в bin\ (для Larp). Избегайте кириллицы в пути.",
+    DATA_HINT: "Укажите папку с распакованной игрой (где лежит game_scarlett_master.exe и .rpf).",
+    CACHE_HINT: "Очищает кэш шейдеров при вылетах",
+    NVIDIA_HINT: "Устраняет вылет 0x887A0005 на картах NVIDIA",
     "Checking for updates…": "Поиск обновлений…",
     "Update check unavailable": "Не удалось проверить обновления",
     "Up to date": "Установлена последняя версия",
@@ -303,12 +317,14 @@ class Launcher(ctk.CTk):
         choose_exe.grid(row=2, column=0, columnspan=2, padx=16, pady=(0, 10), sticky="w")
         self.controls.append(choose_exe)
         presets = ctk.CTkFrame(profile, fg_color="transparent")
-        presets.grid(row=2, column=1, columnspan=3, sticky="e", padx=16, pady=(0, 10))
+        presets.grid(row=3, column=0, columnspan=4, sticky="w", padx=16, pady=(0, 10))
         self.label(presets, "Larp Preset:", 13, MUTED, True).pack(side="left", padx=(0, 8))
         selector = ctk.CTkSegmentedButton(presets, values=list(game.LARP_PRESETS.values()),
                                           command=self.change_preset, height=28)
         selector.set(game.LARP_PRESETS[self.settings.get("larp_preset", "series-s")])
         selector.pack(side="left")
+        self.preset_selector = selector
+        self.label(presets, PRESET_HINT, 12, MUTED, wraplength=340, justify="left").pack(side="left", padx=10)
         self.controls.append(selector)
 
         self.label(content, "Relay servers", 23, bold=True).grid(row=2, column=0, sticky="w", pady=(20, 7))
@@ -334,20 +350,28 @@ class Launcher(ctk.CTk):
         self.label(content, "Tools", 22, bold=True).grid(row=5, column=0, sticky="w", pady=(14, 6))
         tools = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12)
         tools.grid(row=6, column=0, sticky="ew")
-        for i, (name, action) in enumerate((("Play Offline (With Mod)", self.play), ("Clear DX12 Cache", self.clear),
-                                              ("NVIDIA VRAM Fix", self.nvidia_fix), ("Force Close GTA", self.force_close))):
-            tools.grid_columnconfigure(i, weight=1, uniform="tool")
+        for i, (name, action, hint) in enumerate((("Play Offline (With Mod)", self.play, None),
+                ("Force Close GTA", self.force_close, None), ("NVIDIA VRAM Fix", self.nvidia_fix, NVIDIA_HINT),
+                ("Clear DX12 Cache", self.clear, CACHE_HINT))):
+            row, column = divmod(i, 2)
+            tools.grid_columnconfigure(column, weight=1, uniform="tool")
             control = self.button(tools, name, action, primary=(i == 0))
-            control.grid(row=0, column=i, sticky="ew", padx=(12 if i == 0 else 5, 12 if i == 3 else 5), pady=12)
+            control.grid(row=row, column=column, sticky="ew", padx=10, pady=(8, 4))
+            if hint:
+                self.label(tools, hint, 12, MUTED, wraplength=275, justify="left").grid(
+                    row=2, column=column, sticky="nw", padx=12, pady=(0, 8))
             self.controls.append(control)
         self.notice = self.label(shell, "Install Menyoo from Install Build, then play offline or choose a relay server.", 14, MUTED, wraplength=700)
         self.notice.grid(row=7, column=0, sticky="w", pady=(8, 0))
         self.progress = ctk.CTkProgressBar(shell, height=5, progress_color=CYAN)
         self.progress.grid(row=8, column=0, sticky="ew", pady=6)
         self.progress.set(0)
-        local = self.button(content, "Use local ZIP or folder…", self.local_install)
-        local.grid(row=9, column=0, sticky="w")
-        self.controls.append(local)
+        profiles = ctk.CTkFrame(content, fg_color="transparent")
+        profiles.grid(row=7, column=0, sticky="w", pady=(8, 0))
+        for caption, importing in (("Export Settings (.json)", False), ("Import Settings (.json)", True)):
+            button = self.button(profiles, caption, lambda load=importing: self.transfer_profile(load))
+            button.pack(side="left", padx=(0, 8))
+            self.controls.append(button)
 
         footer = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=0)
         footer.grid(row=1, column=0, sticky="ew")
@@ -382,23 +406,25 @@ class Launcher(ctk.CTk):
             self.controls.append(menu)
         self.install_folder = StringVar(self)
         self.data_folder = StringVar(self)
-        for row, (caption, var) in enumerate((("Install folder", self.install_folder),
-                                              ("GTA game data folder", self.data_folder)), 2):
+        for row, caption, var, hint in ((2, "Install folder", self.install_folder, INSTALL_HINT),
+                                        (4, "GTA game data folder", self.data_folder, DATA_HINT)):
             self.label(page, caption).grid(row=row, column=0, sticky="w", padx=10)
             ctk.CTkEntry(page, textvariable=var, state="readonly").grid(row=row, column=1, sticky="ew")
             browse = self.button(page, "Browse…", lambda v=var, c=caption: self.pick_directory(v, c))
             browse.grid(row=row, column=2, padx=8, pady=6)
+            self.label(page, hint, 13, MUTED, wraplength=650, justify="left").grid(
+                row=row + 1, column=0, columnspan=3, sticky="w", padx=10, pady=(0, 8))
             self.controls.append(browse)
         self.runner_check = ctk.CTkCheckBox(page, text="")
         self.mod_check = ctk.CTkCheckBox(page, text="")
         for row, (check, caption) in enumerate(((self.runner_check, "Install Runner (Larp / Darner)"),
-                                               (self.mod_check, "Install Menyoo DX12 Mod")), 4):
+                                               (self.mod_check, "Install Menyoo DX12 Mod")), 6):
             self.set_text(check, caption)
             check.select()
             check.grid(row=row, column=0, columnspan=3, sticky="w", padx=10, pady=4)
             self.controls.append(check)
         action = self.button(page, "Install selected components", self.install_build, primary=True)
-        action.grid(row=6, column=0, columnspan=3, pady=12)
+        action.grid(row=8, column=0, columnspan=3, pady=12)
         self.controls.append(action)
         manifest = Path(__file__).with_name("manifest.json")
         if manifest.is_file():
@@ -726,14 +752,28 @@ class Launcher(ctk.CTk):
             self.operation("Preparing Menyoo…", lambda: game.launch(selected, name, port),
                            lambda _: self.show(message))
 
-    def local_install(self):
-        choice = messagebox.askyesnocancel(self.tr("Local Menyoo install"), self.tr("Choose Yes for a ZIP or No for an extracted folder."), parent=self)
-        if choice is None:
+    def transfer_profile(self, importing):
+        selected = self.selected()
+        if not selected:
             return
-        path = (filedialog.askopenfilename(parent=self, filetypes=[(self.tr("Menyoo archive"), "*.zip")]) if choice
-                else filedialog.askdirectory(parent=self, title=self.tr("Folder containing dxgi.dll")))
-        if path:
-            self.reinstall(Path(path))
+        dialog = filedialog.askopenfilename if importing else filedialog.asksaveasfilename
+        path = dialog(parent=self, title=self.tr("Import Settings (.json)" if importing else "Export Settings (.json)"),
+                      defaultextension=".json", filetypes=[("JSON", "*.json")])
+        if not path:
+            return
+        try:
+            if importing:
+                self.settings.update(game.import_profile(selected, Path(path), self.settings))
+                self.nickname.set(self.settings["nickname"])
+                self.after_cancel(self.pending_save)
+                self.pending_save = None
+                self.preset_selector.set(game.LARP_PRESETS[self.settings["larp_preset"]])
+                self.show("Settings imported.")
+            else:
+                game.export_profile(selected, Path(path), self.nickname.get(), self.settings["larp_preset"])
+                self.show("Settings exported.")
+        except (ValueError, OSError) as exc:
+            self.error(str(exc))
 
     def reinstall(self, local=None):
         selected = self.selected()

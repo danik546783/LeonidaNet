@@ -1,5 +1,6 @@
 """Menyoo v3.3.7 installation, launcher preferences, and game operations."""
 
+import base64
 import ctypes
 import json
 import os
@@ -56,6 +57,68 @@ def preferences():
 
 def save_preferences(settings):
     atomic_write(PREFERENCES, (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode())
+
+
+def profile_paths(selected):
+    root = selected.folder
+    mod = selected.mod_dir.relative_to(root)
+    names = ("settings.ini", "options.ini", "controls.ini")
+    paths = {Path("game-dir.txt"), mod / INI, mod / INI.name}
+    for directory in (Path(), mod):
+        paths.update(directory / name for name in names)
+    data = safe_target(root, Path("data"))
+    if data.is_dir():
+        for child in data.iterdir():
+            if re.fullmatch(r"[0-9a-fA-F]{8}", child.name) and not is_link(child) and child.is_dir():
+                paths.update(Path("data", child.name, name) for name in names)
+    return paths
+
+
+def export_profile(selected, path, name, preset):
+    files = {}
+    for relative in sorted(profile_paths(selected)):
+        source = safe_target(selected.folder, relative)
+        if source.is_file():
+            files[relative.as_posix()] = base64.b64encode(source.read_bytes()).decode("ascii")
+    profile = {"version": 1, "nickname": nickname(name), "larp_preset": preset, "files": files}
+    atomic_write(path, json.dumps(profile, indent=2, ensure_ascii=False).encode("utf-8"))
+
+
+def import_profile(selected, path, settings):
+    profile = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(profile, dict) or profile.get("version") != 1 or not isinstance(profile.get("files"), dict):
+        raise ValueError("Invalid settings profile.")
+    preset = profile.get("larp_preset")
+    if not isinstance(profile.get("nickname"), str) or preset not in tuple(LARP_PRESETS):
+        raise ValueError("Invalid settings profile.")
+    updated = dict(settings, nickname=nickname(profile["nickname"]), larp_preset=preset)
+    allowed = {p.as_posix() for p in profile_paths(selected)}
+    changes = {}
+    originals = {}
+    for key, encoded in profile["files"].items():
+        if key not in allowed and not re.fullmatch(r"data/[0-9a-fA-F]{8}/(?:settings|options|controls)\.ini", key):
+            raise ValueError("Invalid settings profile.")
+        if not isinstance(encoded, str):
+            raise ValueError("Invalid settings profile.")
+        target = safe_target(selected.folder, Path(key))
+        if target in changes:
+            raise ValueError("Invalid settings profile.")
+        changes[target] = base64.b64decode(encoded, validate=True)
+        originals[target] = target.read_bytes() if target.exists() else None
+    written = []
+    try:
+        for target, content in changes.items():
+            atomic_write(target, content)
+            written.append(target)
+        save_preferences(updated)
+    except OSError:
+        for target in reversed(written):
+            if originals[target] is None:
+                target.unlink()
+            else:
+                atomic_write(target, originals[target])
+        raise
+    return updated
 
 
 def nickname(value):
