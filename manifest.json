@@ -5,6 +5,28 @@
   "game_build_version": "larp-v1.2.4",
   "game_build_url": "https://github.com/larpcity/larp/releases/download/v1.2.4/larp-v1.2.4-windows-FULL.zip",
   "game_build_platform": "Windows · NVIDIA",
+  "runners": [
+    {
+      "title": "Larp",
+      "compatibility": "Recommended Windows runner. Choose the full package for your graphics card.",
+      "builds": [
+        {"version": "v1.3.0", "platform": "NVIDIA", "url": "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-windows-FULL.zip"},
+        {"version": "v1.3.0", "platform": "AMD", "url": "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-amd-windows-amd-FULL.zip"},
+        {"version": "v1.2.4", "platform": "NVIDIA", "url": "https://github.com/larpcity/larp/releases/download/v1.2.4/larp-v1.2.4-windows-FULL.zip"},
+        {"version": "v1.2.4", "platform": "AMD", "url": "https://github.com/larpcity/larp/releases/download/v1.2.4-amd/larp-v1.2.4-amd-windows-amd-FULL.zip"}
+      ]
+    },
+    {
+      "title": "Darner",
+      "compatibility": "Alternative Windows runner. Linux users can run the Windows executable through Proton.",
+      "builds": [{"version": "v2026.12.08.01", "url": "https://git.gtahub.st/TrustNo1/Darner/releases/download/v2026.12.08.01/darner.exe"}]
+    },
+    {
+      "title": "CNF",
+      "compatibility": "Lightweight original CNF runner for Windows. Extract the ZIP before setup.",
+      "builds": [{"version": "v2026.12.05.11.18", "url": "https://git.gtahub.st/recklessfish/CNF-Larp/releases/download/v2026.12.05.11.18/larp.zip"}]
+    }
+  ],
   "telegram_url": "https://t.me/nok01101",
   "discord_url": "https://discord.gg/HeSWdmhFJ",
   "donate_url": "https://www.donationalerts.com/r/djkidxd"

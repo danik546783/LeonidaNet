@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d0b14">
+<title>Builds &amp; Runners — LeonidaNet</title>
+<style>
+:root{color-scheme:dark;--bg:#0d0b14;--pink:#ff2a85;--mint:#2de2a6;--muted:#c0b7c9;--line:#403544}
+*{box-sizing:border-box}body{margin:auto;width:min(1100px,90%);background:var(--bg);color:#fff8fd;font:1rem/1.6 "Segoe UI",system-ui,sans-serif}
+header,.actions{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}header{justify-content:space-between;padding:1.2rem 0;border-bottom:1px solid var(--line)}header strong{font-size:1.2rem}header i{color:var(--pink)}a{color:var(--mint);text-underline-offset:.25em}
+:focus-visible{outline:3px solid white;outline-offset:4px}#status{margin-top:1.5rem;padding:.55rem .9rem;border-left:3px solid var(--mint);background:#17171e}
+h1,h2,h3{line-height:1.1;letter-spacing:-.04em}h1{margin:3rem 0 2rem;font-size:clamp(2.8rem,7vw,5.5rem)}h2{font-size:1.8rem;margin:2rem 0 1rem}h3{font-size:1.65rem;margin:.75rem 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:1rem}
+article{display:flex;align-items:flex-start;flex-direction:column;padding:1.5rem;background:#17131f;border:1px solid var(--line);border-radius:12px}
+article p,ol{color:var(--muted)}article p{margin:.75rem 0 1.25rem}.actions{margin-top:auto}.version{padding:.15em .6em;background:#15312b;color:var(--mint);border-radius:4px;font:600 .85rem/1.6 monospace}
+select{max-width:100%;padding:.55rem;background:var(--bg);color:inherit;border:1px solid var(--line);border-radius:6px;font:inherit;margin-bottom:1rem}
+.primary{display:inline-block;background:var(--pink);color:var(--bg);text-decoration:none;font-weight:750;padding:.65rem 1.25rem;border-radius:8px}.primary:hover{background:#ff549f}
+#mod article{border-color:var(--pink);background:linear-gradient(105deg,#2d182b,#17131f 75%)}ol{padding-left:1.5rem;margin-bottom:3rem}li+li{margin-top:.5rem}
+</style></head>
+<body>
+<header><strong>Leonida<i>Net</i></strong><nav aria-label="Launcher"><a href="index.html">← Back to Launcher</a></nav></header>
+<main>
+<div id="status" role="status">Checking relay status…</div>
+<h1>Builds &amp; Runners</h1>
+<section><h2>Game runners</h2><div class="grid" id="runners">Loading builds…</div></section>
+<section><h2>Co-op mod</h2><div id="mod">Loading mod…</div></section>
+<section><h2>Quick setup</h2><ol>
+<li>Download a runner for your system and configure it with your game folder.</li>
+<li>Open LeonidaNet, select the runner folder or executable, enter your nickname, and click <strong>Install / Update Mod</strong>.</li>
+<li>Larp, Darner, and CNF players can join the same room on the same LeonidaNet relay. Choose your relay, click <strong>Play</strong>, then open <strong>F7 → Online</strong>. Keep <strong>Proximity Traffic &amp; NPC Sync</strong> off.</li>
+</ol></section></main>
+<script>
+const byId = id => document.getElementById(id);
+async function load(file) {
+  const response = await fetch(file, {cache:"no-cache"});
+  if (!response.ok) throw Error(response.status);
+  return response.json();
+}
+function node(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+function card({title, compatibility, builds}, launcher = false) {
+  const article = node("article"), badge = node("span", "", "version");
+  const actions = node("div", "", "actions"), button = node("a", "Download", "primary");
+  function select(build) {
+    const url = new URL(build.url);
+    if (url.protocol !== "https:") throw Error("Invalid download URL");
+    button.href = url.href;
+    badge.textContent = build.version;
+    button.setAttribute("aria-label", ["Download", title, build.version, build.platform].filter(Boolean).join(" "));
+  }
+  select(builds[0]);
+  article.append(badge, node("h3",title), node("p",compatibility));
+  if (builds.length > 1) {
+    const menu = node("select");
+    menu.setAttribute("aria-label", title + " version and graphics card");
+    for (const build of builds) menu.add(new Option(build.version + " · " + build.platform));
+    menu.onchange = () => select(builds[menu.selectedIndex]);
+    article.append(menu);
+  }
+  actions.append(button);
+  if (launcher) {
+    const quick = node("a","Get LeonidaNet.exe");
+    quick.href = "https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe";
+    actions.append(quick);
+  }
+  article.append(actions);
+  return article;
+}
+load("manifest.json").then(m => {
+  byId("runners").replaceChildren(...m.runners.map(r => card(r)));
+  byId("mod").replaceChildren(card({title:"Menyoo DX12 Co-Op Mod",
+    compatibility:"Windows x64 · Install beside the game or runner executable. Use LeonidaNet for automatic setup.",
+    builds:[{version:"v" + m.mod_version, url:m.mod_zip_url}]}, true));
+}).catch(() => {
+  for (const id of ["runners","mod"]) byId(id).textContent = "Downloads unavailable. Refresh to try again.";
+});
+load("status.json").then(s => {
+  byId("status").textContent = s.banner || (s.servers_live === true ? "Relays are live." : s.servers_live === false ? "Relay launch scheduled." : "Relay status unavailable.");
+}).catch(() => byId("status").textContent = "Relay status unavailable.");
+</script></body></html>
