@@ -27,7 +27,7 @@ GREEN, YELLOW, RED = "#58E893", "#FFCE67", "#FF807D"
 INVITE = "Play GTA 6 Multiplayer with LeonidaNet Launcher! Download & updates: https://t.me/nok01101"
 
 
-network.VERSION = "1.0.10"
+network.VERSION = "1.0.11"
 PRESET_HINT = "Series S — 8–12 GB VRAM (recommended)\nSeries X — 16+ GB VRAM"
 SUPPORT_MESSAGE = "Support the author to expand servers and improve the service!"
 DONATE_CAPTION = "Donate on DonationAlerts"
@@ -63,12 +63,10 @@ RU = {
     "Clear DX12 Cache": "Очистить кэш DX12",
     "Force Close GTA": "Закрыть GTA",
     "Install Menyoo from Install Build, then play offline or choose a relay server.": "Установите Menyoo на вкладке «Установка сборки», затем играйте оффлайн или выберите релейный сервер.",
-    "Export Settings (.ini)": "Экспорт настроек (.ini)",
     "Import Settings (.ini)": "Импорт настроек (.ini)",
     "Choose a separate preset file.": "Выберите отдельный файл для профиля.",
     SUPPORT_MESSAGE: "Поддержите автора для расширения серверов и улучшения сервиса!",
     DONATE_CAPTION: "Поддержать на DonationAlerts",
-    "Settings exported.": "Настройки экспортированы.",
     "Settings imported.": "Настройки импортированы.",
     "Invalid settings profile.": "Некорректный профиль настроек.",
     PRESET_HINT: "Series S — 8–12 ГБ VRAM (рекомендуется)\nSeries X — 16+ ГБ VRAM",
@@ -371,12 +369,9 @@ class Launcher(ctk.CTk):
         self.progress = ctk.CTkProgressBar(shell, height=5, progress_color=CYAN)
         self.progress.grid(row=8, column=0, sticky="ew", pady=6)
         self.progress.set(0)
-        profiles = ctk.CTkFrame(content, fg_color="transparent")
-        profiles.grid(row=7, column=0, sticky="w", pady=(8, 0))
-        for caption, importing in (("Export Settings (.ini)", False), ("Import Settings (.ini)", True)):
-            button = self.button(profiles, caption, lambda load=importing: self.transfer_profile(load))
-            button.pack(side="left", padx=(0, 8))
-            self.controls.append(button)
+        button = self.button(content, "Import Settings (.ini)", self.import_profile)
+        button.grid(row=7, column=0, sticky="w", pady=(8, 0))
+        self.controls.append(button)
 
         footer = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=0)
         footer.grid(row=1, column=0, sticky="ew")
@@ -788,22 +783,17 @@ class Launcher(ctk.CTk):
             self.operation("Preparing Menyoo…", lambda: game.launch(selected, name, port),
                            lambda _: self.show(message))
 
-    def transfer_profile(self, importing):
+    def import_profile(self):
         selected = self.selected()
         if not selected:
             return
-        dialog = filedialog.askopenfilename if importing else filedialog.asksaveasfilename
-        path = dialog(parent=self, title=self.tr("Import Settings (.ini)" if importing else "Export Settings (.ini)"),
-                      defaultextension=".ini", filetypes=[("INI", "*.ini")])
+        path = filedialog.askopenfilename(parent=self, title=self.tr("Import Settings (.ini)"),
+                                          defaultextension=".ini", filetypes=[("INI", "*.ini")])
         if not path:
             return
         try:
-            if importing:
-                game.import_profile(selected, Path(path))
-                self.show("Settings imported.")
-            else:
-                game.export_profile(selected, Path(path))
-                self.show("Settings exported.")
+            game.import_profile(selected, Path(path))
+            self.show("Settings imported.")
         except (configparser.Error, ValueError, OSError) as exc:
             self.error(str(exc))
 
