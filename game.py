@@ -1,7 +1,8 @@
 """Menyoo v3.3.7 installation, launcher preferences, and game operations."""
 
-import base64
+import configparser
 import ctypes
+import io
 import json
 import os
 import re
@@ -59,58 +60,146 @@ def save_preferences(settings):
     atomic_write(PREFERENCES, (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode())
 
 
-def profile_paths(selected):
-    root = selected.folder
-    mod = selected.mod_dir.relative_to(root)
-    names = ("settings.ini", "options.ini", "controls.ini")
-    paths = {Path("game-dir.txt"), mod / INI, mod / INI.name}
-    for directory in (Path(), mod):
-        paths.update(directory / name for name in names)
-    data = safe_target(root, Path("data"))
-    if data.is_dir():
-        for child in data.iterdir():
-            if re.fullmatch(r"[0-9a-fA-F]{8}", child.name) and not is_link(child) and child.is_dir():
-                paths.update(Path("data", child.name, name) for name in names)
-    return paths
+PROFILE_FILES = {"settings": "settings.ini", "menu": "options.ini", "controls": "controls.ini"}
 
 
-def export_profile(selected, path, name, preset):
-    files = {}
-    for relative in sorted(profile_paths(selected)):
-        source = safe_target(selected.folder, relative)
-        if source.is_file():
-            files[relative.as_posix()] = base64.b64encode(source.read_bytes()).decode("ascii")
-    profile = {"version": 1, "nickname": nickname(name), "larp_preset": preset, "files": files}
-    atomic_write(path, json.dumps(profile, indent=2, ensure_ascii=False).encode("utf-8"))
+def portable_setting(key, value):
+    name = key.casefold()
+    local = ("path", "cache", "directory", "folder", "dll", "driverstore")
+    return (bool(re.fullmatch(r"[\w.-]+", key)) and not any(word in name for word in local)
+            and not name.endswith(("dir", "file", "filename")) and "\n" not in value
+            and not re.search(r'[\\/]|[A-Za-z]:|\.dll\b|%\w+%', value, re.I))
 
 
-def import_profile(selected, path, settings):
-    profile = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(profile, dict) or profile.get("version") != 1 or not isinstance(profile.get("files"), dict):
+def ini_parser():
+    parser = configparser.ConfigParser(interpolation=None, delimiters=("=",), inline_comment_prefixes=(";", "#"))
+    parser.optionxform = str
+    return parser
+
+
+def runner_configs(selected):
+    configs = {}
+    for section, filename in PROFILE_FILES.items():
+        root = selected.folder
+        candidates = [Path(filename), selected.mod_dir.relative_to(root) / filename]
+        if section == "settings":
+            candidates.insert(0, Path("data/7952987A") / filename)
+        else:
+            candidates.append(Path("data/7952987A") / filename)
+        paths = [safe_target(root, relative) for relative in candidates]
+        path = next((p for p in paths if p.is_file()), paths[0] if paths[0].parent.is_dir() else root / filename)
+        original = path.read_bytes() if path.exists() else None
+        data = original or b""
+        encoding = "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"
+        if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+            encoding = "utf-16"
+        source = data.decode(encoding)
+        parser = ini_parser()
+        # Some runner builds use bare key/value files.
+        parser.read_string("[__flat__]\n" + source)
+        configs[section] = (path, original, encoding, parser)
+    return configs
+
+
+def section_location(configs, section):
+    for owner in dict.fromkeys((section, *configs)):
+        parser = configs[owner][3]
+        for header in parser.sections():
+            if header.casefold() == section:
+                return owner, header
+    parser = configs[section][3]
+    if section == "menu":
+        for header in parser.sections():
+            if header.casefold() == "options":
+                return section, header
+    if configs[section][1] is not None and (parser["__flat__"] or len(parser.sections()) == 1):
+        return section, "__flat__"
+    return section, section
+
+
+def write_ini(parser):
+    out = io.StringIO()
+    parser.write(out)
+    return out.getvalue()
+
+
+def merge_runner_ini(original, encoding, updates):
+    source = (original or b"").decode(encoding)
+    eol = "\r\n" if "\r\n" in source else "\n"
+    lines = []
+    section = "__flat__"
+
+    def append_keys(values):
+        if values and lines and not lines[-1].endswith(("\r", "\n")):
+            lines[-1] += eol
+        lines.extend(f"{key} = {value}{eol}" for key, value in values.items())
+
+    for line in source.splitlines(keepends=True):
+        header = re.match(r"^\s*\[([^\]]+)\]", line)
+        if header:
+            append_keys(updates.pop(section, {}))
+            section = header[1]
+        elif section in updates and "=" in line:
+            prefix, rhs = line.split("=", 1)
+            key = prefix.strip()
+            if key in updates[section]:
+                suffix = re.search(r"(?:[ \t]+[;#][^\r\n]*)?[ \t]*(?:\r?\n)?\Z", rhs)[0]
+                line = f"{prefix}= {updates[section].pop(key)}{suffix}"
+        lines.append(line)
+    append_keys(updates.pop(section, {}))
+    for header, values in updates.items():
+        if lines:
+            lines.append(eol)
+        lines.append(f"[{header}]{eol}")
+        append_keys(values)
+    return "".join(lines).encode(encoding)
+
+
+def export_profile(selected, path):
+    configs = runner_configs(selected)
+    if path.resolve() in {item[0].resolve() for item in configs.values()}:
+        raise ValueError("Choose a separate preset file.")
+    profile = ini_parser()
+    profile["larp-settings"] = {"format": "larp-settings", "version": "1"}
+    for section in PROFILE_FILES:
+        owner, header = section_location(configs, section)
+        runner = configs[owner][3]
+        profile[section] = {k: v for k, v in runner.items(header) if portable_setting(k, v)} if header in runner else {}
+    atomic_write(path, write_ini(profile).encode("utf-8"))
+
+
+def import_profile(selected, path):
+    profile = ini_parser()
+    profile.read_string(path.read_text(encoding="utf-8-sig"))
+    if (profile.defaults() or profile.get("larp-settings", "format", fallback="") != "larp-settings"
+            or profile.get("larp-settings", "version", fallback="") != "1"
+            or not any(section in profile for section in PROFILE_FILES)):
         raise ValueError("Invalid settings profile.")
-    preset = profile.get("larp_preset")
-    if not isinstance(profile.get("nickname"), str) or preset not in tuple(LARP_PRESETS):
-        raise ValueError("Invalid settings profile.")
-    updated = dict(settings, nickname=nickname(profile["nickname"]), larp_preset=preset)
-    allowed = {p.as_posix() for p in profile_paths(selected)}
+    configs = runner_configs(selected)
     changes = {}
     originals = {}
-    for key, encoded in profile["files"].items():
-        if key not in allowed and not re.fullmatch(r"data/[0-9a-fA-F]{8}/(?:settings|options|controls)\.ini", key):
-            raise ValueError("Invalid settings profile.")
-        if not isinstance(encoded, str):
-            raise ValueError("Invalid settings profile.")
-        target = safe_target(selected.folder, Path(key))
-        if target in changes:
-            raise ValueError("Invalid settings profile.")
-        changes[target] = base64.b64decode(encoded, validate=True)
-        originals[target] = target.read_bytes() if target.exists() else None
+    for section in PROFILE_FILES:
+        if section not in profile:
+            continue
+        owner, header = section_location(configs, section)
+        target, original, encoding, parser = configs[owner]
+        for key, value in profile.items(section):
+            if not portable_setting(key, value):
+                continue
+            current = parser[header] if header in parser else {}
+            existing = next((k for k in current if k.casefold() == key.casefold()), key)
+            if existing in current and not portable_setting(existing, current[existing]):
+                continue
+            if current.get(existing) != value:
+                changes.setdefault(target, {}).setdefault(header, {})[existing] = value
+                originals[target] = original
+    contents = {target: merge_runner_ini(originals[target], encoding, changes[target])
+                for target, _, encoding, _ in configs.values() if target in changes}
     written = []
     try:
-        for target, content in changes.items():
+        for target, content in contents.items():
             atomic_write(target, content)
             written.append(target)
-        save_preferences(updated)
     except OSError:
         for target in reversed(written):
             if originals[target] is None:
@@ -118,7 +207,6 @@ def import_profile(selected, path, settings):
             else:
                 atomic_write(target, originals[target])
         raise
-    return updated
 
 
 def nickname(value):

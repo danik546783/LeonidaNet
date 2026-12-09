@@ -1,3 +1,4 @@
+import configparser
 import json
 import math
 import os
@@ -8,7 +9,7 @@ import sys
 import threading
 import webbrowser
 from pathlib import Path
-from tkinter import Canvas, StringVar, TclError, filedialog, messagebox
+from tkinter import Canvas, StringVar, TclError, Toplevel, filedialog, messagebox
 from urllib.parse import urlsplit
 
 import customtkinter as ctk
@@ -26,8 +27,10 @@ GREEN, YELLOW, RED = "#58E893", "#FFCE67", "#FF807D"
 INVITE = "Play GTA 6 Multiplayer with LeonidaNet Launcher! Download & updates: https://t.me/nok01101"
 
 
-network.VERSION = "1.0.8"
-PRESET_HINT = "Series S — 8–12 GB VRAM (recommended) | Series X — 16+ GB VRAM"
+network.VERSION = "1.0.9"
+PRESET_HINT = "Series S — 8–12 GB VRAM (recommended)\nSeries X — 16+ GB VRAM"
+SUPPORT_MESSAGE = "Support the author to expand servers and improve the service!"
+DONATE_CAPTION = "Donate on DonationAlerts"
 INSTALL_HINT = r"Runner extracts here; mod installs to bin\ (Larp). Avoid non-ASCII paths."
 DATA_HINT = "Select the unpacked base game folder (with game_scarlett_master.exe and .rpf files)."
 CACHE_HINT = "Clears the shader cache after crashes"
@@ -60,12 +63,15 @@ RU = {
     "Clear DX12 Cache": "Очистить кэш DX12",
     "Force Close GTA": "Закрыть GTA",
     "Install Menyoo from Install Build, then play offline or choose a relay server.": "Установите Menyoo на вкладке «Установка сборки», затем играйте оффлайн или выберите релейный сервер.",
-    "Export Settings (.json)": "Экспорт настроек (.json)",
-    "Import Settings (.json)": "Импорт настроек (.json)",
+    "Export Settings (.ini)": "Экспорт настроек (.ini)",
+    "Import Settings (.ini)": "Импорт настроек (.ini)",
+    "Choose a separate preset file.": "Выберите отдельный файл для профиля.",
+    SUPPORT_MESSAGE: "Поддержите автора для расширения серверов и улучшения сервиса!",
+    DONATE_CAPTION: "Поддержать на DonationAlerts",
     "Settings exported.": "Настройки экспортированы.",
     "Settings imported.": "Настройки импортированы.",
     "Invalid settings profile.": "Некорректный профиль настроек.",
-    PRESET_HINT: "Series S — 8–12 ГБ VRAM (рекомендуется) | Series X — 16+ ГБ VRAM",
+    PRESET_HINT: "Series S — 8–12 ГБ VRAM (рекомендуется)\nSeries X — 16+ ГБ VRAM",
     INSTALL_HINT: r"Сюда скачается сборка, мод установится в bin\ (для Larp). Избегайте кириллицы в пути.",
     DATA_HINT: "Укажите папку с распакованной игрой (где лежит game_scarlett_master.exe и .rpf).",
     CACHE_HINT: "Очищает кэш шейдеров при вылетах",
@@ -195,10 +201,10 @@ class Launcher(ctk.CTk):
 
     def tr(self, text):
         if self.language == "ru":
-            if "\n" in text:
-                return "\n".join(self.tr(line) for line in text.split("\n"))
             if text in RU:
                 return RU[text]
+            if "\n" in text:
+                return "\n".join(self.tr(line) for line in text.split("\n"))
             if "  ·  " in text:
                 prefix, status = text.split("  ·  ", 1)
                 return prefix + "  ·  " + self.tr(status)
@@ -323,7 +329,6 @@ class Launcher(ctk.CTk):
                                           command=self.change_preset, height=28)
         selector.set(game.LARP_PRESETS[self.settings.get("larp_preset", "series-s")])
         selector.pack(side="left")
-        self.preset_selector = selector
         self.label(presets, PRESET_HINT, 12, MUTED, wraplength=340, justify="left").pack(side="left", padx=10)
         self.controls.append(selector)
 
@@ -368,7 +373,7 @@ class Launcher(ctk.CTk):
         self.progress.set(0)
         profiles = ctk.CTkFrame(content, fg_color="transparent")
         profiles.grid(row=7, column=0, sticky="w", pady=(8, 0))
-        for caption, importing in (("Export Settings (.json)", False), ("Import Settings (.json)", True)):
+        for caption, importing in (("Export Settings (.ini)", False), ("Import Settings (.ini)", True)):
             button = self.button(profiles, caption, lambda load=importing: self.transfer_profile(load))
             button.pack(side="left", padx=(0, 8))
             self.controls.append(button)
@@ -391,7 +396,38 @@ class Launcher(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(40, self.drain)
         if start_services:
+            self.after_idle(self.support_popup)
             self.after(50, self.start)
+
+    def support_popup(self):
+        self.update_idletasks()
+        popup = Toplevel(self, bg=LINE)
+        popup.withdraw()
+        popup.transient(self)
+        popup.overrideredirect(True)
+        body = ctk.CTkFrame(popup, fg_color=SURFACE, corner_radius=0)
+        body.pack(fill="both", expand=True, padx=1, pady=1)
+        close = ctk.CTkButton(body, text="✕", width=32, height=28, fg_color="transparent",
+                              hover_color=LINE, text_color=TEXT, command=popup.destroy)
+        close.pack(anchor="e", padx=5, pady=(4, 0))
+        ctk.CTkLabel(body, text=self.tr(SUPPORT_MESSAGE), font=("Roboto", 16, "bold"),
+                     text_color=TEXT, wraplength=315, justify="center").pack(padx=24, pady=(2, 16))
+
+        def donate():
+            popup.destroy()
+            self.open_url(game.FOOTER_URLS["donate_url"])
+
+        ctk.CTkButton(body, text=self.tr(DONATE_CAPTION), command=donate, height=37, fg_color=ACCENT,
+                      hover_color="#FF559F", text_color=BG, font=("Roboto", 14, "bold")).pack(padx=24, pady=(0, 20))
+        popup.update_idletasks()
+        x = self.winfo_rootx() + (self.winfo_width() - popup.winfo_reqwidth()) // 2
+        y = self.winfo_rooty() + (self.winfo_height() - popup.winfo_reqheight()) // 2
+        popup.geometry(f"+{x}+{y}")
+        popup.bind("<Escape>", lambda _: popup.destroy())
+        popup.deiconify()
+        popup.lift()
+        popup.grab_set()
+        popup.focus_set()
 
     def build_page(self, page):
         page.grid_columnconfigure(1, weight=1)
@@ -541,7 +577,9 @@ class Launcher(ctk.CTk):
         self.after(40, self.drain)
 
     def open_link(self, key):
-        url = self.links.get(key)
+        self.open_url(self.links.get(key))
+
+    def open_url(self, url):
         try:
             if not isinstance(url, str):
                 raise ValueError("This community link is currently unavailable.")
@@ -757,22 +795,18 @@ class Launcher(ctk.CTk):
         if not selected:
             return
         dialog = filedialog.askopenfilename if importing else filedialog.asksaveasfilename
-        path = dialog(parent=self, title=self.tr("Import Settings (.json)" if importing else "Export Settings (.json)"),
-                      defaultextension=".json", filetypes=[("JSON", "*.json")])
+        path = dialog(parent=self, title=self.tr("Import Settings (.ini)" if importing else "Export Settings (.ini)"),
+                      defaultextension=".ini", filetypes=[("INI", "*.ini")])
         if not path:
             return
         try:
             if importing:
-                self.settings.update(game.import_profile(selected, Path(path), self.settings))
-                self.nickname.set(self.settings["nickname"])
-                self.after_cancel(self.pending_save)
-                self.pending_save = None
-                self.preset_selector.set(game.LARP_PRESETS[self.settings["larp_preset"]])
+                game.import_profile(selected, Path(path))
                 self.show("Settings imported.")
             else:
-                game.export_profile(selected, Path(path), self.nickname.get(), self.settings["larp_preset"])
+                game.export_profile(selected, Path(path))
                 self.show("Settings exported.")
-        except (ValueError, OSError) as exc:
+        except (configparser.Error, ValueError, OSError) as exc:
             self.error(str(exc))
 
     def reinstall(self, local=None):
