@@ -27,7 +27,7 @@ GREEN, YELLOW, RED = "#58E893", "#FFCE67", "#FF807D"
 INVITE = "Play GTA 6 Multiplayer with LeonidaNet Launcher! Download & updates: https://t.me/nok01101"
 
 
-network.VERSION = "1.0.9"
+network.VERSION = "1.0.10"
 PRESET_HINT = "Series S — 8–12 GB VRAM (recommended)\nSeries X — 16+ GB VRAM"
 SUPPORT_MESSAGE = "Support the author to expand servers and improve the service!"
 DONATE_CAPTION = "Donate on DonationAlerts"
@@ -403,7 +403,6 @@ class Launcher(ctk.CTk):
         self.update_idletasks()
         popup = Toplevel(self, bg=LINE)
         popup.withdraw()
-        popup.transient(self)
         popup.overrideredirect(True)
         body = ctk.CTkFrame(popup, fg_color=SURFACE, corner_radius=0)
         body.pack(fill="both", expand=True, padx=1, pady=1)
@@ -426,7 +425,6 @@ class Launcher(ctk.CTk):
         popup.bind("<Escape>", lambda _: popup.destroy())
         popup.deiconify()
         popup.lift()
-        popup.grab_set()
         popup.focus_set()
 
     def build_page(self, page):
