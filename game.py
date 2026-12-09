@@ -136,6 +136,36 @@ def needs_data(selected):
     return not path or not (root / path / "game_scarlett_master.exe").is_file()
 
 
+def apply_nvidia_profile(folder, preset):
+    if not folder:
+        raise ValueError("Select the Larp folder containing bin/larp.exe.")
+    root = Path(folder).resolve()
+    if root.name.lower() == "bin" and (root / "larp.exe").is_file():
+        root = root.parent
+    engine = safe_target(root, Path("bin/larp.exe"))
+    if not engine.is_file():
+        raise ValueError("Select the Larp folder containing bin/larp.exe.")
+    sizes = {"series-s": 1024, "series-x": 2048}
+    if preset not in sizes:
+        raise ValueError("Choose Series S or Series X for the Larp preset.")
+    mb = sizes[preset]
+    args = [str(engine), "nv-profile", "--mb", str(mb)]
+    with start_external(args, cwd=root, creationflags=subprocess.CREATE_NO_WINDOW,
+                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                        text=True, errors="replace") as proc:
+        try:
+            output, _ = proc.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise RuntimeError("NVIDIA VRAM Fix timed out.") from None
+        if proc.returncode:
+            detail = output.strip()[-500:]
+            message = f"NVIDIA VRAM Fix failed (exit code {proc.returncode})."
+            raise RuntimeError(message + ("\n" + detail if detail else ""))
+    return mb
+
+
 def detect_game(preset="series-s"):
     here = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
     candidates = [here, Path.cwd(), here.parent]
@@ -219,6 +249,18 @@ def patch_coop(game, player, port=None, *, offline=False):
         atomic_write(path, result)
 
 
+def start_external(args, **options):
+    # External runners must resolve their own DLLs even in the frozen launcher.
+    frozen = getattr(sys, "frozen", False)
+    if frozen:
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+    try:
+        return subprocess.Popen(args, **options)
+    finally:
+        if frozen:
+            ctypes.windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
+
+
 def launch(game, player, port, preset=None):
     if not (game.mod_dir / "dxgi.dll").is_file() or not (game.mod_dir / INI).is_file():
         raise ValueError("Install Menyoo from Install Build or use a local ZIP or folder before playing.")
@@ -238,18 +280,10 @@ def launch(game, player, port, preset=None):
             args = f'"{cmd}" /d /v:off /s /c ""%LEONIDANET_SCRIPT%""'
     else:
         args = [str(target)]
-    # Undo the PyInstaller DLL search directory before starting an unrelated DX12 host.
-    # This application never loads its own binaries from the game directory.
-    frozen = getattr(sys, "frozen", False)
-    if frozen:
-        ctypes.windll.kernel32.SetDllDirectoryW(None)
     try:
-        proc = subprocess.Popen(args, cwd=game.folder, env=env)
+        proc = start_external(args, cwd=game.folder, env=env)
     except OSError as error:
         raise OSError(f"Could not start {target.name}: {error}") from error
-    finally:
-        if frozen:
-            ctypes.windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
     try:
         code = proc.wait(timeout=2)
     except subprocess.TimeoutExpired:

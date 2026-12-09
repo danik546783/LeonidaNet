@@ -26,7 +26,7 @@ GREEN, YELLOW, RED = "#58E893", "#FFCE67", "#FF807D"
 INVITE = "Play GTA 6 Multiplayer with LeonidaNet Launcher! Download & updates: https://t.me/nok01101"
 
 
-network.VERSION = "1.0.5"
+network.VERSION = "1.0.6"
 
 RU = {
     "Play": "Играть",
@@ -43,6 +43,14 @@ RU = {
     "●   Checking…": "●   Проверка…",
     "Checking…": "Проверка…",
     "Tools": "Инструменты",
+    "NVIDIA VRAM Fix": "Настроить VRAM NVIDIA",
+    "Applying NVIDIA VRAM Fix…": "Настройка видеопамяти NVIDIA…",
+    "NVIDIA VRAM Fix applied ({} MB).": "Видеопамять NVIDIA настроена ({} МБ).",
+    "Select the Larp folder containing bin/larp.exe.": "Выберите папку Larp с файлом bin/larp.exe.",
+    "Choose Series S or Series X for the Larp preset.": "Выберите профиль Larp Series S или Series X.",
+    "NVIDIA VRAM Fix timed out.": "Время ожидания настройки видеопамяти NVIDIA истекло.",
+    "NVIDIA VRAM Fix failed (exit code {}).": "Не удалось настроить видеопамять NVIDIA (код выхода {}).",
+    "NVIDIA VRAM Fix was not applied. Retry from Tools.": "Настройку видеопамяти NVIDIA применить не удалось. Повторите попытку в разделе «Инструменты».",
     "Play Offline (With Mod)": "Играть оффлайн (с модом)",
     "Clear DX12 Cache": "Очистить кэш DX12",
     "Force Close GTA": "Закрыть GTA",
@@ -167,6 +175,8 @@ class Launcher(ctk.CTk):
 
     def tr(self, text):
         if self.language == "ru":
+            if "\n" in text:
+                return "\n".join(self.tr(line) for line in text.split("\n"))
             if text in RU:
                 return RU[text]
             if "  ·  " in text:
@@ -319,10 +329,10 @@ class Launcher(ctk.CTk):
         tools = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12)
         tools.grid(row=6, column=0, sticky="ew")
         for i, (name, action) in enumerate((("Play Offline (With Mod)", self.play), ("Clear DX12 Cache", self.clear),
-                                              ("Force Close GTA", self.force_close))):
+                                              ("NVIDIA VRAM Fix", self.nvidia_fix), ("Force Close GTA", self.force_close))):
             tools.grid_columnconfigure(i, weight=1, uniform="tool")
             control = self.button(tools, name, action, primary=(i == 0))
-            control.grid(row=0, column=i, sticky="ew", padx=(12 if i == 0 else 5, 12 if i == 2 else 5), pady=12)
+            control.grid(row=0, column=i, sticky="ew", padx=(12 if i == 0 else 5, 12 if i == 3 else 5), pady=12)
             self.controls.append(control)
         self.notice = self.label(shell, "Install Menyoo from Install Build, then play offline or choose a relay server.", 14, MUTED, wraplength=700)
         self.notice.grid(row=7, column=0, sticky="w", pady=(8, 0))
@@ -400,24 +410,41 @@ class Launcher(ctk.CTk):
             return
         if not self.save():
             return
+        preset = self.settings["larp_preset"]
         args = (title, build, dest, data, self.settings["nickname"],
-                self.settings.get("relay_port", game.PORTS[0]), self.settings["larp_preset"], self.build_config)
+                self.settings.get("relay_port", game.PORTS[0]), preset, self.build_config)
 
         def update(result):
             message, fraction = result
             self.show(message)
             self.progress.set(fraction)
 
-        def ready(folder):
+        def install():
+            def report(message, fraction):
+                self.events.put((update, (message, fraction)))
+
+            folder = installer.install_build(*args, report)
+            message = f"{title} and Menyoo installed. Choose a relay server to play."
+            if title == "Larp":
+                report("Applying NVIDIA VRAM Fix…", 1)
+                try:
+                    mb = game.apply_nvidia_profile(folder, preset)
+                except (OSError, ValueError, RuntimeError) as error:
+                    return folder, f"{message}\nNVIDIA VRAM Fix was not applied. Retry from Tools.\n{error}", YELLOW
+                message += f"\nNVIDIA VRAM Fix applied ({mb} MB)."
+            return folder, message, CYAN
+
+        def ready(result):
+            folder, message, color = result
             self.settings.pop("executable", None)
             self.folder.set(str(folder))
             self.tabs.set(self.tr("Play"))
             if self.save():
-                update((f"{title} and Menyoo installed. Choose a relay server to play.", 1))
+                self.progress.set(1)
+                self.show(message, color)
 
         self.progress.set(0)
-        self.operation(f"Downloading {title}…", lambda: installer.install_build(
-            *args, lambda msg, pct: self.events.put((update, (msg, pct)))), ready)
+        self.operation(f"Downloading {title}…", install, ready)
 
     def start(self):
         self.refresh()
@@ -704,6 +731,12 @@ class Launcher(ctk.CTk):
             self.show("Ready. Play offline or choose a relay server." + (f" Backup: {backup.name}" if backup else ""))
 
         self.operation("Preparing Menyoo download…" if local is None else "Reading local Menyoo files…", install, ready)
+
+    def nvidia_fix(self):
+        folder = self.folder.get()
+        preset = self.settings.get("larp_preset", "series-s")
+        self.operation("Applying NVIDIA VRAM Fix…", lambda: game.apply_nvidia_profile(folder, preset),
+                       lambda mb: self.show(f"NVIDIA VRAM Fix applied ({mb} MB)."))
 
     def clear(self):
         selected = self.selected()
