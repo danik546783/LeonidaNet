@@ -1,0 +1,58 @@
+"""Frozen Windows UI test, using only temporary game and mod fixtures."""
+
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+import game
+
+
+def verify(launcher):
+    with tempfile.TemporaryDirectory(prefix="LeonidaNet-check-") as directory:
+        root = Path(directory)
+        game.PREFERENCES = root / "prefs/launcher_config.json"
+        folder = root / "Test & Game"
+        folder.mkdir()
+        batch = folder / "start.bat"
+        batch.write_text('@echo off\ncd > cwd.txt\nexit /b 17\n')
+        archive = root / "local.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("Menyoo/dxgi.dll", b"fixture")
+            bundle.writestr("Menyoo/menyooStuff/menyooConfig.ini", "[settings]\n")
+        window = launcher(dict(nickname="Build Check", game_folder=str(folder), github_repo=game.DEFAULT_REPO),
+                          start_services=False)
+        window.withdraw()
+
+        def finish():
+            until = time.monotonic() + 20
+            while window.busy and time.monotonic() < until:
+                window.update()
+                time.sleep(.02)
+            if window.busy:
+                raise RuntimeError("UI operation timed out.")
+            return window.notice.cget("text")
+
+        try:
+            window.reinstall(archive)
+            message = finish()
+            if window.install_btn.cget("text") != "Ready":
+                raise RuntimeError(message)
+            window.play(game.PORTS[0])
+            message = finish()
+            if "start.bat" not in message or "17" not in message:
+                raise RuntimeError(message)
+            if Path((folder / "cwd.txt").read_text().strip()) != folder:
+                raise RuntimeError("Game working directory mismatch.")
+            batch.write_text("@echo off\nping.exe -n 4 127.0.0.1 >nul\n")
+            for port in game.PORTS:
+                window.play(port)
+                message = finish()
+                if not message.startswith("Game started."):
+                    raise RuntimeError(message)
+                ini = (folder / game.INI).read_text()
+                if "player_name = Build Check" not in ini or f"relay_addr = {game.HOST}:{port}" not in ini:
+                    raise RuntimeError("Relay or nickname was not synchronized.")
+            time.sleep(2)  # Let the final test batch close before removing the directory.
+        finally:
+            window.destroy()

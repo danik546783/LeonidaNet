@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d0b14">
+<title>LeonidaNet — GTA VI Co-Op Launcher</title>
+<style>
+:root{color-scheme:dark;--bg:#0d0b14;--ink:#fff8fd;--pink:#ff2a85;--mint:#2de2a6;--muted:#c0b7c9;--line:#403544}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.6 "Segoe UI",system-ui,sans-serif}
+header,main,footer{width:min(1100px,90%);margin:auto}header,footer{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:1.2em 0;border-bottom:1px solid var(--line)}header strong{font-size:1.2em;letter-spacing:-.04em}strong i{color:var(--pink)}a{color:var(--mint);text-underline-offset:.3em}a:focus-visible{outline:3px solid white;outline-offset:5px}
+.status{border-left:3px solid var(--mint);padding:.55em .9em;background:#17171e;color:#d3eee3;font-size:.9em;margin-top:1.5em}
+.hero{position:relative;isolation:isolate;overflow:hidden;padding:clamp(3em,9vw,7em) 0;border-bottom:1px solid var(--line)}
+.sun{position:absolute;right:3%;top:12%;width:min(35vw,310px);aspect-ratio:1;border-radius:50%;z-index:-2;background:linear-gradient(#ffc590,var(--pink) 62%,#7a265e);mask-image:linear-gradient(to bottom,#000 0 45%,transparent 45% 47%,#000 47% 54%,transparent 54% 57%,#000 57% 63%,transparent 63% 67%,#000 67% 72%,transparent 72% 77%,#000 77% 81%,transparent 81% 88%,#000 88% 91%,transparent 91%);opacity:.85}
+.water{position:absolute;right:0;bottom:8%;width:47%;height:17%;opacity:.55;z-index:-1;background:repeating-linear-gradient(178deg,transparent 0 9px,#754269 10px,transparent 12px);clip-path:polygon(20% 0,100% 0,100% 100%,0 100%)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(3.4rem,8.5vw,6.8rem);line-height:1;letter-spacing:-.075em;margin-bottom:.18em}.hero p{font-size:1.1rem;color:var(--muted);max-width:34ch}.download{display:inline-block;margin:1.7em 0 .5em;background:var(--pink);color:#130b12;text-decoration:none;font-weight:750;padding:.86em 1.35em;border-radius:8px}.download:hover{background:#ff549d}.note{display:block;color:var(--muted);font-size:.85em}
+section#downloads{padding:2.7em 0}h2{letter-spacing:-.035em;font-size:2em}.cards{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin-top:1.2em}article{border:1px solid var(--line);border-radius:12px;background:#17131f;padding:1.5em;display:flex;flex-direction:column;align-items:flex-start}article small{color:var(--mint);background:#15312b;border-radius:4px;padding:.12em .6em;font:600 .8rem/1.8 monospace}h3{font-size:1.5rem;margin-top:.6em}ol{padding-left:1.35em;color:var(--muted);flex:1}li+li{margin-top:.45em}footer{border-top:1px solid var(--line);border-bottom:0;flex-wrap:wrap}footer nav{display:flex;gap:1.3em;flex-wrap:wrap}
+@media(max-width:700px){.cards{grid-template-columns:1fr}.sun{right:-8%;opacity:.25}.water{opacity:.25}.hero p{max-width:27ch}}
+</style>
+</head>
+<body>
+<header><strong>Leonida<i>Net</i></strong><a href="#downloads">Runner &amp; mod ↓</a></header>
+<main>
+<div class="status" id="status" role="status">Checking relay status…</div>
+<section class="hero"><div class="sun" aria-hidden="true"></div><div class="water" aria-hidden="true"></div>
+<h1>LeonidaNet</h1><p>A Windows launcher for GTA VI co-op. Install Menyoo, pick a relay, and play with friends.</p>
+<a class="download" id="launcher" href="https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe">Download LeonidaNet Launcher</a>
+<span class="note" id="release">Windows x64 · Standalone EXE</span></section>
+<section id="downloads"><h2>Runner &amp; mod</h2><div class="cards" id="cards" aria-live="polite">Loading downloads…</div></section>
+</main><footer><strong>LeonidaNet</strong><nav aria-label="Community" id="links"><a href="https://t.me/nok01101">Telegram</a></nav></footer>
+<script>
+const byId = id => document.getElementById(id);
+async function json(url) {
+  const response = await fetch(url, {cache:"no-cache"});
+  if (!response.ok) throw Error(response.status);
+  return response.json();
+}
+function https(value) {
+  try { const url = new URL(value); return url.protocol === "https:" ? url.href : null; }
+  catch { return null; }
+}
+function element(tag, text) {
+  const node = document.createElement(tag); node.textContent = text; return node;
+}
+function link(text, url) {
+  const node = element("a", text); node.href = url; return node;
+}
+function card(name, version, url, steps, action) {
+  const node = element("article",""), list = element("ol","");
+  for (const step of steps) list.append(element("li",step));
+  node.append(element("small",version),element("h3",name),list,https(url) ? link(action,https(url)) : element("span","Download unavailable"));
+  return node;
+}
+json("manifest.json").then(m => {
+  byId("cards").replaceChildren(
+    card("Larp runner", m.game_build_version + " · " + m.game_build_platform, m.game_build_url,
+      ["Extract the full ZIP, then run configure.cmd to select your game data.","Choose the Larp folder in LeonidaNet. Click Install / Update Mod, then Play.","Open F7 → Online and set Proximity Traffic & NPC Sync = OFF."], "Download runner ZIP ↓"),
+    card("Menyoo DX12", "v" + m.mod_version, m.mod_zip_url,
+      ["Use Install / Update Mod for automatic setup, or choose the downloaded ZIP under Use local ZIP or folder.","Enter a nickname and click Play on a relay.","Press F7 → Online. Set Proximity Traffic & NPC Sync = OFF, then join or create a room."], "Download mod ZIP ↓"));
+  byId("links").replaceChildren();
+  for (const [name,key] of [["Telegram","telegram_url"],["Discord","discord_url"],["Donate","donate_url"]]) {
+    if (https(m[key])) byId("links").append(link(name,https(m[key])));
+  }
+}).catch(() => byId("cards").textContent = "Downloads could not be loaded. Refresh to try again.");
+json("status.json").then(s => {
+  byId("status").textContent = s.banner || (s.servers_live === true ? "Relays are live." : s.servers_live === false ? "Relay launch scheduled." : "Relay status unavailable.");
+}).catch(() => byId("status").textContent = "Relay status unavailable.");
+json("https://api.github.com/repos/danik546783/LeonidaNet/releases/latest").then(r => {
+  const asset = r.assets.find(a => a.name === "LeonidaNet.exe" && https(a.browser_download_url));
+  if (!asset) throw Error("Missing EXE");
+  byId("launcher").href = asset.browser_download_url;
+  byId("release").textContent = r.tag_name + " · Windows x64 · Standalone EXE";
+}).catch(() => { byId("release").textContent = "Windows x64 · GitHub latest release download"; });
+</script></body></html>
