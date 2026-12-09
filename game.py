@@ -17,7 +17,9 @@ import psutil
 PORTS = (27019, 27020, 27021)
 HOST = "leonidanet.duckdns.org"
 GAME_NAMES = ("GTAVI.exe", "GTA6.exe", "game_scarlett_master.exe")
-BOOTSTRAPPERS = ("PlayGTAVI.exe", "Launcher.exe", "start.bat")
+DARNER = ("darner.exe", "start.bat", "play.cmd")
+BOOTSTRAPPERS = ("PlayGTAVI.exe", "Launcher.exe")
+LARP_PRESETS = {"series-s": "Series S", "series-x": "Series X"}
 DEFAULT_REPO = "danik546783/LeonidaNet"
 FOOTER_URLS = {"telegram_url": "https://t.me/nok01101", "discord_url": "https://discord.gg/HeSWdmhFJ",
                "donate_url": "https://www.donationalerts.com/r/djkidxd"}
@@ -37,12 +39,14 @@ def atomic_write(path, data):
 
 
 def preferences():
-    defaults = {"nickname": "Player", "game_folder": "", "github_repo": DEFAULT_REPO, **FOOTER_URLS}
+    defaults = {"nickname": "Player", "game_folder": "", "larp_preset": "series-s", "github_repo": DEFAULT_REPO, **FOOTER_URLS}
     if PREFERENCES.exists():
         stored = json.loads(PREFERENCES.read_text(encoding="utf-8-sig"))
         if not isinstance(stored, dict):
             raise ValueError("launcher_config.json must contain a JSON object.")
         defaults.update(stored)
+        if defaults["larp_preset"] not in tuple(LARP_PRESETS):
+            defaults["larp_preset"] = "series-s"
         if not all(isinstance(defaults[k], str) for k in ("nickname", "game_folder", "github_repo")):
             raise ValueError("Nickname, game folder and GitHub repository must be text.")
         if FOOTER_URLS.keys() - stored.keys():
@@ -68,36 +72,41 @@ class Game:
     folder: Path
     exe: Path
     startup: Path | None = None
+    preset: str | None = None
 
     @property
     def mod_dir(self):
         return self.exe.parent
 
 
-def locate(folder, override=""):
+def preset_script(root, preset):
+    if preset not in LARP_PRESETS:
+        raise ValueError("Choose Series S or Series X for the Larp preset.")
+    script = root / f"{preset}.cmd"
+    if not script.is_file():
+        raise ValueError(f"Missing {script.name} in the Larp folder.")
+    return script
+
+
+def locate(folder, override="", preset="series-s"):
     if not folder:
         raise ValueError("Choose the game or runner folder first.")
     root = Path(folder).resolve()
     if root.name.lower() == "bin" and (root / "larp.exe").is_file():
         root = root.parent
-    engine, startup = root / "bin/larp.exe", root / "bin/launch.ps1"
-    larp = engine.is_file() and startup.is_file()
+    engine = root / "bin/larp.exe"
+    larp = engine.is_file()
     if override:
         exe = (root / override).resolve()
-        if not exe.is_relative_to(root) or exe.suffix.lower() != ".exe" or not exe.is_file():
+        if not exe.is_relative_to(root) or exe.suffix.lower() not in (".exe", ".cmd", ".bat") or not exe.is_file():
             raise ValueError("Choose an existing game executable inside the selected game folder.")
         return Game(root, engine if larp else exe, exe if larp else None)
-    for name in BOOTSTRAPPERS:
+    if larp:
+        return Game(root, engine, preset_script(root, preset), preset)
+    for name in ("darner.exe", *BOOTSTRAPPERS, *DARNER[1:]):
         exe = root / name
         if exe.is_file():
-            return Game(root, engine if larp else exe, exe if larp else None)
-    if larp:
-        if not (root / "game-dir.txt").is_file():
-            raise ValueError("Run configure.cmd in the Larp folder to select your game data.")
-        content = (root / "game-dir.txt").read_text(encoding="utf-8-sig").strip()
-        if not content or not (Path(content) / "game_scarlett_master.exe").is_file():
-            raise ValueError("Run configure.cmd in the Larp folder to select your game data.")
-        return Game(root, engine, startup)
+            return Game(root, exe)
     for name in GAME_NAMES:
         exe = root / name
         if exe.is_file():
@@ -111,7 +120,23 @@ def locate(folder, override=""):
     raise ValueError("Choose a game or configured runner folder, or select its executable in Settings.")
 
 
-def detect_game():
+def configure_data(root, folder):
+    data = Path(folder).resolve()
+    if not (data / "game_scarlett_master.exe").is_file():
+        raise ValueError("Choose the GTA data folder containing game_scarlett_master.exe.")
+    atomic_write(safe_target(root, Path("game-dir.txt")), str(data).encode("utf-8"))
+
+
+def needs_data(selected):
+    root = selected.folder
+    if not (root / "bin/larp.exe").is_file() and not any((root / n).is_file() for n in DARNER):
+        return False
+    config = safe_target(root, Path("game-dir.txt"))
+    path = config.read_text(encoding="utf-8-sig").strip() if config.is_file() else ""
+    return not path or not (root / path / "game_scarlett_master.exe").is_file()
+
+
+def detect_game(preset="series-s"):
     here = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
     candidates = [here, Path.cwd(), here.parent]
     drives = [Path(p.mountpoint) for p in psutil.disk_partitions() if "fixed" in p.opts]
@@ -122,13 +147,13 @@ def detect_game():
     for base in parents:
         try:
             for child in base.iterdir():
-                if child.is_dir() and any(s in child.name.lower() for s in ("gta", "grand theft", "larp")):
-                    candidates.extend((child, child / "Larp", child / "bin"))
+                if child.is_dir() and any(s in child.name.lower() for s in ("gta", "grand theft", "larp", "darner")):
+                    candidates.extend((child, child / "Larp", child / "Darner", child / "bin"))
         except OSError:
             continue
     for candidate in dict.fromkeys(candidates):
         try:
-            return locate(candidate)
+            return locate(candidate, preset=preset)
         except (ValueError, OSError):
             continue
     return None
@@ -153,7 +178,7 @@ def is_link(path):
         return False
 
 
-def patch_coop(game, player, port=None):
+def patch_coop(game, player, port=None, *, offline=False):
     """Merge actual [coop] keys while retaining comments, BOM, line endings and other sections."""
     path = safe_target(game.mod_dir, INI)
     original = path.read_bytes()
@@ -162,7 +187,9 @@ def patch_coop(game, player, port=None):
     eol = "\r\n" if "\r\n" in source else "\n"
     lines = source.splitlines(keepends=True)
     keys = {"player_name": nickname(player)}
-    if port is not None:
+    if offline:
+        keys["relay_addr"] = ""
+    elif port is not None:
         if port not in PORTS:
             raise ValueError("Unknown relay port.")
         keys["relay_addr"] = f"{HOST}:{port}"
@@ -192,18 +219,23 @@ def patch_coop(game, player, port=None):
         atomic_write(path, result)
 
 
-def launch(game, player, port):
+def launch(game, player, port, preset=None):
     if not (game.mod_dir / "dxgi.dll").is_file() or not (game.mod_dir / INI).is_file():
-        raise ValueError("Click Install / Update Mod before playing.")
-    patch_coop(game, player, port)
+        raise ValueError("Install Menyoo from Install Build or use a local ZIP or folder before playing.")
+    patch_coop(game, player, port, offline=port is None)
     target = game.startup or game.exe
-    game_folder = game.folder
-    if target.suffix.lower() == ".ps1":
-        ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-        args = [str(ps), "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", str(target)]
-    elif target.suffix.lower() == ".bat":
-        # The detected batch file is always start.bat in cwd. No folder name goes through cmd parsing.
-        args = [str(Path(os.environ["SystemRoot"]) / "System32/cmd.exe"), "/d", "/c", "start.bat"]
+    if game.preset and preset is not None:
+        target = preset_script(game.folder, preset)
+    env = None
+    if target.suffix.lower() in (".cmd", ".bat"):
+        cmd = str(Path(os.environ["SystemRoot"]) / "System32/cmd.exe")
+        script = str(target.relative_to(game.folder))
+        if re.fullmatch(r"[\w.\\-]+", script):
+            args = [cmd, "/d", "/c", script]
+        else:
+            # Expand the path once inside quotes so cmd treats shell characters literally.
+            env = {**os.environ, "LEONIDANET_SCRIPT": str(target)}
+            args = f'"{cmd}" /d /v:off /s /c ""%LEONIDANET_SCRIPT%""'
     else:
         args = [str(target)]
     # Undo the PyInstaller DLL search directory before starting an unrelated DX12 host.
@@ -212,7 +244,7 @@ def launch(game, player, port):
     if frozen:
         ctypes.windll.kernel32.SetDllDirectoryW(None)
     try:
-        proc = subprocess.Popen(args, cwd=game_folder, creationflags=subprocess.CREATE_NO_WINDOW)
+        proc = subprocess.Popen(args, cwd=game.folder, env=env)
     except OSError as error:
         raise OSError(f"Could not start {target.name}: {error}") from error
     finally:

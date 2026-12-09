@@ -14,6 +14,74 @@ from urllib.parse import urlsplit
 import game
 
 
+def install_build(title, build, destination, data, player, port, preset, config, report):
+    url = build["url"]
+    parts = urlsplit(url)
+    origins = {"Larp": ("github.com", "/larpcity/larp/releases/download/"),
+               "Darner": ("git.gtahub.st", "/TrustNo1/Darner/releases/download/")}
+    host, prefix = origins[title]
+    standalone = title == "Darner" and parts.path.endswith("/darner.exe")
+    if (parts.scheme != "https" or parts.netloc != host or not parts.path.startswith(prefix)
+            or not (standalone or parts.path.lower().endswith(".zip"))):
+        raise ValueError("Invalid runner release URL.")
+    root = Path(destination).resolve()
+    if not (Path(data) / "game_scarlett_master.exe").is_file():
+        raise ValueError("Choose the GTA data folder containing game_scarlett_master.exe.")
+    with tempfile.TemporaryDirectory(dir=root, prefix=".leonidanet-") as tmp:
+        stage = Path(tmp) / "runner"
+        stage.mkdir()
+        target = stage / "darner.exe" if standalone else Path(tmp) / "build.zip"
+        with urllib.request.urlopen(url, timeout=60) as response, target.open("xb") as out:
+            if urlsplit(response.geturl()).scheme != "https":
+                raise ValueError("Runner download requires HTTPS.")
+            size = int(response.headers.get("Content-Length") or 0)
+            count = 0
+            while block := response.read(1024**2):
+                out.write(block)
+                count += len(block)
+                report(f"Downloading {title} · {count / 1024**2:.1f} MiB",
+                       min(.45, .45 * count / size) if size else 0)
+            if not count or (size and count != size):
+                raise ValueError("Runner download was incomplete.")
+        if not standalone:
+            report(f"Extracting {title}…", .46)
+            with zipfile.ZipFile(target) as archive:
+                for item in archive.infolist():
+                    pieces = item.filename.rstrip("/").split("/")
+                    if any(not p or p in (".", "..") or p.endswith((".", " ")) or os.path.isreserved(p)
+                           or "\\" in p or ":" in p for p in pieces):
+                        raise ValueError("Invalid path in runner archive.")
+                    path = stage.joinpath(*pieces)
+                    if item.is_dir():
+                        path.mkdir(parents=True, exist_ok=True)
+                    else:
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        with archive.open(item) as src, path.open("xb") as dst:
+                            shutil.copyfileobj(src, dst)
+            markers = ("bin/larp.exe",) if title == "Larp" else game.DARNER
+            roots = {p.parents[len(Path(marker).parts)-1] for marker in markers
+                     for p in stage.rglob(marker) if p.is_file()}
+            if len(roots) != 1:
+                raise ValueError(f"Expected one {title} installation in the archive.")
+            stage = roots.pop()
+        selected = game.locate(stage, preset=preset)
+        game.configure_data(stage, data)
+        install(selected, player, port, lambda msg, pct: report(msg, .5 + .49*pct), config=config)
+        entries = list(stage.iterdir())
+        if any(os.path.lexists(root / entry.name) for entry in entries):
+            raise ValueError("Runner files already exist here. Choose a fresh install folder.")
+        moved = []
+        try:
+            for entry in entries:
+                entry.rename(root / entry.name)
+                moved.append(entry)
+        except OSError:
+            for entry in reversed(moved):
+                (root / entry.name).rename(entry)
+            raise
+    return root
+
+
 def download(config, target, report):
     url = config.get("mod_zip_url", "")
     parts = urlsplit(url)

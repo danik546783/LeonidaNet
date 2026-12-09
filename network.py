@@ -24,7 +24,7 @@ from packaging.version import Version, InvalidVersion
 from game import HOST, PORTS
 
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 ASSET = "LeonidaNet.exe"
 STATUS_URL = "https://raw.githubusercontent.com/danik546783/LeonidaNet/main/status.json"
 MANIFEST_URL = STATUS_URL.replace("status.json", "manifest.json")

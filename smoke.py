@@ -3,6 +3,7 @@
 import tempfile
 import time
 import zipfile
+from unittest.mock import patch
 from pathlib import Path
 
 import game
@@ -36,9 +37,16 @@ def verify(launcher):
         try:
             window.reinstall(archive)
             message = finish()
-            if window.install_btn.cget("text") != "Ready":
+            if not window.notice.cget("text").startswith("Ready."):
                 raise RuntimeError(message)
-            window.play(game.PORTS[0])
+            data = root / "GTA data"
+            data.mkdir()
+            (data / "game_scarlett_master.exe").touch()
+            with patch("tkinter.filedialog.askdirectory", return_value=str(data)) as picker:
+                window.play(game.PORTS[0])
+                picker.assert_called_once()
+            if (folder / "game-dir.txt").read_text(encoding="utf-8") != str(data):
+                raise RuntimeError("Runner data folder was not saved.")
             message = finish()
             if "start.bat" not in message or "17" not in message:
                 raise RuntimeError(message)

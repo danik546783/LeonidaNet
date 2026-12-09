@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import queue
@@ -124,6 +125,12 @@ class Launcher(ctk.CTk):
         self.banner_text = label(self.banner, "", 14, TEXT, wraplength=660, justify="left")
         self.banner_text.grid(row=0, column=1, sticky="ew", padx=12, pady=6)
 
+        shell = content
+        self.tabs = ctk.CTkTabview(shell, fg_color=BG, anchor="w")
+        self.tabs.grid(row=1, column=0, sticky="ew")
+        content = self.tabs.add("Play")
+        content.grid_columnconfigure(0, weight=1)
+        self.build_page(self.tabs.add("Install Build"))
         profile = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12)
         profile.grid(row=1, column=0, sticky="ew")
         profile.grid_columnconfigure(1, weight=1)
@@ -143,6 +150,14 @@ class Launcher(ctk.CTk):
         choose_exe = button(profile, "Settings · Game executable…", self.choose_executable)
         choose_exe.grid(row=2, column=0, columnspan=2, padx=16, pady=(0, 10), sticky="w")
         self.controls.append(choose_exe)
+        presets = ctk.CTkFrame(profile, fg_color="transparent")
+        presets.grid(row=2, column=1, columnspan=3, sticky="e", padx=16, pady=(0, 10))
+        label(presets, "Larp Preset:", 13, MUTED, True).pack(side="left", padx=(0, 8))
+        selector = ctk.CTkSegmentedButton(presets, values=list(game.LARP_PRESETS.values()),
+                                          command=self.change_preset, height=28)
+        selector.set(game.LARP_PRESETS[self.settings.get("larp_preset", "series-s")])
+        selector.pack(side="left")
+        self.controls.append(selector)
 
         label(content, "Relay servers", 23, bold=True).grid(row=2, column=0, sticky="w", pady=(20, 7))
         servers = ctk.CTkFrame(content, fg_color=BG)
@@ -167,17 +182,15 @@ class Launcher(ctk.CTk):
         label(content, "Tools", 22, bold=True).grid(row=5, column=0, sticky="w", pady=(14, 6))
         tools = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12)
         tools.grid(row=6, column=0, sticky="ew")
-        for i, (name, action) in enumerate((("Install / Update Mod", self.reinstall), ("Clear DX12 Cache", self.clear),
+        for i, (name, action) in enumerate((("Play Offline (With Mod)", self.play), ("Clear DX12 Cache", self.clear),
                                               ("Force Close GTA", self.force_close))):
             tools.grid_columnconfigure(i, weight=1, uniform="tool")
             control = button(tools, name, action, primary=(i == 0))
-            if i == 0:
-                self.install_btn = control
             control.grid(row=0, column=i, sticky="ew", padx=(12 if i == 0 else 5, 12 if i == 2 else 5), pady=12)
             self.controls.append(control)
-        self.notice = label(content, "Install Menyoo, then choose Play on a relay server.", 14, MUTED, wraplength=700)
+        self.notice = label(shell, "Install Menyoo from Install Build, then play offline or choose a relay server.", 14, MUTED, wraplength=700)
         self.notice.grid(row=7, column=0, sticky="w", pady=(8, 0))
-        self.progress = ctk.CTkProgressBar(content, height=5, progress_color=CYAN)
+        self.progress = ctk.CTkProgressBar(shell, height=5, progress_color=CYAN)
         self.progress.grid(row=8, column=0, sticky="ew", pady=6)
         self.progress.set(0)
         local = button(content, "Use local ZIP or folder…", self.local_install)
@@ -203,18 +216,95 @@ class Launcher(ctk.CTk):
         if start_services:
             self.after(50, self.start)
 
+    def build_page(self, page):
+        page.grid_columnconfigure(1, weight=1)
+        self.build_config = {}
+        self.runners = {}
+        self.builds = {}
+        self.runner_menu = ctk.CTkOptionMenu(page, values=["Loading…"], command=self.choose_runner)
+        self.build_menu = ctk.CTkOptionMenu(page, values=["Loading…"])
+        for row, (caption, menu) in enumerate((("Runner", self.runner_menu), ("Build", self.build_menu))):
+            label(page, caption).grid(row=row, column=0, sticky="w", padx=10)
+            menu.grid(row=row, column=1, sticky="ew", pady=6)
+            self.controls.append(menu)
+        self.install_folder = StringVar(self)
+        self.data_folder = StringVar(self)
+        for row, (caption, var) in enumerate((("Install folder", self.install_folder),
+                                              ("GTA game data folder", self.data_folder)), 2):
+            label(page, caption).grid(row=row, column=0, sticky="w", padx=10)
+            ctk.CTkEntry(page, textvariable=var, state="readonly").grid(row=row, column=1, sticky="ew")
+            browse = button(page, "Browse…", lambda v=var, c=caption: self.pick_directory(v, c))
+            browse.grid(row=row, column=2, padx=8, pady=6)
+            self.controls.append(browse)
+        action = button(page, "Download & Install Build + Menyoo", self.install_build, primary=True)
+        action.grid(row=4, column=0, columnspan=3, pady=12)
+        self.controls.append(action)
+        manifest = Path(__file__).with_name("manifest.json")
+        if manifest.is_file():
+            self.set_links(json.loads(manifest.read_text(encoding="utf-8-sig")))
+
+    def choose_runner(self, title):
+        self.builds = {" · ".join(filter(None, (b["version"], b.get("platform")))): b
+                       for b in self.runners[title]["builds"]}
+        self.build_menu.configure(values=list(self.builds))
+        self.build_menu.set(next(iter(self.builds)))
+
+    def pick_directory(self, var, caption):
+        path = filedialog.askdirectory(parent=self, title=caption, mustexist=True)
+        if path:
+            var.set(path)
+
+    def install_build(self):
+        title = self.runner_menu.get()
+        build = self.builds.get(self.build_menu.get())
+        dest, data = self.install_folder.get(), self.data_folder.get()
+        if not build or not dest or not data:
+            self.error("Select a runner build, install folder and GTA game data folder.")
+            return
+        if not self.save():
+            return
+        args = (title, build, dest, data, self.settings["nickname"],
+                self.settings.get("relay_port", game.PORTS[0]), self.settings["larp_preset"], self.build_config)
+
+        def update(result):
+            message, fraction = result
+            self.show(message)
+            self.progress.set(fraction)
+
+        def ready(folder):
+            self.settings.pop("executable", None)
+            self.folder.set(str(folder))
+            self.tabs.set("Play")
+            if self.save():
+                update((f"{title} and Menyoo installed. Choose a relay server to play.", 1))
+
+        self.progress.set(0)
+        self.operation(f"Downloading {title}…", lambda: installer.install_build(
+            *args, lambda msg, pct: self.events.put((update, (msg, pct)))), ready)
+
     def start(self):
         self.refresh()
         self.worker(network.manifest, self.set_links, lambda _: None)
         self.worker(lambda: network.latest(self.settings["github_repo"]), self.checked_update,
                     lambda e: self.version.configure(text=f"v{network.VERSION}  ·  Update check unavailable"))
         if not self.folder.get():
-            self.worker(game.detect_game, self.detected)
+            preset = self.settings.get("larp_preset", "series-s")
+            self.worker(lambda: game.detect_game(preset), self.detected)
         if not game.PREFERENCES.exists():
             self.save()
 
     def set_links(self, config):
         self.links.update({key: config[key] for key in game.FOOTER_URLS if key in config})
+        runners = {r["title"]: r for r in config.get("runners", [])
+                   if r.get("title") in ("Larp", "Darner") and r.get("builds")}
+        if runners:
+            self.build_config = config
+            self.runners = runners
+            title = self.runner_menu.get()
+            title = title if title in runners else next(iter(runners))
+            self.runner_menu.configure(values=list(runners))
+            self.runner_menu.set(title)
+            self.choose_runner(title)
 
     def worker(self, work, done, failed=None):
         def run():
@@ -290,13 +380,24 @@ class Launcher(ctk.CTk):
             self.settings.update(nickname=name, game_folder=self.folder.get())
             game.save_preferences(self.settings)
             if sync and self.folder.get():
-                selected = game.locate(self.folder.get(), self.settings.get("executable", ""))
+                selected = self.locate_game()
                 if (selected.mod_dir / game.INI).is_file():
                     game.patch_coop(selected, name)
         except (OSError, ValueError) as error:
             self.error(str(error))
             return False
         return True
+
+    def change_preset(self, label):
+        self.settings["larp_preset"] = next(key for key, value in game.LARP_PRESETS.items() if value == label)
+        try:
+            game.save_preferences(self.settings)
+        except OSError as exc:
+            self.error(str(exc))
+
+    def locate_game(self):
+        return game.locate(self.folder.get(), self.settings.get("executable", ""),
+                           self.settings.get("larp_preset", "series-s"))
 
     def detected(self, selected):
         if selected and not self.folder.get():
@@ -307,10 +408,9 @@ class Launcher(ctk.CTk):
         path = filedialog.askdirectory(parent=self, title="Select game or runner folder", mustexist=True)
         if path:
             try:
-                selected = game.locate(path)
+                selected = game.locate(path, preset=self.settings.get("larp_preset", "series-s"))
                 self.settings.pop("executable", None)
                 self.folder.set(str(selected.folder))
-                self.install_btn.configure(text="Install / Update Mod")
                 self.progress.set(0)
                 if self.save(sync=True):
                     self.show("Game folder saved.")
@@ -319,7 +419,8 @@ class Launcher(ctk.CTk):
 
     def choose_executable(self):
         path = filedialog.askopenfilename(parent=self, title="Choose the Windows game executable",
-                                          initialdir=self.folder.get() or None, filetypes=[("Windows executable", "*.exe")])
+                                          initialdir=self.folder.get() or None,
+                                          filetypes=[("Game executable or script", ("*.exe", "*.cmd", "*.bat"))])
         if path:
             exe = Path(path).resolve()
             folder = Path(self.folder.get()).resolve() if self.folder.get() else exe.parent
@@ -329,7 +430,6 @@ class Launcher(ctk.CTk):
                 selected = game.locate(folder, exe)
                 self.folder.set(str(selected.folder))
                 self.settings["executable"] = str(exe)
-                self.install_btn.configure(text="Install / Update Mod")
                 self.progress.set(0)
                 if self.save():
                     self.show(f"Play will start {exe.name}.")
@@ -406,20 +506,33 @@ class Launcher(ctk.CTk):
 
     def selected(self):
         try:
-            return game.locate(self.folder.get(), self.settings.get("executable", ""))
+            return self.locate_game()
         except (ValueError, OSError) as exc:
             self.error(str(exc))
             return None
 
-    def play(self, port):
+    def play(self, port=None):
         selected = self.selected()
         if selected:
-            self.settings["relay_port"] = port
+            try:
+                if game.needs_data(selected):
+                    data = filedialog.askdirectory(parent=self, mustexist=True,
+                        title="Select GTA game data folder containing game_scarlett_master.exe")
+                    if not data:
+                        return
+                    game.configure_data(selected.folder, data)
+            except (ValueError, OSError) as exc:
+                self.error(str(exc))
+                return
+            if port is not None:
+                self.settings["relay_port"] = port
             if not self.save():
                 return
             name = self.settings["nickname"]
+            message = ("Game started offline with Menyoo." if port is None else
+                       f"Game started. Open F7 → Online to use Server #{game.PORTS.index(port)+1}.")
             self.operation("Preparing Menyoo…", lambda: game.launch(selected, name, port),
-                           lambda _: self.show(f"Game started. Open F7 → Online to use Server #{game.PORTS.index(port)+1}."))
+                           lambda _: self.show(message))
 
     def local_install(self):
         choice = messagebox.askyesnocancel("Local Menyoo install", "Choose Yes for a ZIP or No for an extracted folder.", parent=self)
@@ -436,7 +549,6 @@ class Launcher(ctk.CTk):
             return
         name = self.settings["nickname"]
         port = self.settings.get("relay_port", game.PORTS[0])
-        self.install_btn.configure(text="Install / Update Mod")
         self.progress.set(0)
 
         def report(update):
@@ -451,9 +563,8 @@ class Launcher(ctk.CTk):
                                      config=config, local=local)
 
         def ready(backup):
-            self.install_btn.configure(text="Ready")
             self.progress.set(1)
-            self.show("Ready. Choose Play on a relay server." + (f" Backup: {backup.name}" if backup else ""))
+            self.show("Ready. Play offline or choose a relay server." + (f" Backup: {backup.name}" if backup else ""))
 
         self.operation("Preparing Menyoo download…" if local is None else "Reading local Menyoo files…", install, ready)
 
@@ -473,7 +584,7 @@ class Launcher(ctk.CTk):
 
     def force_close(self):
         try:
-            selected = game.locate(self.folder.get(), self.settings.get("executable", ""))
+            selected = self.locate_game()
         except (ValueError, OSError):
             selected = None
         self.operation("Closing game processes…", lambda: game.force_close(selected),
