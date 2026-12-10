@@ -7,19 +7,22 @@
       "host": "147.185.221.213",
       "port": 58417,
       "room_code": null,
-      "players": 0
+      "players": 0,
+      "rooms": []
     },
     {
       "host": "147.185.221.217",
       "port": 12297,
       "room_code": null,
-      "players": 0
+      "players": 0,
+      "rooms": []
     },
     {
       "host": "147.185.221.218",
       "port": 58453,
       "room_code": null,
-      "players": 0
+      "players": 0,
+      "rooms": []
     }
   ]
 }
