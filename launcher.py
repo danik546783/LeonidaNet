@@ -36,7 +36,10 @@ DATA_HINT = "Select the unpacked base game folder (with game_scarlett_master.exe
 CACHE_HINT = "Clears the shader cache after crashes"
 NVIDIA_HINT = "Fixes crash 0x887A0005 on NVIDIA cards"
 
+TEST_BANNER = "These are test servers — ping will improve in the future • @nok01101"
 RU = {
+    TEST_BANNER: "Это тестовые серверы — в будущем пинг будет лучше • @nok01101",
+    "Players: {}/15": "Игроки: {}/15",
     "Cancel": "Отмена",
     "Select": "Выбрать",
     "Up": "Вверх",
@@ -746,7 +749,7 @@ class Launcher(ctk.CTk):
             panel.grid_columnconfigure(0, weight=1)
             self.label(panel, relay.name, 20, bold=True).grid(row=0, column=0, padx=16, pady=(13, 0), sticky="w")
             self.label(panel, relay.address, 13, MUTED).grid(row=1, column=0, padx=16, sticky="w")
-            status = self.label(panel, "●   Checking…", 14, MUTED, True)
+            status = self.label(panel, "●   Checking…\nPlayers: 0/15", 14, MUTED, True)
             status.grid(row=2, column=0, padx=16, pady=(6, 5), sticky="w")
             play = self.button(panel, "Play", lambda r=relay: self.play(r))
             play.grid(row=3, column=0, padx=16, pady=(2, 15), sticky="ew")
@@ -765,7 +768,7 @@ class Launcher(ctk.CTk):
         self.status_pending = True
         self.set_text(self.refresh_btn, "Checking…", state="disabled")
         for card in self.cards.values():
-            self.set_text(card, "●   Checking…", text_color=MUTED)
+            self.set_text(card, "●   Checking…\nPlayers: 0/15", text_color=MUTED)
         self.worker(network.launch_status, self.received_status, lambda _: self.received_status(("", None)))
         if check_update:
             self.worker(lambda: network.latest(self.settings.get("github_repo", game.DEFAULT_REPO)), self.checked_update,
@@ -784,11 +787,8 @@ class Launcher(ctk.CTk):
     def received_status(self, result):
         banner, self.servers_live = result
         self.status_pending = False
-        if banner:
-            self.set_text(self.banner_text, banner)
-            self.banner.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        else:
-            self.banner.grid_remove()
+        self.set_text(self.banner_text, banner or TEST_BANNER)
+        self.banner.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
         for port, ms in self.pings.items():
             if ms is None:
                 self.render_ping(port, ms)
@@ -806,13 +806,14 @@ class Launcher(ctk.CTk):
             self.render_ping(port, ms)
         self.finish_refresh_if_ready()
 
-    def render_ping(self, port, ms):
+    def render_ping(self, port, result):
+        ms, count = result if result is not None else (None, 0)
         if ms is None:
             text, color = ("Scheduled", YELLOW) if self.servers_live is False else ("Offline", RED)
         else:
             text = f"{ms:.1f} ms"
             color = RED if ms > 150 else (YELLOW if ms >= 80 else GREEN)
-        self.set_text(self.cards[port], f"●   {text}", text_color=color)
+        self.set_text(self.cards[port], f"●   {text}\nPlayers: {count}/15", text_color=color)
 
     def finish_refresh_if_ready(self):
         if not self.status_pending and len(self.pings) == len(self.cards):

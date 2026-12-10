@@ -153,9 +153,10 @@ class LaunchStatusTests(unittest.TestCase):
         with patch.object(window, "worker"):
             window.refresh()
             window.ping_result((first, None))
-            window.ping_result((second, 41.0))
+            window.ping_result((second, (41.0, 7)))
             self.assertIn("Checking", window.cards[first].cget("text"))
             self.assertIn("41.0 ms", window.cards[second].cget("text"))
+            self.assertIn("Players: 7/15", window.cards[second].cget("text"))
             window.received_status(("Launch soon", False))
             window.ping_result((third, None))
             for port in (first, third):
@@ -170,7 +171,7 @@ class LaunchStatusTests(unittest.TestCase):
                 for port in window.relays:
                     window.ping_result((port, None))
                     self.assertIn("Offline", window.cards[port].cget("text"))
-                self.assertFalse(window.banner.winfo_manager())
+                self.assertEqual(window.banner_text.cget("text"), app.TEST_BANNER)
 
     def test_status_request(self):
         sample = json.dumps({"banner": "  Pre-launch  ", "servers_live": False}).encode()

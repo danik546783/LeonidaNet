@@ -1,4 +1,25 @@
 {
-  "banner": "Все три сервера LeonidaNet запущены. Проверяем подключение через Playit.gg • @nok01101",
-  "servers_live": null
+  "banner": "These are test servers — ping will improve in the future • @nok01101",
+  "banner_ru": "Это тестовые серверы — в будущем пинг будет лучше • @nok01101",
+  "servers_live": null,
+  "relays": [
+    {
+      "host": "147.185.221.213",
+      "port": 58417,
+      "room_code": null,
+      "players": 1
+    },
+    {
+      "host": "147.185.221.217",
+      "port": 12297,
+      "room_code": null,
+      "players": 0
+    },
+    {
+      "host": "147.185.221.218",
+      "port": 58453,
+      "room_code": null,
+      "players": 0
+    }
+  ]
 }

@@ -21,7 +21,7 @@ section#downloads{padding:2.7em 0}h2{letter-spacing:-.035em;font-size:2em}.cards
 <body>
 <header><strong>Leonida<i>Net</i></strong><nav aria-label="Downloads"><a href="downloads.html">All Builds &amp; Runners</a></nav></header>
 <main>
-<div class="status" id="status" role="status">Checking relay status…</div>
+<div class="status" id="status" role="status">These are test servers — ping will improve in the future • @nok01101</div>
 <section class="hero"><div class="sun" aria-hidden="true"></div><div class="water" aria-hidden="true"></div>
 <h1>LeonidaNet</h1><p>A Windows launcher for GTA VI co-op. Install Menyoo, pick a relay, and play with friends.</p>
 <a class="download" id="launcher" href="https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe">Download LeonidaNet Launcher</a>
@@ -62,9 +62,12 @@ json("manifest.json").then(m => {
     if (https(m[key])) byId("links").append(link(name,https(m[key])));
   }
 }).catch(() => byId("cards").textContent = "Downloads could not be loaded. Refresh to try again.");
+const russian = navigator.language.startsWith("ru");
+if (russian) byId("status").textContent = "Это тестовые серверы — в будущем пинг будет лучше • @nok01101";
 json("status.json").then(s => {
-  byId("status").textContent = s.banner || (s.servers_live === true ? "Relays are live." : s.servers_live === false ? "Relay launch scheduled." : "Relay status unavailable.");
-}).catch(() => byId("status").textContent = "Relay status unavailable.");
+  const banner = russian ? s.banner_ru || s.banner : s.banner;
+  if (banner) byId("status").textContent = banner;
+}).catch(() => {});
 json("https://api.github.com/repos/danik546783/LeonidaNet/releases/latest").then(r => {
   const asset = r.assets.find(a => a.name === "LeonidaNet.exe" && https(a.browser_download_url));
   if (!asset) throw Error("Missing EXE");

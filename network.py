@@ -66,8 +66,10 @@ def ping(port, addresses, deadline):
             while selector.get_map() and time.perf_counter() < deadline:
                 for key, _ in selector.select(max(0, deadline - time.perf_counter())):
                     try:
-                        if relay_reply(key.fileobj.recv(1500)):
-                            return (time.perf_counter() - key.data) * 1000
+                        data = key.fileobj.recv(1500)
+                        if relay_reply(data):
+                            count = re.search(rb"\bplayers\s*[:=]\s*(\d+)\b", data[10:], re.I)
+                            return (time.perf_counter() - key.data) * 1000, int(count[1]) if count else 0
                     except OSError:
                         selector.unregister(key.fileobj)
         finally:
