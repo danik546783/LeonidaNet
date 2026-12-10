@@ -1,6 +1,8 @@
 """MYRL v1 latency checks and the GitHub Releases updater."""
 
 import json
+import os
+from pathlib import Path
 import queue
 import re
 import selectors
@@ -15,11 +17,11 @@ from urllib.parse import quote, urljoin, urlsplit
 
 from packaging.version import Version, InvalidVersion
 
-from game import DEFAULT_RELAYS
+from game import DEFAULT_RELAYS, atomic_write, room_code
 from installer import ASSET
 
 
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 STATUS_URL = "https://raw.githubusercontent.com/danik546783/LeonidaNet/main/status.json"
 MANIFEST_URL = STATUS_URL.replace("status.json", "manifest.json")
 
@@ -68,8 +70,7 @@ def ping(port, addresses, deadline):
                     try:
                         data = key.fileobj.recv(1500)
                         if relay_reply(data):
-                            count = re.search(rb"\bplayers\s*[:=]\s*(\d+)\b", data[10:], re.I)
-                            return (time.perf_counter() - key.data) * 1000, int(count[1]) if count else 0
+                            return (time.perf_counter() - key.data) * 1000, 0
                     except OSError:
                         selector.unregister(key.fileobj)
         finally:
@@ -111,20 +112,55 @@ def request(url, accept="application/vnd.github+json"):
     }), timeout=12)
 
 
-def launch_status():
-    req = urllib.request.Request(STATUS_URL, headers={
+def status_snapshot(data):
+    if not isinstance(data, dict):
+        return "", None, {}
+    rooms = {}
+    entries = data.get("relays")
+    for entry in entries if isinstance(entries, list) else ():
+        if not isinstance(entry, dict):
+            continue
+        players = entry.get("players", entry.get("online"))
+        observed = entry.get("observed_at")
+        if "observed_at" in entry and (type(observed) not in (int, float) or not 0 <= time.time() - observed <= 90):
+            players = None
+        address = f"{entry.get('host')}:{entry.get('port')}"
+        rooms[address] = (room_code(entry["room_code"]) if entry.get("room_code") is not None else None,
+                          players if type(players) is int and players >= 0 else None)
+    banner, live = data.get("banner"), data.get("servers_live")
+    return (banner.strip() if isinstance(banner, str) else "",
+            live if isinstance(live, bool) else None, rooms)
+
+
+def launch_status(url=STATUS_URL):
+    if urlsplit(url).scheme not in ("http", "https"):
+        raise ValueError("Invalid status feed URL.")
+    if url == STATUS_URL:
+        url += f"?refresh={int(time.time() // 20)}"
+    req = urllib.request.Request(url, headers={
         "User-Agent": f"LeonidaNet/{VERSION}", "Accept": "application/json",
     })
     with urllib.request.urlopen(req, timeout=3) as response:
         body = response.read(16_385)
     if len(body) > 16_384:
-        return "", None
-    data = json.loads(body)
-    if not isinstance(data, dict):
-        return "", None
-    banner, live = data.get("banner"), data.get("servers_live")
-    return (banner.strip() if isinstance(banner, str) else "",
-            live if isinstance(live, bool) else None)
+        return "", None, {}
+    return status_snapshot(json.loads(body))
+
+
+def export_metrics(folder):
+    status = json.loads((folder / "status.json").read_bytes())
+    config = json.loads((folder / "manifest.json").read_bytes())
+    ports = {(r["host"], r["port"]): r["local_port"] for r in config["relays"]}
+    for entry in status["relays"]:
+        port = ports[(entry["host"], entry["port"])]
+        try:
+            with (folder / f"relay-{port}.metrics").open("rb") as snapshot:
+                count = snapshot.read(16)
+                if count.isdigit():
+                    entry.update(players=int(count), observed_at=os.fstat(snapshot.fileno()).st_mtime)
+        except FileNotFoundError:
+            pass
+    atomic_write(folder / "status-live.json", json.dumps(status, ensure_ascii=False).encode())
 
 
 class ReleaseHTML(HTMLParser):
@@ -228,3 +264,14 @@ def latest(repo):
     if checksums:
         result["checksums"] = checksums
     return result, f"v{version}"
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--export-metrics", required=True, action="store_true",
+                        help="Refresh status-live.json from local relay metrics every ten seconds.")
+    parser.parse_args()
+    while True:
+        export_metrics(Path(__file__).resolve().parent)
+        time.sleep(10)
