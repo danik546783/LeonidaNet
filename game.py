@@ -278,6 +278,14 @@ def preset_script(root, preset):
     return script
 
 
+def existing_runner_folder(root):
+    if root.name.lower() == "bin" and (root / "larp.exe").is_file():
+        return root.parent
+    if (root / "bin/larp.exe").is_file() or any((root / name).is_file() for name in DARNER):
+        return root
+    return None
+
+
 def locate(folder, override="", preset="series-s"):
     if not folder:
         raise ValueError("Choose the game or runner folder first.")
@@ -319,7 +327,7 @@ def configure_data(root, folder):
 
 def needs_data(selected):
     root = selected.folder
-    if not (root / "bin/larp.exe").is_file() and not any((root / n).is_file() for n in DARNER):
+    if existing_runner_folder(root) is None:
         return False
     config = safe_target(root, Path("game-dir.txt"))
     path = config.read_text(encoding="utf-8-sig").strip() if config.is_file() else ""

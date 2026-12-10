@@ -2,7 +2,7 @@
 
 # LeonidaNet
 
-[![Latest Release v1.0.12](https://img.shields.io/github/v/release/danik546783/LeonidaNet?label=Latest%20Release&color=2563eb)](https://github.com/danik546783/LeonidaNet/releases/latest) [![Platform Windows DX12](https://img.shields.io/badge/Platform-Windows%20DX12-0078d4)](https://danik546783.github.io/LeonidaNet/) [![Telegram @nok01101](https://img.shields.io/badge/Telegram-%40nok01101-229ed9)](https://t.me/nok01101) [![Portal](https://img.shields.io/badge/LeonidaNet-Portal-6554c0)](https://danik546783.github.io/LeonidaNet/)
+[![Latest Release v2.0.0](https://img.shields.io/github/v/release/danik546783/LeonidaNet?label=Latest%20Release&color=2563eb)](https://github.com/danik546783/LeonidaNet/releases/latest) [![Platform Windows DX12](https://img.shields.io/badge/Platform-Windows%20DX12-0078d4)](https://danik546783.github.io/LeonidaNet/) [![Telegram @nok01101](https://img.shields.io/badge/Telegram-%40nok01101-229ed9)](https://t.me/nok01101) [![Portal](https://img.shields.io/badge/LeonidaNet-Portal-6554c0)](https://danik546783.github.io/LeonidaNet/)
 
 Установите Larp или Darner вместе с Menyoo DX12 и подключитесь к серверу для совместной игры в GTA VI. [Скачать LeonidaNet.exe](https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe) · [Открыть портал](https://danik546783.github.io/LeonidaNet/)
 
@@ -18,7 +18,7 @@
 - **Установка в один клик.** Лаунчер устанавливает выбранный раннер и мод вместе. Установщик сверяет SHA-256 скачанного архива Menyoo со значением в манифесте и создаёт резервные копии заменяемых файлов мода.
 - **Профили Larp и NVIDIA VRAM Fix.** Переключайтесь между Series S и Series X. Для видеокарт NVIDIA можно применить настройки видеопамяти для выбранного профиля.
 - **Список серверов с пингом.** На каждой карточке видны адрес и задержка. При обновлении лаунчер загружает список серверов и проверяет каждый хост на его порту. Если манифест недоступен, используются три встроенных адреса Playit.gg.
-- **Интерфейс на русском и английском.** Язык можно переключить прямо в лаунчере. При выходе новой версии лаунчер предложит установить обновление и перезапуститься.
+- **Интерфейс на русском и английском.** Язык можно переключить прямо в лаунчере. При запуске лаунчер проверяет новые версии в GitHub Releases. Нажмите кнопку обновления в строке состояния, чтобы начать загрузку и увидеть её ход. Лаунчер проверит исполняемый файл Windows и опубликованную сумму SHA-256, сохранит предыдущую версию в `LeonidaNet.exe.bak` и перезапустится.
 
 ## Настройка
 

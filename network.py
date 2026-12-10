@@ -1,30 +1,25 @@
 """MYRL v1 latency checks and the GitHub Releases updater."""
 
-import hashlib
 import json
-import os
 import queue
 import re
 import selectors
 import socket
 import struct
-import subprocess
-import sys
-import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path
-from urllib.parse import urlsplit
+from html.parser import HTMLParser
+from urllib.parse import quote, urljoin, urlsplit
 
 from packaging.version import Version, InvalidVersion
 
 from game import DEFAULT_RELAYS
+from installer import ASSET
 
 
-VERSION = "1.0.12"
-ASSET = "LeonidaNet.exe"
+VERSION = "2.0.0"
 STATUS_URL = "https://raw.githubusercontent.com/danik546783/LeonidaNet/main/status.json"
 MANIFEST_URL = STATUS_URL.replace("status.json", "manifest.json")
 
@@ -38,6 +33,8 @@ def manifest():
     if not isinstance(data, dict):
         raise ValueError("Invalid download manifest.")
     return data
+
+
 # v3.3.7 has no ping opcode. A registration with reserved peer ID zero returns
 # a validation reply before creating any room or peer. Confirmed on the bundled relay.
 _BODY = struct.pack("<IBBH", 0, 0, 3, 0) + b"RTT"
@@ -106,9 +103,9 @@ def refresh(report, relays=DEFAULT_RELAYS):
         report(relay, None)
 
 
-def request(url):
+def request(url, accept="application/vnd.github+json"):
     return urllib.request.urlopen(urllib.request.Request(url, headers={
-        "User-Agent": f"LeonidaNet/{VERSION}", "Accept": "application/vnd.github+json",
+        "User-Agent": f"LeonidaNet/{VERSION}", "Accept": accept,
     }), timeout=12)
 
 
@@ -128,95 +125,104 @@ def launch_status():
             live if isinstance(live, bool) else None)
 
 
+class ReleaseHTML(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.page_url = ""
+        self.links = []
+        self.digest = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "meta" and attrs.get("property") == "og:url":
+            self.page_url = attrs.get("content", "")
+        elif tag == "link" and attrs.get("rel") == "canonical":
+            self.page_url = attrs.get("href", "")
+        elif tag == "a" and attrs.get("href"):
+            self.links.append(attrs["href"])
+        elif tag == "clipboard-copy" and attrs.get("aria-label") == f"Copy to clipboard digest for {ASSET}":
+            self.digest = attrs.get("value")
+
+
+def read_html(stream):
+    body = stream.read(2_000_001)
+    if len(body) > 2_000_000:
+        raise ValueError("GitHub release page is too large.")
+    page = ReleaseHTML()
+    page.feed(body.decode("utf-8"))
+    page.close()
+    return page
+
+
+def latest_html(base):
+    prefix = base + "/tag/"
+    with request(base + "/latest", "text/html") as stream:
+        url = stream.geturl()
+        if not url.startswith(prefix):
+            page = read_html(stream)
+            urls = (urljoin(base, link) for link in [page.page_url, *page.links])
+            url = next((candidate for candidate in urls if candidate.startswith(prefix)), "")
+    return {"tag_name": url.removeprefix(prefix)}
+
+
+def html_assets(base, tag):
+    with request(f"{base}/expanded_assets/{quote(tag, safe='')}", "text/html") as stream:
+        page = read_html(stream)
+    assets = []
+    for link in page.links:
+        url = urljoin(base, link)
+        if url.startswith(base + "/download/"):
+            name = urlsplit(url).path.rsplit("/", 1)[-1]
+            assets.append({"name": name, "browser_download_url": url,
+                           "digest": page.digest if name == ASSET else None})
+    return assets
+
+
 def latest(repo):
     if not re.fullmatch(r"[a-zA-Z0-9][\w.-]*/[a-zA-Z0-9][\w.-]*", repo):
         raise ValueError("Set github_repo to owner/repository in launcher_config.json.")
+    base = f"https://github.com/{repo}/releases"
     try:
         with request(f"https://api.github.com/repos/{repo}/releases/latest") as stream:
             data = json.loads(stream.read(2_000_000))
+        from_html = False
     except urllib.error.HTTPError as error:
         if error.code == 404:
+            error.close()
             return None, "No published release"
-        raise
+        if error.code not in (403, 429):
+            raise
+        error.close()
+        data = latest_html(base)
+        from_html = True
+
     tag = data["tag_name"]
     try:
-        version = Version(tag)
+        version = Version(tag.removeprefix("v"))
     except InvalidVersion:
         return None, "Unrecognized release tag"
     if data.get("draft") or data.get("prerelease") or version.is_prerelease or version <= Version(VERSION):
         return None, "Up to date"
-    for asset in data.get("assets", []):
-        url = urlsplit(asset.get("browser_download_url", ""))
-        if (asset.get("name") == ASSET and url.scheme == "https" and url.netloc == "github.com"
-                and url.path.lower().startswith(f"/{repo}/releases/download/".lower())
-                and url.path.endswith("/" + ASSET)):
-            return asset, f"v{version}"
-    return None, "Release has no launcher asset"
 
-
-def stage_update(asset, directory):
-    size = int(asset["size"])
-    if not 0 < size <= 512 * 1024 * 1024:
-        raise ValueError("Unexpected update size.")
-    digest = hashlib.sha256()
-    with tempfile.NamedTemporaryFile(prefix=".LeonidaNet-", suffix=".new", dir=directory, delete=False) as out:
-        path = Path(out.name)
-    try:
-        with request(asset["browser_download_url"]) as stream, path.open("wb") as out:
-            if urlsplit(stream.geturl()).scheme != "https":
-                raise ValueError("Update download requires HTTPS.")
-            count = 0
-            while chunk := stream.read(256 * 1024):
-                count += len(chunk)
-                if count > size:
-                    raise ValueError("Update exceeded the published size.")
-                out.write(chunk)
-                digest.update(chunk)
-        expected = asset.get("digest")
-        if count != size or (expected and expected.lower() != "sha256:" + digest.hexdigest()):
-            raise ValueError("Update download failed its integrity check.")
-        with path.open("rb") as f:
-            head = f.read(64)
-            if len(head) != 64 or head[:2] != b"MZ":
-                raise ValueError("The release asset is not a Windows executable.")
-            f.seek(struct.unpack_from("<I", head, 60)[0])
-            if f.read(6) != b"PE\0\0\x64\x86":
-                raise ValueError("The release asset is not a Windows x64 executable.")
-        return path
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
-
-
-# File.Replace is atomic on the target volume. Wait for the one-file bootloader
-# as well as the Python process to release its image. Paths are passed as data.
-_REPLACE = r"""
-$ErrorActionPreference = 'Stop'
-$live = $env:LN_LIVE
-$stage = $env:LN_STAGE
-$backup = $stage + '.bak'
-try {
-    Wait-Process -Id ([int]$env:LN_PID) -ErrorAction SilentlyContinue
-    for ($i = 0; $i -lt 100; $i++) {
-        try { [IO.File]::Replace($stage, $live, $backup); break }
-        catch [IO.IOException] { if ($i -eq 99) { throw }; Start-Sleep -Milliseconds 200 }
-    }
-    try { Start-Process -FilePath $live -WorkingDirectory ([IO.Path]::GetDirectoryName($live)) }
-    catch { [IO.File]::Replace($backup, $live, $stage); throw }
-    [IO.File]::Delete($backup)
-} catch {
-    Add-Type -AssemblyName System.Windows.Forms
-    [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'LeonidaNet update')
-} finally {
-    if ([IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
-}
-"""
-
-
-def apply_update(staged, live=None):
-    exe = Path(sys.executable) if live is None else live
-    env = dict(os.environ, LN_LIVE=str(exe), LN_STAGE=str(staged), LN_PID=str(os.getpid()),
-               PYINSTALLER_RESET_ENVIRONMENT="1")
-    ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    subprocess.Popen([str(ps), "-NoProfile", "-NonInteractive", "-Command", _REPLACE],
-                     cwd=exe.parent, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
+    assets = html_assets(base, tag) if from_html else data.get("assets", [])
+    result = {"browser_download_url": base + "/latest/download/" + ASSET}
+    checksums = []
+    names = {item.get("name", "").casefold() for item in assets}
+    for item in assets:
+        name = item.get("name", "")
+        if name != ASSET and not name.lower().endswith(".sha256"):
+            continue
+        url = item.get("browser_download_url")
+        if not url and name == ASSET:
+            result.update(item, browser_download_url=result["browser_download_url"])
+            continue
+        if url != f"{base}/download/{quote(tag, safe='')}/{quote(name, safe='')}":
+            raise ValueError("Unexpected GitHub release asset URL.")
+        if name == ASSET:
+            result.update(item)
+        elif name[:-7].casefold() == ASSET.casefold() or name[:-7].casefold() not in names:
+            # Skip checksums dedicated to another named release asset.
+            checksums.append((name, url))
+    if checksums:
+        result["checksums"] = checksums
+    return result, f"v{version}"

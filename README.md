@@ -2,7 +2,7 @@
 
 # LeonidaNet
 
-[![Latest Release v1.0.12](https://img.shields.io/github/v/release/danik546783/LeonidaNet?label=Latest%20Release&color=2563eb)](https://github.com/danik546783/LeonidaNet/releases/latest) [![Platform Windows DX12](https://img.shields.io/badge/Platform-Windows%20DX12-0078d4)](https://danik546783.github.io/LeonidaNet/) [![Telegram @nok01101](https://img.shields.io/badge/Telegram-%40nok01101-229ed9)](https://t.me/nok01101) [![Portal](https://img.shields.io/badge/LeonidaNet-Portal-6554c0)](https://danik546783.github.io/LeonidaNet/)
+[![Latest Release v2.0.0](https://img.shields.io/github/v/release/danik546783/LeonidaNet?label=Latest%20Release&color=2563eb)](https://github.com/danik546783/LeonidaNet/releases/latest) [![Platform Windows DX12](https://img.shields.io/badge/Platform-Windows%20DX12-0078d4)](https://danik546783.github.io/LeonidaNet/) [![Telegram @nok01101](https://img.shields.io/badge/Telegram-%40nok01101-229ed9)](https://t.me/nok01101) [![Portal](https://img.shields.io/badge/LeonidaNet-Portal-6554c0)](https://danik546783.github.io/LeonidaNet/)
 
 Install a Windows runner and Menyoo DX12, then join a GTA VI co-op relay from the same launcher. [Download LeonidaNet.exe](https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe) · [Open the portal](https://danik546783.github.io/LeonidaNet/)
 
@@ -18,7 +18,7 @@ Install a Windows runner and Menyoo DX12, then join a GTA VI co-op relay from th
 - **One-click installation** installs the selected runner and mod together. The installer checks the downloaded Menyoo ZIP against the manifest’s SHA-256 and backs up replaced mod files.
 - **Larp presets and NVIDIA VRAM Fix** let you switch between Series S and Series X or apply the NVIDIA memory profile for your selected preset.
 - **Live relay hub** displays each server’s endpoint and latency. Refresh loads the remote relay list and probes each host and port. Three Playit.gg endpoints are built in for use when the manifest is unavailable.
-- **English and Russian UI** lets you switch languages in the launcher. The update checker offers to install newer launcher releases and restart.
+- **English and Russian UI** lets you switch languages in the launcher. At startup the launcher checks GitHub Releases. Click the update in the status bar to see download progress. The launcher verifies the Windows executable and any published SHA-256, saves the previous version as `LeonidaNet.exe.bak`, and restarts.
 
 ## Configuration
 

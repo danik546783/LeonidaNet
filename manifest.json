@@ -1,8 +1,10 @@
 {
+  "launcher_version": "2.0.0",
+  "launcher_url": "https://github.com/danik546783/LeonidaNet/releases/download/v2.0.0/LeonidaNet.exe",
   "relays": [
-    {"name": "Server #1", "host": "147.185.221.213", "port": 58417},
-    {"name": "Server #2", "host": "147.185.221.217", "port": 12297},
-    {"name": "Server #3", "host": "147.185.221.218", "port": 58453}
+    {"name": "Server #1", "host": "147.185.221.213", "port": 58417, "local_port": 27020},
+    {"name": "Server #2", "host": "147.185.221.217", "port": 12297, "local_port": 27019},
+    {"name": "Server #3", "host": "147.185.221.218", "port": 58453, "local_port": 27021}
   ],
   "mod_version": "3.3.7",
   "mod_zip_url": "https://github.com/joeplenty/menyoo-dx12/releases/download/v3.3.7/Menyoo-DX12-v3.3.7-Windows-x64.zip",
