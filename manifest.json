@@ -2,13 +2,14 @@
   "launcher_version": "2.0.0",
   "launcher_url": "https://github.com/danik546783/LeonidaNet/releases/download/v2.0.0/LeonidaNet.exe",
   "relays": [
-    {"name": "Server #1", "host": "147.185.221.213", "port": 58417, "local_port": 27020},
-    {"name": "Server #2", "host": "147.185.221.217", "port": 12297, "local_port": 27019},
-    {"name": "Server #3", "host": "147.185.221.218", "port": 58453, "local_port": 27021}
+    {"name": "Server #1", "host": "147.185.221.213", "port": 58417, "room_code": null, "local_port": 27020},
+    {"name": "Server #2", "host": "147.185.221.217", "port": 12297, "room_code": null, "local_port": 27019},
+    {"name": "Server #3", "host": "147.185.221.218", "port": 58453, "room_code": null, "local_port": 27021}
   ],
-  "mod_version": "3.3.7",
-  "mod_zip_url": "https://github.com/joeplenty/menyoo-dx12/releases/download/v3.3.7/Menyoo-DX12-v3.3.7-Windows-x64.zip",
-  "mod_sha256": "95af34eef291a83c704ef81a8eb07131dddc4d04844bad3b3ef8847f9ac9b4cb",
+  "mod_version": "3.6.0",
+  "mod_zip_url": "https://github.com/joeplenty/menyoo-dx12/releases/download/v3.6.0/Menyoo-DX12-v3.6.0-Windows-x64.zip",
+  "mod_size": 84969068,
+  "mod_sha256": "DE4FC0A990809E92D1479A8E40FD90F5ED7CEB440DD4FA3E60097F0B4755F8C8",
   "game_build_version": "larp-v1.2.4",
   "game_build_url": "https://github.com/larpcity/larp/releases/download/v1.2.4/larp-v1.2.4-windows-FULL.zip",
   "game_build_platform": "Windows · NVIDIA",

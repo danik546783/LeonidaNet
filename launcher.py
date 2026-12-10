@@ -38,7 +38,22 @@ NVIDIA_HINT = "Fixes crash 0x887A0005 on NVIDIA cards"
 
 TEST_BANNER = "These are test servers — ping will improve in the future • @nok01101"
 RU = {
+    "Settings": "Настройки",
+    "Fast spawn at Jason’s house": "Быстрый спавн дома у Джейсона",
+    "On first use, existing saves are backed up before the bundled slots are installed.": "При первом запуске лаунчер сохранит резервную копию профиля и установит готовые слоты.",
+    "Sound when the selected server gains its first player": "Звук при появлении первого игрока на выбранном сервере",
+    "After launch": "После запуска",
+    "Keep open": "Оставить открытым", "Minimize": "Свернуть", "Close": "Закрыть",
+    "Clear shader / pipeline cache": "Очистить кэш шейдеров / пайплайнов",
+    "Copy": "Копировать", "Room: {}": "Комната: {}", "Rooms: {}": "Комнаты: {}", "Room code copied.": "Код комнаты скопирован.",
+    "Paste the copied code in F7 → Online → Join by Room Code.": "Вставьте код в F7 → Online → Join by Room Code.",
+    "Use A-Z, a-z, 0-9, _, -, [ or ] in your nickname.": "Используйте в нике A-Z, a-z, 0-9, _, -, [ или ].",
+    "Nicknames can contain up to 23 characters.": "Длина ника — до 23 символов.",
+    "This staff nickname or prefix requires the local creator key.": "Для этого ника или префикса нужен локальный ключ создателя.",
     TEST_BANNER: "Это тестовые серверы — в будущем пинг будет лучше • @nok01101",
+    "Online": "В сети",
+    "No ping reply": "Нет ответа",
+    "Checking ping…": "Проверка связи…",
     "Players: {}/15": "Игроки: {}/15",
     "Cancel": "Отмена",
     "Select": "Выбрать",
@@ -50,7 +65,6 @@ RU = {
     "Player nickname": "Ник игрока",
     "Game folder": "Папка игры",
     "Browse…": "Обзор…",
-    "↻  Refresh": "↻  Обновить",
     "Settings · Game executable…": "Выбрать файл запуска…",
     "Larp Preset:": "Профиль Larp:",
     "Relay servers": "Релейные серверы",
@@ -124,7 +138,7 @@ RU = {
     "No matching game process is running.": "Активные процессы игры не найдены.",
     "Run LeonidaNet.exe to apply a launcher update.": "Запустите LeonidaNet.exe для обновления лаунчера.",
     "Downloading launcher update…": "Загрузка обновления лаунчера…",
-    "In Menyoo’s Online menu, keep “Proximity Traffic & NPC Sync” off. Version 3.3.7 controls it in-game.": "В меню Online в Menyoo оставьте «Proximity Traffic & NPC Sync» выключенным. В версии 3.3.7 этот параметр меняется в игре.",
+    "In Menyoo’s Online menu, keep “Proximity Traffic & NPC Sync” off. Version 3.6.0 controls it in-game.": "В меню Online в Menyoo оставьте «Proximity Traffic & NPC Sync» выключенным. В версии 3.6.0 этот параметр меняется в игре.",
     "{} and Menyoo installed. Choose a relay server to play.": "{} и Menyoo установлены. Выберите релейный сервер для игры.",
     "Downloading {}…": "Загрузка {}…",
     "Couldn’t copy the invite: {}": "Не удалось скопировать приглашение: {}",
@@ -260,7 +274,7 @@ class Launcher(ctk.CTk):
         old = self.language
         active = self.tabs.get()
         self.language = self.settings["language"] = value.lower()
-        for key in ("Play", "Install Build"):
+        for key in ("Play", "Install Build", "Settings"):
             previous = RU[key] if old == "ru" else key
             current = self.tr(key)
             if previous != current:
@@ -290,6 +304,9 @@ class Launcher(ctk.CTk):
         self.busy = False
         self.shutdown = threading.Event()
         self.pings = {}
+        self.rooms = {}
+        self.last_counts = {}
+        self.room_widgets = {}
         self.status_pending = False
         self.servers_live = None
         self.invite_reset = None
@@ -331,6 +348,7 @@ class Launcher(ctk.CTk):
         content = self.tabs.add(self.tr("Play"))
         content.grid_columnconfigure(0, weight=1)
         self.build_page(self.tabs.add(self.tr("Install Build")))
+        self.settings_page(self.tabs.add(self.tr("Settings")))
         profile = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12)
         profile.grid(row=1, column=0, sticky="ew")
         profile.grid_columnconfigure(1, weight=1)
@@ -339,14 +357,13 @@ class Launcher(ctk.CTk):
         opts = dict(height=36, fg_color=BG, border_color=LINE, text_color=TEXT, corner_radius=7)
         self.name_input = ctk.CTkEntry(profile, textvariable=self.nickname, width=154, **opts)
         self.name_input.grid(row=1, column=0, padx=(16, 10), pady=(2, 14), sticky="ew")
+        self.name_input.bind("<FocusOut>", lambda _: self.save(sync=True) if self.pending_save else None)
         self.controls.append(self.name_input)
         self.folder_input = ctk.CTkEntry(profile, textvariable=self.folder, state="readonly", **opts)
         self.folder_input.grid(row=1, column=1, padx=4, pady=(2, 14), sticky="ew")
-        browse = self.button(profile, "Browse…", self.browse, width=84)
-        browse.grid(row=1, column=2, padx=(4, 8), pady=(2, 14))
+        browse = self.button(profile, "Browse…", self.browse, width=196)
+        browse.grid(row=1, column=2, padx=(4, 16), pady=(2, 14), sticky="ew")
         self.controls.append(browse)
-        self.refresh_btn = self.button(profile, "↻  Refresh", self.refresh, width=100)
-        self.refresh_btn.grid(row=1, column=3, padx=(0, 16), pady=(2, 14))
         choose_exe = self.button(profile, "Settings · Game executable…", self.choose_executable)
         choose_exe.grid(row=2, column=0, columnspan=2, padx=16, pady=(0, 10), sticky="w")
         self.controls.append(choose_exe)
@@ -360,13 +377,18 @@ class Launcher(ctk.CTk):
         self.label(presets, PRESET_HINT, 12, MUTED, wraplength=340, justify="left").pack(side="left", padx=10)
         self.controls.append(selector)
 
-        self.label(content, "Relay servers", 23, bold=True).grid(row=2, column=0, sticky="w", pady=(20, 7))
+        relay_header = ctk.CTkFrame(content, fg_color="transparent")
+        relay_header.grid(row=2, column=0, sticky="w", pady=(20, 7))
+        self.label(relay_header, "Relay servers", 23, bold=True).pack(side="left")
+        self.refresh_btn = self.button(relay_header, "↻", self.refresh, width=32)
+        self.refresh_btn.configure(height=32)
+        self.refresh_btn.pack(side="left", padx=(8, 0))
         self.server_container = content
-        self.relays = game.DEFAULT_RELAYS
+        self.relays = game.parse_relays(self.build_config) or game.DEFAULT_RELAYS
         self.relay_buttons = []
         self.draw_relays()
         self.label(content, "In Menyoo’s Online menu, keep “Proximity Traffic & NPC Sync” off. "
-              "Version 3.3.7 controls it in-game.", 13, MUTED, wraplength=690).grid(
+              "Version 3.6.0 controls it in-game.", 13, MUTED, wraplength=690).grid(
                   row=4, column=0, sticky="w", pady=(7, 0))
 
         self.label(content, "Tools", 22, bold=True).grid(row=5, column=0, sticky="w", pady=(14, 6))
@@ -413,11 +435,49 @@ class Launcher(ctk.CTk):
         self.nickname.trace_add("write", self.name_changed)
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.after(40, self.drain)
+        self.update_idletasks()
+        self.after(150, self.startup_support)
         if start_services:
             self.after(50, self.start)
 
+    def settings_page(self, page):
+        def persist(key, value):
+            self.settings[key] = value
+            try:
+                game.save_preferences(self.settings)
+            except OSError as exc:
+                self.error(str(exc))
+
+        for key, label in (("fast_spawn", "Fast spawn at Jason’s house"),
+                           ("notify_players", "Sound when the selected server gains its first player")):
+            var = StringVar(self, value="on" if self.settings.get(key) is True else "off")
+            switch = ctk.CTkSwitch(page, variable=var, onvalue="on", offvalue="off",
+                                   command=lambda k=key, v=var: persist(k, v.get() == "on"))
+            self.set_text(switch, label)
+            switch.pack(anchor="w", padx=12, pady=8)
+            if key == "fast_spawn":
+                self.label(page, "On first use, existing saves are backed up before the bundled slots are installed.",
+                           12, MUTED).pack(anchor="w", padx=12)
+        self.label(page, "After launch", bold=True).pack(anchor="w", padx=12, pady=(16, 4))
+        mode = StringVar(self, value=self.settings.get("after_launch", "keep"))
+        for key, label in (("keep", "Keep open"), ("minimize", "Minimize"), ("close", "Close")):
+            radio = ctk.CTkRadioButton(page, variable=mode, value=key,
+                                       command=lambda: persist("after_launch", mode.get()))
+            self.set_text(radio, label)
+            radio.pack(anchor="w", padx=12, pady=4)
+        clear = self.button(page, "Clear shader / pipeline cache", lambda: self.clear(build_only=True))
+        clear.pack(anchor="w", padx=12, pady=16)
+        self.controls.append(clear)
+
+    def startup_support(self):
+        if not self.winfo_viewable() or self.grab_current():
+            self.after(150, self.startup_support)
+            return
+        self.support_popup()
+
     def support_popup(self):
         popup = Modal(self, bg=LINE)
+        popup.title(self.tr("Donate"))
         body = ctk.CTkFrame(popup, fg_color=SURFACE, corner_radius=0)
         body.pack(fill="both", expand=True, padx=1, pady=1)
         close = ctk.CTkButton(body, text="✕", width=32, height=28, fg_color="transparent",
@@ -530,11 +590,14 @@ class Launcher(ctk.CTk):
             self.show(f"{message}\n{target}")
             self.progress.set(fraction)
 
+        fast_spawn = self.settings.get("fast_spawn") is True
+
         def install():
             def report(message, fraction):
                 self.post_result(update, (message, fraction))
 
-            folder = installer.install_build(*args, report, install_runner=runner, install_mod=mod)
+            folder = installer.install_build(*args, report, install_runner=runner, install_mod=mod,
+                                             fast_spawn=fast_spawn)
             if runner and mod:
                 message = f"{title} and Menyoo installed. Choose a relay server to play."
             elif runner:
@@ -566,11 +629,16 @@ class Launcher(ctk.CTk):
 
     def start(self):
         self.refresh(check_update=True)
+        self.after(30000, self.poll_servers)
         if not self.folder.get():
             preset = self.settings.get("larp_preset", "series-s")
             self.worker(lambda: game.detect_game(preset), self.detected)
         if not game.PREFERENCES.exists():
             self.save()
+
+    def poll_servers(self):
+        self.refresh(reload_manifest=False)
+        self.after(30000, self.poll_servers)
 
     def set_links(self, config):
         if "mod_zip_url" in config:
@@ -738,6 +806,7 @@ class Launcher(ctk.CTk):
         if self.cards:
             self.servers.destroy()
             self.cards.clear()
+            self.room_widgets.clear()
             self.relay_buttons.clear()
         servers = self.servers = ctk.CTkFrame(self.server_container, fg_color=BG)
         servers.grid(row=3, column=0, sticky="ew")
@@ -749,35 +818,74 @@ class Launcher(ctk.CTk):
             panel.grid_columnconfigure(0, weight=1)
             self.label(panel, relay.name, 20, bold=True).grid(row=0, column=0, padx=16, pady=(13, 0), sticky="w")
             self.label(panel, relay.address, 13, MUTED).grid(row=1, column=0, padx=16, sticky="w")
-            status = self.label(panel, "●   Checking…\nPlayers: 0/15", 14, MUTED, True)
+            status = self.label(panel, "●   Checking…\nPlayers: —/15", 14, MUTED, True)
             status.grid(row=2, column=0, padx=16, pady=(6, 5), sticky="w")
             play = self.button(panel, "Play", lambda r=relay: self.play(r))
-            play.grid(row=3, column=0, padx=16, pady=(2, 15), sticky="ew")
+            room = self.label(panel, "", 14, wraplength=205, justify="left")
+            room.grid(row=3, column=0, padx=16, sticky="w")
+            copy = self.button(panel, "Copy", lambda r=relay: self.copy_room(r))
+            copy.grid(row=4, column=0, padx=16, pady=2, sticky="ew")
+            self.room_widgets[relay] = room, copy
+            self.render_room(relay)
+            play.grid(row=5, column=0, padx=16, pady=(2, 15), sticky="ew")
             self.relay_buttons.append(play)
             play.configure(state="disabled" if self.busy else "normal")
             self.cards[relay] = status
+
+    def active_codes(self, relay):
+        codes = self.rooms.get(relay.address, (None, None))[0]
+        if codes is None:
+            return (relay.room_code,) if relay.room_code else ()
+        return codes
+
+    def active_code(self, relay):
+        return next(iter(self.active_codes(relay)), "")
+
+    def render_room(self, relay):
+        label, copy = self.room_widgets[relay]
+        codes = self.active_codes(relay)
+        title = "Rooms" if len(codes) > 1 else "Room"
+        self.set_text(label, f"{title}: {', '.join(codes) or '—'}")
+        copy.configure(state="normal" if codes else "disabled")
+
+    def copy_room(self, relay):
+        code = self.active_code(relay)
+        if code:
+            try:
+                self.clipboard_clear()
+                self.clipboard_append(code)
+                self.show("Room code copied.")
+                return True
+            except TclError as exc:
+                self.error(str(exc))
+        return False
 
     def preferred_relay(self):
         return next((r for r in self.relays if r.host == self.settings.get("relay_host")
                      and r.port == self.settings.get("relay_port")), self.relays[0])
 
-    def refresh(self, check_update=False):
+    def refresh(self, check_update=False, *, reload_manifest=True):
         if self.refresh_btn.cget("state") == "disabled":
             return
         self.pings.clear()
         self.status_pending = True
-        self.set_text(self.refresh_btn, "Checking…", state="disabled")
+        self.refresh_btn.configure(state="disabled")
         for card in self.cards.values():
-            self.set_text(card, "●   Checking…\nPlayers: 0/15", text_color=MUTED)
-        self.worker(network.launch_status, self.received_status, lambda _: self.received_status(("", None)))
+            self.set_text(card, "●   Checking…\nPlayers: —/15", text_color=MUTED)
+        url = self.settings.get("status_url") or self.build_config.get("status_url") or network.STATUS_URL
+        self.worker(lambda: network.launch_status(url), self.received_status,
+                    lambda _: self.received_status(("", None, {})))
         if check_update:
             self.worker(lambda: network.latest(self.settings.get("github_repo", game.DEFAULT_REPO)), self.checked_update,
                         lambda error: self.set_text(self.version, f"v{network.VERSION}  ·  {error}"))
-        self.worker(network.manifest, self.refresh_relays, lambda _: self.refresh_relays({}))
+        if reload_manifest:
+            self.worker(network.manifest, self.refresh_relays, lambda _: self.refresh_relays({}))
+        else:
+            self.refresh_relays({})
 
     def refresh_relays(self, config):
         self.set_links(config)
-        relays = game.parse_relays(config) or game.DEFAULT_RELAYS
+        relays = game.parse_relays(config) or self.relays
         if relays != self.relays:
             self.relays = relays
             self.draw_relays()
@@ -785,13 +893,13 @@ class Launcher(ctk.CTk):
         self.worker(lambda: network.refresh(report, relays), lambda _: None, self.ping_error)
 
     def received_status(self, result):
-        banner, self.servers_live = result
+        banner, self.servers_live, self.rooms = result
         self.status_pending = False
         self.set_text(self.banner_text, banner or TEST_BANNER)
         self.banner.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        for port, ms in self.pings.items():
-            if ms is None:
-                self.render_ping(port, ms)
+        for relay in self.cards:
+            self.render_room(relay)
+            self.render_ping(relay, self.pings.get(relay))
         self.finish_refresh_if_ready()
 
     def ping_error(self, text):
@@ -802,22 +910,36 @@ class Launcher(ctk.CTk):
     def ping_result(self, result):
         port, ms = result
         self.pings[port] = ms
-        if ms is not None or not self.status_pending:
+        if not self.status_pending or ms is not None:
             self.render_ping(port, ms)
         self.finish_refresh_if_ready()
 
     def render_ping(self, port, result):
-        ms, count = result if result is not None else (None, 0)
-        if ms is None:
+        ms = result[0] if result is not None else None
+        observed = None if self.status_pending else self.rooms.get(port.address, (None, None))[1]
+        count = observed if observed is not None else (result[1] if result else None)
+        if count is None:
+            count = "—"
+        if not self.status_pending:
+            previous = self.last_counts.get(port.address)
+            self.last_counts[port.address] = observed
+            if (previous == 0 and observed and port == self.preferred_relay()
+                    and self.settings.get("notify_players") is True):
+                self.bell()
+        if port not in self.pings:
+            text, color = self.tr("Checking ping…"), MUTED
+        elif ms is None and observed:
+            text, color = self.tr("No ping reply"), YELLOW
+        elif ms is None:
             text, color = ("Scheduled", YELLOW) if self.servers_live is False else ("Offline", RED)
         else:
-            text = f"{ms:.1f} ms"
+            text = self.tr("Online") + " · " + self.tr(f"●   {ms:.1f} ms").removeprefix("●   ")
             color = RED if ms > 150 else (YELLOW if ms >= 80 else GREEN)
         self.set_text(self.cards[port], f"●   {text}\nPlayers: {count}/15", text_color=color)
 
     def finish_refresh_if_ready(self):
         if not self.status_pending and len(self.pings) == len(self.cards):
-            self.set_text(self.refresh_btn, "↻  Refresh", state="normal")
+            self.refresh_btn.configure(state="normal")
 
     def busy_state(self, busy):
         self.busy = busy
@@ -843,8 +965,16 @@ class Launcher(ctk.CTk):
             return None
 
     def play(self, relay=None):
+        if self.busy:
+            return
         if isinstance(relay, int):
             relay = game.legacy_relay(relay)
+        if relay is not None:
+            self.settings["relay_port"] = relay.port
+            self.settings["relay_host"] = relay.host
+        if not self.save():
+            return
+        name = self.settings["nickname"]
         selected = self.selected()
         if selected:
             try:
@@ -858,16 +988,22 @@ class Launcher(ctk.CTk):
             except (ValueError, OSError) as exc:
                 self.error(str(exc))
                 return
-            if relay is not None:
-                self.settings["relay_port"] = relay.port
-                self.settings["relay_host"] = relay.host
-            if not self.save():
-                return
-            name = self.settings["nickname"]
             message = ("Game started offline with Menyoo." if relay is None else
                        f"Game started. Open F7 → Online to use {relay.name}.")
-            self.operation("Preparing Menyoo…", lambda: game.launch(selected, name, relay),
-                           lambda _: self.show(message))
+            if relay and self.active_code(relay):
+                if not self.copy_room(relay):
+                    return
+                message += "\nPaste the copied code in F7 → Online → Join by Room Code."
+            fast_spawn = self.settings.get("fast_spawn") is True
+
+            def started(_):
+                self.show(message)
+                mode = self.settings.get("after_launch")
+                if mode == "minimize":
+                    self.iconify()
+                elif mode == "close":
+                    self.close()
+            self.operation("Preparing Menyoo…", lambda: game.launch(selected, name, relay, fast_spawn=fast_spawn), started)
 
     def import_profile(self):
         selected = self.selected()
@@ -920,10 +1056,10 @@ class Launcher(ctk.CTk):
         self.operation("Applying NVIDIA VRAM Fix…", lambda: game.apply_nvidia_profile(folder, preset),
                        lambda mb: self.show(f"NVIDIA VRAM Fix applied ({mb} MB)."))
 
-    def clear(self):
+    def clear(self, build_only=False):
         selected = self.selected()
         if selected:
-            self.operation("Clearing shader and pipeline caches…", lambda: game.clear_caches(selected),
+            self.operation("Clearing shader and pipeline caches…", lambda: game.clear_caches(selected, build_only=build_only),
                            self.cache_result)
 
     def cache_result(self, result):
@@ -1004,11 +1140,7 @@ if __name__ == "__main__":
     ctk.set_appearance_mode("dark")
     if sys.argv[1:] == ["--self-test"]:
         from smoke import verify
-        # The existing smoke checks assert English status messages.
-        def english_launcher(settings, **options):
-            return Launcher(dict(settings, language="en"), **options)
-
-        verify(english_launcher)
+        verify(Launcher)
     else:
         try:
             Launcher(game.preferences()).mainloop()

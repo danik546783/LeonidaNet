@@ -4,7 +4,7 @@
 
 [![Latest Release v2.0.0](https://img.shields.io/github/v/release/danik546783/LeonidaNet?label=Latest%20Release&color=2563eb)](https://github.com/danik546783/LeonidaNet/releases/latest) [![Platform Windows DX12](https://img.shields.io/badge/Platform-Windows%20DX12-0078d4)](https://danik546783.github.io/LeonidaNet/) [![Telegram @nok01101](https://img.shields.io/badge/Telegram-%40nok01101-229ed9)](https://t.me/nok01101) [![Portal](https://img.shields.io/badge/LeonidaNet-Portal-6554c0)](https://danik546783.github.io/LeonidaNet/)
 
-Установите Larp или Darner вместе с Menyoo DX12 и подключитесь к серверу для совместной игры в GTA VI. [Скачать LeonidaNet.exe](https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe) · [Открыть портал](https://danik546783.github.io/LeonidaNet/)
+Установите Larp или Darner вместе с Menyoo DX12 v3.6.0 (трейнер и кооперативный режим) и подключитесь к серверу для совместной игры в GTA VI. [Скачать LeonidaNet.exe](https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe) · [Открыть портал](https://danik546783.github.io/LeonidaNet/)
 
 ## Быстрый старт
 
@@ -22,9 +22,21 @@
 
 ## Настройка
 
-Лаунчер и [портал загрузок](https://danik546783.github.io/LeonidaNet/) берут адреса загрузок и ссылки сообщества из `manifest.json`. У каждого сервера в массиве `relays` есть имя `name`, хост `host` и числовой порт `port`. При обновлении Menyoo меняйте ссылку на архив, версию и SHA-256 одновременно. Объявление для портала хранится в `status.json`.
+Лаунчер и [портал загрузок](https://danik546783.github.io/LeonidaNet/) берут адреса загрузок и ссылки сообщества из `manifest.json`. У каждого сервера в массиве `relays` есть имя `name`, хост `host` и числовой порт `port`. При обновлении Menyoo меняйте ссылку на архив, версию, размер в байтах и SHA-256 одновременно. Объявление для портала хранится в `status.json`.
 
 Настройки сохраняются в `%LOCALAPPDATA%\LeonidaNet\launcher_config.json`. Если Larp уже установлен, запустите его `configure.cmd` и укажите папку с игровыми данными. Исполняемый файл игры можно выбрать вручную в настройках лаунчера.
+
+Обычный ник может содержать до 23 символов из набора `A–Z a–z 0–9 _ - [ ]`. Чтобы включить ники `Creator` и `[Creator] danik` на своём компьютере, запустите лаунчер один раз, затем выполните в PowerShell:
+
+```powershell
+New-Item -ItemType File -Path "$env:LOCALAPPDATA\LeonidaNet\creator.key"
+```
+
+Для отключения удалите файл. Любой пользователь с правом записи в эту папку может включить локальный доступ.
+
+Во вкладке **Настройки** можно выбрать действие после запуска и включить звук при появлении первого игрока на выбранном сервере. При запуске код активной комнаты копируется в буфер обмена. Вставьте его в **F7 → Online → Join by Room Code**.
+
+Опция «Быстрый спавн дома у Джейсона» один раз устанавливает встроенные сохранения в профиль Larp. Резервная копия исходного профиля лежит рядом, в папке с окончанием `.before-jason`. Последующие запуски сохраняют игровой прогресс. Для настройки Playit, перезапуска отдельного порта и проверки кодов комнат откройте [руководство хоста](HOST_GUIDE.md).
 
 ## Сборка в Windows
 

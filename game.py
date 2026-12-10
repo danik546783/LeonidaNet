@@ -1,11 +1,13 @@
-"""Menyoo v3.3.7 installation, launcher preferences, and game operations."""
+"""Menyoo v3.6.0 installation, launcher preferences, and game operations."""
 
 import configparser
 import ctypes
 import io
 import json
+import msvcrt
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -21,10 +23,17 @@ class Relay:
     name: str
     host: str
     port: int
+    room_code: str = ""
 
     @property
     def address(self):
         return f"{self.host}:{self.port}"
+
+
+def room_code(value):
+    if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9]{3}-?[a-zA-Z0-9]{3}", value):
+        return value.replace("-", "").upper()
+    return ""
 
 
 def parse_relays(config):
@@ -39,7 +48,7 @@ def parse_relays(config):
         if (isinstance(name, str) and name.strip() and isinstance(host, str)
                 and re.fullmatch(r"[a-zA-Z0-9.-]+", host)
                 and type(port) is int and 1 <= port <= 65535):
-            relays.append(Relay(name.strip(), host, port))
+            relays.append(Relay(name.strip(), host, port, room_code(entry.get("room_code"))))
     return tuple(dict.fromkeys(relays))
 
 
@@ -249,11 +258,16 @@ def import_profile(selected, path):
 
 
 def nickname(value):
-    value = value.strip()
-    if not value or not value.isprintable() or any(c in value for c in ";#"):
-        raise ValueError("Enter a nickname without control characters, # or ;.")
-    if len(value.encode("utf-8")) > 23:
-        raise ValueError("The relay accepts nicknames up to 23 UTF-8 bytes.")
+    reserved = {"creator", "admin", "owner", "moderator", "mod", "dev", "staff", "system", "leonidanet"}
+    name = value.lower()
+    tagged = name.startswith(("[admin]", "[creator]", "[owner]"))
+    if (tagged or name in reserved) and not PREFERENCES.with_name("creator.key").is_file():
+        raise ValueError("This staff nickname or prefix requires the local creator key.")
+    if not re.fullmatch(r"[A-Za-z0-9_\[\]-]+", value):
+        if not (tagged and re.fullmatch(r"\[(?:admin|creator|owner)\] [A-Za-z0-9_\[\]-]+", value, re.I | re.ASCII)):
+            raise ValueError("Use A-Z, a-z, 0-9, _, -, [ or ] in your nickname.")
+    if len(value) > 23:
+        raise ValueError("Nicknames can contain up to 23 characters.")
     return value
 
 
@@ -458,10 +472,48 @@ def start_external(args, **options):
             ctypes.windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
 
 
-def launch(game, player, port, preset=None):
+JASON_SAVE = Path(__file__).resolve().with_name("jason_house_save")
+SAVE_PROFILE = Path("data/7952987A/saves/0009000000000001/00000000-0000-0000-0000-00007952987a")
+
+
+def seed_jason_save(selected):
+    target = safe_target(selected.folder, SAVE_PROFILE)
+    backup = safe_target(target.parent, Path(target.name + ".before-jason"))
+    marker = safe_target(target, Path(".leonidanet-jason"))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lock = safe_target(target.parent, Path(".leonidanet-jason.lock"))
+    with lock.open("a+b") as stream:
+        stream.seek(0)
+        msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+        if marker.is_file():
+            return False
+        files = [p for p in JASON_SAVE.rglob("*") if p.is_file()]
+        if not any(p.name == "manifest" for p in files):
+            raise ValueError("The bundled Jason save is missing.")
+        if target.is_dir() and not backup.exists():
+            for base, dirs, names in os.walk(target):
+                for name in dirs + names:
+                    safe_target(target, (Path(base) / name).relative_to(target))
+            with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+                staged = Path(temp) / "original"
+                shutil.copytree(target, staged)
+                staged.rename(backup)
+        elif not target.exists() and not backup.exists():
+            # An empty backup records that this profile started empty, even across a retry.
+            backup.mkdir()
+        for path in files:
+            dest = safe_target(target, path.relative_to(JASON_SAVE))
+            atomic_write(dest, path.read_bytes())
+        atomic_write(marker, b"1\n")
+    return True
+
+
+def launch(game, player, port, preset=None, *, fast_spawn=False):
     if not (game.mod_dir / "dxgi.dll").is_file() or not (game.mod_dir / INI).is_file():
         raise ValueError("Install Menyoo from Install Build or use a local ZIP or folder before playing.")
     patch_coop(game, player, port, offline=port is None)
+    if fast_spawn and game.exe == game.folder / "bin/larp.exe":
+        seed_jason_save(game)
     target = game.startup or game.exe
     if game.preset and preset is not None:
         target = preset_script(game.folder, preset)
@@ -488,8 +540,8 @@ def launch(game, player, port, preset=None):
     raise RuntimeError(f"{target.name} exited within two seconds (exit code {code}). Check the game folder and runner settings.")
 
 
-def clear_caches(game):
-    roots = [Path(os.environ["LOCALAPPDATA"]) / "D3DSCache"]
+def clear_caches(game, *, build_only=False):
+    roots = [] if build_only else [Path(os.environ["LOCALAPPDATA"]) / "D3DSCache"]
     removed = skipped = 0
     for name in ("D3DSCache", "ShaderCache", "PipelineCache", "cache/shaders", "cache/pipelines"):
         try:

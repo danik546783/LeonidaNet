@@ -1,7 +1,6 @@
 """MYRL v1 latency checks and the GitHub Releases updater."""
 
 import json
-import os
 from pathlib import Path
 import queue
 import re
@@ -21,7 +20,7 @@ from game import DEFAULT_RELAYS, atomic_write, room_code
 from installer import ASSET
 
 
-VERSION = "3.0.0"
+VERSION = "3.1.0"
 STATUS_URL = "https://raw.githubusercontent.com/danik546783/LeonidaNet/main/status.json"
 MANIFEST_URL = STATUS_URL.replace("status.json", "manifest.json")
 
@@ -70,7 +69,7 @@ def ping(port, addresses, deadline):
                     try:
                         data = key.fileobj.recv(1500)
                         if relay_reply(data):
-                            return (time.perf_counter() - key.data) * 1000, 0
+                            return (time.perf_counter() - key.data) * 1000, None
                     except OSError:
                         selector.unregister(key.fileobj)
         finally:
@@ -122,10 +121,18 @@ def status_snapshot(data):
             continue
         players = entry.get("players", entry.get("online"))
         observed = entry.get("observed_at")
-        if "observed_at" in entry and (type(observed) not in (int, float) or not 0 <= time.time() - observed <= 90):
-            players = None
+        stale = "observed_at" in entry and (type(observed) not in (int, float) or not 0 <= time.time() - observed <= 90)
+        codes = None
+        if stale or players == 0:
+            codes = ()
+            if stale:
+                players = None
+        elif "room_code" in entry or "rooms" in entry:
+            listed = entry.get("rooms")
+            values = [entry.get("room_code"), *(listed if isinstance(listed, list) else ())]
+            codes = tuple(dict.fromkeys(code for value in values if (code := room_code(value))))
         address = f"{entry.get('host')}:{entry.get('port')}"
-        rooms[address] = (room_code(entry["room_code"]) if entry.get("room_code") is not None else None,
+        rooms[address] = (codes,
                           players if type(players) is int and players >= 0 else None)
     banner, live = data.get("banner"), data.get("servers_live")
     return (banner.strip() if isinstance(banner, str) else "",
@@ -148,18 +155,8 @@ def launch_status(url=STATUS_URL):
 
 
 def export_metrics(folder):
-    status = json.loads((folder / "status.json").read_bytes())
-    config = json.loads((folder / "manifest.json").read_bytes())
-    ports = {(r["host"], r["port"]): r["local_port"] for r in config["relays"]}
-    for entry in status["relays"]:
-        port = ports[(entry["host"], entry["port"])]
-        try:
-            with (folder / f"relay-{port}.metrics").open("rb") as snapshot:
-                count = snapshot.read(16)
-                if count.isdigit():
-                    entry.update(players=int(count), observed_at=os.fstat(snapshot.fileno()).st_mtime)
-        except FileNotFoundError:
-            pass
+    from host_metrics import status_from_metrics
+    status = status_from_metrics(folder, include_timestamp=True)
     atomic_write(folder / "status-live.json", json.dumps(status, ensure_ascii=False).encode())
 
 

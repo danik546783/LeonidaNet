@@ -27,12 +27,20 @@ def work_area(parent):
 def center_over_parent(window, parent):
     parent.update_idletasks()
     left, top, right, bottom = work_area(parent)
-    width = min(window.winfo_reqwidth(), right - left)
-    height = min(window.winfo_reqheight(), bottom - top)
-    x = parent.winfo_rootx() + (parent.winfo_width() - width) // 2
-    y = parent.winfo_rooty() + (parent.winfo_height() - height) // 2
-    x = max(left, min(x, right - width))
-    y = max(top, min(y, bottom - height))
+    frame_width = frame_height = 0
+    if window.winfo_ismapped():
+        rect = wintypes.RECT()
+        hwnd = wintypes.HWND(int(window.frame(), 0))
+        if ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            frame_width = rect.right - rect.left - window.winfo_width()
+            frame_height = rect.bottom - rect.top - window.winfo_height()
+    width = min(window.winfo_reqwidth(), right - left - frame_width)
+    height = min(window.winfo_reqheight(), bottom - top - frame_height)
+    outer_width, outer_height = width + frame_width, height + frame_height
+    x = parent.winfo_rootx() + (parent.winfo_width() - outer_width) // 2
+    y = parent.winfo_rooty() + (parent.winfo_height() - outer_height) // 2
+    x = max(left, min(x, right - outer_width))
+    y = max(top, min(y, bottom - outer_height))
     window.geometry(f"{width}x{height}+{x}+{y}")
 
 
@@ -40,7 +48,8 @@ class Modal(Toplevel):
     def __init__(self, parent, **options):
         super().__init__(parent, **options)
         super().withdraw()
-        self.overrideredirect(True)
+        # Keep the native frame so Windows always exposes a title bar and close button.
+        self.resizable(False, False)
         self.transient(parent)
         self.pending = None
         self.binding = None
@@ -75,11 +84,15 @@ class Modal(Toplevel):
             self.sync()
             self.deiconify()
             self.lift()
+            self.attributes("-topmost", True)
+            self.update_idletasks()
+            self.sync()
             self.update_idletasks()
             self.binding = self.master.bind("<Configure>", self.parent_configured, add="+")
             self.unmap_binding = self.master.bind("<Unmap>", self.parent_hidden, add="+")
-            self.grab_set()
-            self.focus_set()
+            if self.winfo_ismapped() and self.winfo_width() > 10 and self.winfo_height() > 10:
+                self.grab_set()
+            self.focus_force()
         except Exception:
             self.destroy()
             raise

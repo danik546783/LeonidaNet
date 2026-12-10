@@ -11,7 +11,7 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import game
@@ -21,6 +21,7 @@ ASSET = "LeonidaNet.exe"
 RUNNER_ORIGINS = {"Larp": ("github.com", "/larpcity/larp/releases/download/"),
                   "Darner": ("git.gtahub.st", "/TrustNo1/Darner/releases/download/")}
 MOD_BINARIES = ("dinput8.dll", "Menyoo.asi", "dxgi.dll")
+BOTH_DLL = Path("bins/both/dxgi.dll")
 
 
 def build_folder(destination, title, *, install_runner=True):
@@ -43,7 +44,7 @@ def build_folder(destination, title, *, install_runner=True):
 
 
 def install_build(title, build, destination, data, player, port, preset, config, report,
-                  *, install_runner=True, install_mod=True):
+                  *, install_runner=True, install_mod=True, fast_spawn=False):
     root = build_folder(destination, title, install_runner=install_runner)
     if not install_runner:
         if not install_mod:
@@ -51,6 +52,8 @@ def install_build(title, build, destination, data, player, port, preset, config,
         root.mkdir(parents=True, exist_ok=True)
         mod_dir = game.safe_target(root, Path("bin")) if (root / "bin" / "larp.exe").is_file() else root
         install_mod_files(mod_dir, player, port, report, config=config)
+        if fast_spawn and mod_dir != root:
+            game.seed_jason_save(game.Game(root, mod_dir / "larp.exe"))
         return root
     url = build["url"]
     parts = urlsplit(url)
@@ -100,6 +103,8 @@ def install_build(title, build, destination, data, player, port, preset, config,
                 raise ValueError(f"Expected one {title} installation in the archive.")
             stage = roots.pop()
         selected = game.locate(stage, preset=preset)
+        if fast_spawn and title == "Larp":
+            game.seed_jason_save(selected)
         game.configure_data(stage, data)
         if install_mod:
             install(selected, player, port, lambda msg, pct: report(msg, .5 + .49*pct), config=config)
@@ -132,36 +137,45 @@ def download(config, target, report):
             not parts.path.lower().endswith(".zip")):
         raise ValueError("The manifest needs an official Menyoo release ZIP URL.")
     expected = sha256_hex(config.get("mod_sha256"))
+    expected_size = config.get("mod_size")
     digest = hashlib.sha256()
     with urllib.request.urlopen(url, timeout=30) as stream, target.open("wb") as out:
         if urlsplit(stream.geturl()).scheme != "https":
             raise ValueError("Archive download requires HTTPS.")
-        total = int(stream.headers.get("Content-Length") or 0)
+        total = expected_size or int(stream.headers.get("Content-Length") or 0)
         count = 0
         while block := stream.read(256 * 1024):
             count += len(block)
             if count > 512 * 1024**2:
                 raise ValueError("Archive exceeds the download limit.")
+            if expected_size is not None and count > expected_size:
+                raise ValueError("Archive exceeds the expected size.")
             out.write(block)
             digest.update(block)
             report(f"Downloading Menyoo · {count / 1024**2:.1f} MiB", min(.72, .72 * count / total) if total else 0)
+    if expected_size is not None and count != expected_size:
+        raise ValueError("Archive does not match the expected size.")
     if digest.hexdigest() != expected:
         raise ValueError("The downloaded archive failed its SHA-256 check.")
 
 
 def unpack(archive, stage):
     with zipfile.ZipFile(archive) as z:
-        roots = [item.filename[:-8] for item in z.infolist()
-                 if PurePosixPath(item.filename).name == "dxgi.dll"]
+        ini = game.INI.as_posix()
+        roots = [name.removesuffix(ini) for name in z.namelist()
+                 if name == ini or name.endswith("/" + ini)]
         if len(roots) != 1:
-            raise ValueError("Choose a Menyoo ZIP containing one dxgi.dll.")
+            raise ValueError("Choose a Menyoo ZIP containing one menyooStuff/menyooConfig.ini.")
         prefix = roots[0]
+        both = prefix + BOTH_DLL.as_posix() in z.namelist()
         total = 0
         for item in z.infolist():
             name = item.filename.removeprefix(prefix)
             if not item.filename.startswith(prefix) or item.is_dir():
                 continue
-            if name not in MOD_BINARIES and not name.startswith("menyooStuff/"):
+            if both and name == "dxgi.dll":
+                continue
+            if name not in MOD_BINARIES and name != BOTH_DLL.as_posix() and not name.startswith("menyooStuff/"):
                 continue
             parts = name.split("/")
             if any(not p or p in (".", "..") or p.endswith((".", " ")) or os.path.isreserved(p)
@@ -194,11 +208,17 @@ def install_mod_files(root, player, port, report, *, config=None, local=None):
                 download(config, archive, report)
             report("Reading Menyoo archive…", .74)
             unpack(archive, stage)
-        if not (stage / "dxgi.dll").is_file() or not (stage / game.INI).is_file():
+        both = game.safe_target(stage, BOTH_DLL).is_file()
+        proxy = BOTH_DLL if both else Path("dxgi.dll")
+        if not (stage / proxy).is_file() or not (stage / game.INI).is_file():
             raise ValueError("Select the Menyoo archive or folder containing dxgi.dll and menyooStuff.")
         payload = [p.relative_to(stage) for p in (stage / "menyooStuff").rglob("*") if p.is_file()]
         # Replace the engine DLL last, after its data files and settings are ready.
-        payload.extend(Path(name) for name in MOD_BINARIES if (stage / name).is_file())
+        mode = Path("menyooStuff/install_mode.txt")
+        if both and mode not in payload:
+            payload.append(mode)
+        payload.extend(Path(name) for name in MOD_BINARIES[:-1] if (stage / name).is_file())
+        payload.append(Path("dxgi.dll"))
         backups = {}
         backup_dir = None
 
@@ -218,9 +238,12 @@ def install_mod_files(root, player, port, report, *, config=None, local=None):
 
         try:
             for index, relative in enumerate(payload):
-                src = game.safe_target(stage, relative)
+                src = game.safe_target(stage, proxy if relative == Path("dxgi.dll") else relative)
                 dst = game.safe_target(root, relative)
-                if relative == game.INI:
+                if both and relative == mode:
+                    src = Path(tmp) / "install_mode.txt"
+                    src.write_bytes(b"both\r\n")
+                elif relative == game.INI:
                     # Patch a staged copy, preserving custom sections and encoding.
                     temp_game = game.Game(Path(tmp), Path(tmp) / "engine.exe")
                     temp_ini = temp_game.mod_dir / game.INI

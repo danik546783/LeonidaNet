@@ -1,4 +1,14 @@
 __pycache__/
+relay-*.metrics*
+relay-*.log
+status-live.json
 /LeonidaNet.exe
 /build/
 /dist/
+relay-*.room
+host_metrics.lock
+host_metrics.pending
+host_metrics.log
+relay-*.observed
+room_observer.lock
+room_observer.log

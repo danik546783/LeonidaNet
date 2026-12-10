@@ -1,40 +1,37 @@
-[![English](https://img.shields.io/badge/English-2563eb)](README.md) [![Русский](https://img.shields.io/badge/Русский-555)](README.ru.md)
-
 # LeonidaNet
 
-[![Latest Release v2.0.0](https://img.shields.io/github/v/release/danik546783/LeonidaNet?label=Latest%20Release&color=2563eb)](https://github.com/danik546783/LeonidaNet/releases/latest) [![Platform Windows DX12](https://img.shields.io/badge/Platform-Windows%20DX12-0078d4)](https://danik546783.github.io/LeonidaNet/) [![Telegram @nok01101](https://img.shields.io/badge/Telegram-%40nok01101-229ed9)](https://t.me/nok01101) [![Portal](https://img.shields.io/badge/LeonidaNet-Portal-6554c0)](https://danik546783.github.io/LeonidaNet/)
+Лаунчер для совместной игры в GTA VI на Windows. Устанавливает раннер Larp или Darner и Menyoo DX12 v3.6.0, показывает доступные серверы и помогает друзьям подключиться к одной комнате. Игровые данные GTA VI понадобятся отдельно.
 
-Install a Windows runner and Menyoo DX12, then join a GTA VI co-op relay from the same launcher. [Download LeonidaNet.exe](https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe) · [Open the portal](https://danik546783.github.io/LeonidaNet/)
+[![Latest Release](https://img.shields.io/github/v/release/danik546783/LeonidaNet?label=Latest%20Release)](https://github.com/danik546783/LeonidaNet/releases/latest) [![Telegram](https://img.shields.io/badge/Telegram-%40nok01101-229ED9)](https://t.me/nok01101)
 
-## Quick start
+**Выберите версию.** Для проверки новых функций скачайте [предварительную v3.1.0](https://github.com/danik546783/LeonidaNet/releases/tag/v3.1.0). Для обычной установки доступен [стабильный выпуск](https://github.com/danik546783/LeonidaNet/releases/latest).
 
-1. Download and open **LeonidaNet.exe**. In **Install Build**, choose **Larp** or **Darner**. Select a compatible build, an installation folder and your GTA VI game data folder.
-2. Select **Install Runner** and **Install Menyoo DX12 Mod**, then click **Install selected components**. If your runner is already configured, select only Menyoo. You can also install Menyoo from a local ZIP or extracted folder.
-3. In **Play**, confirm your runner or game folder and enter a nickname. For Larp, choose the **Series S** or **Series X** preset.
-4. Click **Play** on a relay card. The launcher writes your nickname and that card’s `host:port` to `menyooStuff/menyooConfig.ini` before launch. In the game, open **F7 → Online** and keep **Proximity Traffic & NPC Sync** off.
+## Как начать играть
 
-## Features
+1. На странице выбранного выпуска раскройте **Assets**, скачайте **LeonidaNet.exe** и запустите его.
+2. Во вкладке **Установка сборки** выберите Larp или Darner и сборку для вашей видеокарты. Укажите базовую папку установки, например `D:\Games`. Отдельно выберите распакованную папку данных GTA VI, где находятся `game_scarlett_master.exe` и файлы `.rpf`.
+3. Отметьте раннер и **Menyoo DX12**, затем запустите установку. Для уже настроенного раннера можно установить только мод. На вкладке игры проверьте путь к раннеру, например `D:\Games\Larp`. Для Larp выберите профиль Series S или Series X.
+4. Введите ник, например `Player_17`. Допустимы до 23 символов: латинские буквы, цифры, дефис, подчёркивание и квадратные скобки. Служебные имена и префиксы зарезервированы.
+5. Нажмите **Играть** на карточке сервера. Лаунчер сохранит ник и адрес реле в настройках Menyoo. На карточке видны пинг, число игроков и активные комнаты. Кнопка **↻** обновляет список.
 
-- **One-click installation** installs the selected runner and mod together. The installer checks the downloaded Menyoo ZIP against the manifest’s SHA-256 and backs up replaced mod files.
-- **Larp presets and NVIDIA VRAM Fix** let you switch between Series S and Series X or apply the NVIDIA memory profile for your selected preset.
-- **Live relay hub** displays each server’s endpoint and latency. Refresh loads the remote relay list and probes each host and port. Three Playit.gg endpoints are built in for use when the manifest is unavailable.
-- **English and Russian UI** lets you switch languages in the launcher. At startup the launcher checks GitHub Releases. Click the update in the status bar to see download progress. The launcher verifies the Windows executable and any published SHA-256, saves the previous version as `LeonidaNet.exe.bak`, and restarts.
+## Как создать комнату и пригласить друзей
 
-## Configuration
+1. Всем участникам нужно выбрать **одну и ту же карточку сервера**. В игре откройте меню Menyoo клавишей **F7**. Если в вашей сборке назначена **F8**, используйте её. Привязка хранится в `menyooStuff\menyooConfig.ini` в параметре `open_key` (118 — F7, 119 — F8).
+2. Создатель комнаты выбирает **Online → Create Room** и отправляет друзьям шестизначный код из букв и цифр, например `ABC123`.
+3. Друг может вставить полученный код вручную или обновить список серверов в лаунчере. Кнопки **Копировать** и **Играть** автоматически копируют первый код на карточке. Если на сервере несколько комнат, сверьте код с приглашением.
+4. В игре друг выбирает **Online → Join by Room Code**, вставляет код и подтверждает вход. Прочерк в поле комнаты означает, что опубликованного кода пока нет.
 
-The launcher and [download portal](https://danik546783.github.io/LeonidaNet/) use `manifest.json` for downloads and community links. Each entry in `relays` has a `name`, `host` and numeric `port`. When updating Menyoo, change the download URL, version and SHA-256 together. The portal gets its announcement from `status.json`.
+## Настройки
 
-Preferences are saved in `%LOCALAPPDATA%\LeonidaNet\launcher_config.json`. For an existing Larp installation, run its `configure.cmd` to select the game data. To override executable detection, use **Settings → Game executable**.
+- **Быстрый спавн дома у Джейсона** устанавливает встроенные слоты в профиль Larp. Лаунчер один раз сохраняет исходный профиль в соседнюю папку с окончанием `.before-jason`. При следующих запусках игровой прогресс сохраняется.
+- **Очистка кэша шейдеров и пайплайнов** доступна для выбранной сборки. Здесь же можно выбрать поведение окна после запуска и включить звук при появлении первого игрока на выбранном сервере.
 
-## Build on Windows
+## Частые вопросы
 
-From the repository root, use x64 Python 3.13 or later with Tk.
+**Антивирус пометил файл. Что проверить?** Возможны ложные срабатывания. Сверьте источник загрузки и SHA-256 файла с данными официального выпуска. В PowerShell используйте `Get-FileHash .\LeonidaNet.exe -Algorithm SHA256`. При расхождении удалите копию и скачайте файл заново. Если предупреждение сохраняется, отправьте название детекта в поддержку.
 
-```powershell
-python -m pip install -r requirements.txt
-.\build.ps1 -Python python
-```
+**Игра вылетает после смены драйвера или настроек графики.** Закройте игру, проверьте путь к сборке и откройте **Настройки → Очистить кэш шейдеров / пайплайнов**. При следующем запуске раннер построит кэш заново.
 
-The build runs the packaged launcher's self-test. Set `MENYOO_RELAY_EXE` to a relay executable to include the optional loopback check.
+**Куда обратиться?** Для разбора проблемы приложите версию лаунчера, название раннера и точный текст ошибки. [Telegram @nok01101](https://t.me/nok01101)
 
-[Telegram · @nok01101](https://t.me/nok01101)
+Владельцам серверов: [запуск и остановка трёх реле, туннели Playit, коды комнат и диагностика](HOST_GUIDE.md).
