@@ -1,4 +1,9 @@
 {
+  "relays": [
+    {"name": "Server #1", "host": "147.185.221.213", "port": 58417},
+    {"name": "Server #2", "host": "147.185.221.217", "port": 12297},
+    {"name": "Server #3", "host": "147.185.221.218", "port": 58453}
+  ],
   "mod_version": "3.3.7",
   "mod_zip_url": "https://github.com/joeplenty/menyoo-dx12/releases/download/v3.3.7/Menyoo-DX12-v3.3.7-Windows-x64.zip",
   "mod_sha256": "95af34eef291a83c704ef81a8eb07131dddc4d04844bad3b3ef8847f9ac9b4cb",

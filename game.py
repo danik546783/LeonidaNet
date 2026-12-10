@@ -16,8 +16,47 @@ from pathlib import Path
 import psutil
 
 
+@dataclass(frozen=True)
+class Relay:
+    name: str
+    host: str
+    port: int
+
+    @property
+    def address(self):
+        return f"{self.host}:{self.port}"
+
+
+def parse_relays(config):
+    entries = config.get("relays")
+    if not isinstance(entries, list):
+        return ()
+    relays = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name, host, port = (entry.get(key) for key in ("name", "host", "port"))
+        if (isinstance(name, str) and name.strip() and isinstance(host, str)
+                and re.fullmatch(r"[a-zA-Z0-9.-]+", host)
+                and type(port) is int and 1 <= port <= 65535):
+            relays.append(Relay(name.strip(), host, port))
+    return tuple(dict.fromkeys(relays))
+
+
+DEFAULT_RELAYS = (
+    Relay("Server #1", "147.185.221.213", 58417),
+    Relay("Server #2", "147.185.221.217", 12297),
+    Relay("Server #3", "147.185.221.218", 58453),
+)
+# Legacy port-only callers use the original shared host.
 PORTS = (27019, 27020, 27021)
 HOST = "leonidanet.duckdns.org"
+
+
+def legacy_relay(port):
+    if port not in PORTS:
+        raise ValueError("Unknown relay port.")
+    return Relay(f"Server #{PORTS.index(port) + 1}", HOST, port)
 GAME_NAMES = ("GTAVI.exe", "GTA6.exe", "game_scarlett_master.exe")
 DARNER = ("darner.exe", "start.bat", "play.cmd")
 BOOTSTRAPPERS = ("PlayGTAVI.exe", "Launcher.exe")
@@ -371,9 +410,8 @@ def patch_coop(game, player, port=None, *, offline=False):
     if offline:
         keys["relay_addr"] = ""
     elif port is not None:
-        if port not in PORTS:
-            raise ValueError("Unknown relay port.")
-        keys["relay_addr"] = f"{HOST}:{port}"
+        relay = port if isinstance(port, Relay) else legacy_relay(port)
+        keys["relay_addr"] = relay.address
     section = False
     end = None
     found = set()

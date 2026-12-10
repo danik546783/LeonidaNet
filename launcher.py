@@ -27,7 +27,6 @@ GREEN, YELLOW, RED = "#58E893", "#FFCE67", "#FF807D"
 INVITE = "Play GTA 6 Multiplayer with LeonidaNet Launcher! Download & updates: https://t.me/nok01101"
 
 
-network.VERSION = "1.0.11"
 PRESET_HINT = "Series S — 8–12 GB VRAM (recommended)\nSeries X — 16+ GB VRAM"
 SUPPORT_MESSAGE = "Support the author to expand servers and improve the service!"
 DONATE_CAPTION = "Donate on DonationAlerts"
@@ -331,21 +330,10 @@ class Launcher(ctk.CTk):
         self.controls.append(selector)
 
         self.label(content, "Relay servers", 23, bold=True).grid(row=2, column=0, sticky="w", pady=(20, 7))
-        servers = ctk.CTkFrame(content, fg_color=BG)
-        servers.grid(row=3, column=0, sticky="ew")
-        for i, port in enumerate(game.PORTS):
-            servers.grid_columnconfigure(i, weight=1, uniform="server")
-            panel = ctk.CTkFrame(servers, fg_color=CARD, corner_radius=12, border_width=1, border_color=LINE)
-            panel.grid(row=0, column=i, padx=(0 if i == 0 else 6, 0 if i == 2 else 6), sticky="nsew")
-            panel.grid_columnconfigure(0, weight=1)
-            self.label(panel, f"Server #{i + 1}", 20, bold=True).grid(row=0, column=0, padx=16, pady=(13, 0), sticky="w")
-            self.label(panel, f"{game.HOST}:{port}", 13, MUTED).grid(row=1, column=0, padx=16, sticky="w")
-            status = self.label(panel, "●   Checking…", 14, MUTED, True)
-            status.grid(row=2, column=0, padx=16, pady=(6, 5), sticky="w")
-            play = self.button(panel, "Play", lambda p=port: self.play(p))
-            play.grid(row=3, column=0, padx=16, pady=(2, 15), sticky="ew")
-            self.controls.append(play)
-            self.cards[port] = status
+        self.server_container = content
+        self.relays = game.DEFAULT_RELAYS
+        self.relay_buttons = []
+        self.draw_relays()
         self.label(content, "In Menyoo’s Online menu, keep “Proximity Traffic & NPC Sync” off. "
               "Version 3.3.7 controls it in-game.", 13, MUTED, wraplength=690).grid(
                   row=4, column=0, sticky="w", pady=(7, 0))
@@ -488,7 +476,7 @@ class Launcher(ctk.CTk):
             return
         preset = self.settings["larp_preset"]
         args = (title, build, dest, data, self.settings["nickname"],
-                self.settings.get("relay_port", game.PORTS[0]), preset, self.build_config)
+                self.preferred_relay(), preset, self.build_config)
 
         def update(result):
             message, fraction = result
@@ -529,7 +517,6 @@ class Launcher(ctk.CTk):
 
     def start(self):
         self.refresh()
-        self.worker(network.manifest, self.set_links, lambda _: None)
         self.worker(lambda: network.latest(self.settings["github_repo"]), self.checked_update,
                     lambda e: self.set_text(self.version, f"v{network.VERSION}  ·  Update check unavailable"))
         if not self.folder.get():
@@ -685,6 +672,33 @@ class Launcher(ctk.CTk):
             except (ValueError, OSError) as exc:
                 self.error(str(exc))
 
+    def draw_relays(self):
+        if self.cards:
+            self.servers.destroy()
+            self.cards.clear()
+            self.relay_buttons.clear()
+        servers = self.servers = ctk.CTkFrame(self.server_container, fg_color=BG)
+        servers.grid(row=3, column=0, sticky="ew")
+        for i, relay in enumerate(self.relays):
+            column = i % 3
+            servers.grid_columnconfigure(column, weight=1, uniform="server")
+            panel = ctk.CTkFrame(servers, fg_color=CARD, corner_radius=12, border_width=1, border_color=LINE)
+            panel.grid(row=i // 3, column=column, padx=4, pady=2, sticky="nsew")
+            panel.grid_columnconfigure(0, weight=1)
+            self.label(panel, relay.name, 20, bold=True).grid(row=0, column=0, padx=16, pady=(13, 0), sticky="w")
+            self.label(panel, relay.address, 13, MUTED).grid(row=1, column=0, padx=16, sticky="w")
+            status = self.label(panel, "●   Checking…", 14, MUTED, True)
+            status.grid(row=2, column=0, padx=16, pady=(6, 5), sticky="w")
+            play = self.button(panel, "Play", lambda r=relay: self.play(r))
+            play.grid(row=3, column=0, padx=16, pady=(2, 15), sticky="ew")
+            self.relay_buttons.append(play)
+            play.configure(state="disabled" if self.busy else "normal")
+            self.cards[relay] = status
+
+    def preferred_relay(self):
+        return next((r for r in self.relays if r.host == self.settings.get("relay_host")
+                     and r.port == self.settings.get("relay_port")), self.relays[0])
+
     def refresh(self):
         if self.refresh_btn.cget("state") == "disabled":
             return
@@ -694,8 +708,16 @@ class Launcher(ctk.CTk):
         for card in self.cards.values():
             self.set_text(card, "●   Checking…", text_color=MUTED)
         self.worker(network.launch_status, self.received_status, lambda _: self.received_status(("", None)))
+        self.worker(network.manifest, self.refresh_relays, lambda _: self.refresh_relays({}))
+
+    def refresh_relays(self, config):
+        self.set_links(config)
+        relays = game.parse_relays(config) or game.DEFAULT_RELAYS
+        if relays != self.relays:
+            self.relays = relays
+            self.draw_relays()
         report = lambda port, ms: self.events.put((self.ping_result, (port, ms)))
-        self.worker(lambda: network.refresh(report), lambda _: None, self.ping_error)
+        self.worker(lambda: network.refresh(report, relays), lambda _: None, self.ping_error)
 
     def received_status(self, result):
         banner, self.servers_live = result
@@ -736,7 +758,7 @@ class Launcher(ctk.CTk):
 
     def busy_state(self, busy):
         self.busy = busy
-        for control in [*self.controls, self.update_btn]:
+        for control in [*self.controls, *self.relay_buttons, self.update_btn]:
             control.configure(state="disabled" if busy else "normal")
 
     def operation(self, message, work, done):
@@ -760,7 +782,9 @@ class Launcher(ctk.CTk):
             self.error(str(exc))
             return None
 
-    def play(self, port=None):
+    def play(self, relay=None):
+        if isinstance(relay, int):
+            relay = game.legacy_relay(relay)
         selected = self.selected()
         if selected:
             try:
@@ -773,14 +797,15 @@ class Launcher(ctk.CTk):
             except (ValueError, OSError) as exc:
                 self.error(str(exc))
                 return
-            if port is not None:
-                self.settings["relay_port"] = port
+            if relay is not None:
+                self.settings["relay_port"] = relay.port
+                self.settings["relay_host"] = relay.host
             if not self.save():
                 return
             name = self.settings["nickname"]
-            message = ("Game started offline with Menyoo." if port is None else
-                       f"Game started. Open F7 → Online to use Server #{game.PORTS.index(port)+1}.")
-            self.operation("Preparing Menyoo…", lambda: game.launch(selected, name, port),
+            message = ("Game started offline with Menyoo." if relay is None else
+                       f"Game started. Open F7 → Online to use {relay.name}.")
+            self.operation("Preparing Menyoo…", lambda: game.launch(selected, name, relay),
                            lambda _: self.show(message))
 
     def import_profile(self):
@@ -802,7 +827,7 @@ class Launcher(ctk.CTk):
         if not selected or not self.save():
             return
         name = self.settings["nickname"]
-        port = self.settings.get("relay_port", game.PORTS[0])
+        port = self.preferred_relay()
         self.progress.set(0)
 
         def report(update):

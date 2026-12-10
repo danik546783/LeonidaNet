@@ -1,6 +1,5 @@
 """MYRL v1 latency checks and the GitHub Releases updater."""
 
-import concurrent.futures
 import hashlib
 import json
 import os
@@ -21,10 +20,10 @@ from urllib.parse import urlsplit
 
 from packaging.version import Version, InvalidVersion
 
-from game import HOST, PORTS
+from game import DEFAULT_RELAYS
 
 
-VERSION = "1.0.4"
+VERSION = "1.0.12"
 ASSET = "LeonidaNet.exe"
 STATUS_URL = "https://raw.githubusercontent.com/danik546783/LeonidaNet/main/status.json"
 MANIFEST_URL = STATUS_URL.replace("status.json", "manifest.json")
@@ -80,26 +79,31 @@ def ping(port, addresses, deadline):
     return None
 
 
-def refresh(report, host=HOST, ports=PORTS):
+def refresh(report, relays=DEFAULT_RELAYS):
     results = queue.Queue()
     deadline = time.perf_counter() + 1.5
 
-    def resolve():
+    def probe(relay):
         try:
-            entries = socket.getaddrinfo(host, 0, type=socket.SOCK_DGRAM)
-            results.put(list(dict.fromkeys((f, addr) for f, _, _, _, addr in entries)))
+            entries = socket.getaddrinfo(relay.host, relay.port, type=socket.SOCK_DGRAM)
+            addresses = list(dict.fromkeys((f, addr) for f, _, _, _, addr in entries))
+            latency = ping(relay.port, addresses, deadline) if time.perf_counter() < deadline else None
         except OSError:
-            results.put([])
+            latency = None
+        results.put((relay, latency))
 
-    threading.Thread(target=resolve, daemon=True).start()
-    try:
-        addresses = results.get(timeout=max(0, deadline - time.perf_counter()))
-    except queue.Empty:
-        addresses = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(ports)) as pool:
-        tasks = {pool.submit(ping, port, addresses, deadline): port for port in ports}
-        for task in concurrent.futures.as_completed(tasks):
-            report(tasks[task], task.result())
+    pending = set(relays)
+    for relay in pending:
+        threading.Thread(target=probe, args=(relay,), daemon=True).start()
+    while pending:
+        try:
+            relay, latency = results.get(timeout=max(0, deadline - time.perf_counter()))
+        except queue.Empty:
+            break
+        pending.remove(relay)
+        report(relay, latency)
+    for relay in pending:
+        report(relay, None)
 
 
 def request(url):
