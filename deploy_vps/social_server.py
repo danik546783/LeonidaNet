@@ -23,8 +23,18 @@ HOST = "169.40.37.158"
 MODES = {27019: "PvP", 27020: "Сюжетка", 27021: "Песочница",
          27022: "Приватные комнаты (2–5 игроков)"}
 PUBLIC_PORTS = (27019, 27020, 27021)
-TIERS = ("vip", "moderator", "private", "creator")  # creator: highest tier, priceless, never sold
-ROOM_TIERS = ("private", "vip", "moderator", "creator")
+TIERS = ("vip", "moderator", "private", "beta", "creator")  # beta: cosmetic, first 50; creator: priceless, never sold
+ROOM_TIERS = ("private", "vip", "moderator", "beta", "creator")
+ENTITLEMENT_TIERS = ("vip", "moderator", "private", "beta", "creator")
+BETA_LIMIT = 50  # first 50 players get "beta" for free; after that only the Creator grants it
+BETA_BADGE = "[БЕТА-ТЕСТЕР]"
+TIER_CHECK_RE = re.compile(r"tier\s+IN\s*\(([^)]*)\)", re.IGNORECASE)
+
+
+def allowed_tiers(ddl):
+    """Tiers listed by a legacy CHECK(tier IN (...)) clause; empty when absent."""
+    match = TIER_CHECK_RE.search(ddl or "")
+    return re.findall(r"'([^']*)'", match.group(1)) if match else []
 PRIVATE_PORT = 27022
 ROOM_TTL = 86400
 FREE_ROOM_LIMIT = 1  # one free 2-player room per IP at a time (anti-spam); creators bypass it
@@ -80,9 +90,12 @@ class Social:
                     PRIMARY KEY (a,b), CHECK(a<b)
                 );
                 CREATE TABLE IF NOT EXISTS entitlements (
-                    player_key TEXT PRIMARY KEY, tier TEXT NOT NULL CHECK(tier IN ('vip','moderator','private','creator')),
+                    player_key TEXT PRIMARY KEY, tier TEXT NOT NULL CHECK(tier IN ('vip','moderator','private','beta','creator')),
                     port INTEGER, granted_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
                     granted_by TEXT DEFAULT 'creator'
+                );
+                CREATE TABLE IF NOT EXISTS beta_claims (
+                    player_key TEXT PRIMARY KEY, slot_number INTEGER NOT NULL UNIQUE, claimed_at INTEGER NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS bans (
                     ip_hash TEXT PRIMARY KEY, reason TEXT DEFAULT '', created_at REAL NOT NULL,
@@ -97,12 +110,14 @@ class Social:
                     donation_id TEXT PRIMARY KEY, player_id TEXT, tier TEXT, amount REAL, processed_at INTEGER
                 );
             """)
+            db.execute("PRAGMA busy_timeout=5000")
             schema = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='entitlements'").fetchone()[0]
-            if schema and "'creator'" not in schema:
-                # Legacy databases predate the priceless creator tier: rebuild the CHECK constraint.
+            if schema and not set(ENTITLEMENT_TIERS) <= set(allowed_tiers(schema)):
+                # Legacy databases predate "beta"/"creator": rebuild the CHECK constraint, keeping every row.
+                # The test looks at the tier list only — "granted_by DEFAULT 'creator'" must not fool it.
                 db.executescript("""
                     CREATE TABLE entitlements_v2 (
-                        player_key TEXT PRIMARY KEY, tier TEXT NOT NULL CHECK(tier IN ('vip','moderator','private','creator')),
+                        player_key TEXT PRIMARY KEY, tier TEXT NOT NULL CHECK(tier IN ('vip','moderator','private','beta','creator')),
                         port INTEGER, granted_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
                         granted_by TEXT DEFAULT 'creator'
                     );
@@ -206,9 +221,15 @@ class Social:
         db.execute("UPDATE players SET nickname=?,last_nickname_change_at=? WHERE friend_code=?",
                    (name, now, me["friend_code"]))
 
+    def connect(self):
+        """Per-request connection: WAL, 5 s busy timeout and one transaction."""
+        db = sqlite3.connect(self.database, timeout=5)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA busy_timeout=5000")
+        return db
+
     def request(self, route, data, token="", key="", ip=""):
-        with closing(sqlite3.connect(self.database, timeout=5)) as db, db:
-            db.row_factory = sqlite3.Row
+        with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             now = int(self.clock())
             if route in ("/stats", "/creator/verify", "/creator/rooms"):
@@ -379,8 +400,10 @@ class Social:
 
     def api_status(self):
         now = int(self.clock())
+        with closing(self.connect()) as db:
+            beta_claimed = db.execute("SELECT COUNT(*) FROM beta_claims").fetchone()[0]
         # The private port is listed too: player count without room codes.
-        return {"host": HOST, "updated_at": now,
+        return {"host": HOST, "updated_at": now, "beta_claimed": beta_claimed, "beta_limit": BETA_LIMIT,
                 "servers": [self.live(port, now) for port in MODES]}
 
     def overview(self, db, now):
@@ -396,10 +419,12 @@ class Social:
                 unique_total, = tele.execute("SELECT COUNT(DISTINCT ip_hash) FROM sessions").fetchone()
                 peak = tele.execute("SELECT COALESCE(MAX(peak_online), 0) FROM daily_stats").fetchone()[0]
         legacy_seconds, = db.execute("SELECT COALESCE(SUM(played_seconds), 0) FROM players").fetchone()
+        beta_claimed = db.execute("SELECT COUNT(*) FROM beta_claims").fetchone()[0]
         return {"servers": [self.live(port, now) for port in MODES],
                 "unique_24h": unique_24h, "unique_total": unique_total, "peak_online": peak,
                 "playtime_hours": round((relay_seconds + legacy_seconds) / 3600, 2),
                 "active_bans": db.execute("SELECT COUNT(*) FROM bans WHERE expires_at>?", (now,)).fetchone()[0],
+                "beta_claimed": beta_claimed, "beta_limit": BETA_LIMIT,
                 "active_entitlements": db.execute(
                     "SELECT COUNT(*) FROM entitlements WHERE expires_at>?", (now,)).fetchone()[0]}
 
@@ -448,10 +473,11 @@ class Social:
                 raise APIError(403, "Игрок не найден: зарегистрируйтесь на портале и укажите свой ник "
                                     "или LN-код, либо оплатите доступ (10 ₽) через @nok01101")
             owner_id = row["friend_code"]
-            ent = db.execute("SELECT 1 FROM entitlements WHERE player_key=? AND tier IN (?,?,?,?) "
+            self.claim_beta(db, owner_id, now)  # first 50 players get beta for free
+            ent = db.execute("SELECT 1 FROM entitlements WHERE player_key=? AND tier IN (?,?,?,?,?) "
                              "AND expires_at>?", (owner_id, *ROOM_TIERS, now)).fetchone()
             if not ent:
-                raise APIError(403, "Комнаты на 3–5 игроков требуют VIP/Модератор/Приват/Создатель (10 ₽): "
+                raise APIError(403, "Комнаты на 3–5 игроков требуют VIP/Модератор/Приват/Бета/Создатель (10 ₽): "
                                     "оплатите через @nok01101 или DonationAlerts")
         else:
             row = self.find_player(db, data.get("player", "")) if isinstance(data.get("player"), str) else None
@@ -486,14 +512,40 @@ class Social:
         return db.execute("SELECT 1 FROM entitlements WHERE player_key=? AND tier=? AND expires_at>?",
                           (player_key, tier, now)).fetchone() is not None
 
+    def claim_beta(self, db, player_key, now):
+        """Grant the cosmetic "beta" tier to the next free slot (<= BETA_LIMIT), once per player.
+
+        Runs inside the caller's BEGIN IMMEDIATE transaction: the write lock plus the
+        UNIQUE slot_number keeps slots 1..50 strictly monotonic, idempotent per player
+        and never exceeded under concurrent requests. Returns the slot number, or None
+        when the player already holds any tier, already claimed, or the 50 seats are
+        taken (from then on only the Creator may grant beta).
+        """
+        if db.execute("SELECT 1 FROM entitlements WHERE player_key=? AND expires_at>?",
+                      (player_key, now)).fetchone():
+            return None  # already has a tier: creator/moderator/vip/private/beta
+        if db.execute("SELECT 1 FROM beta_claims WHERE player_key=?", (player_key,)).fetchone():
+            return None  # idempotent: a claimed seat is never reused
+        slot = db.execute("SELECT COALESCE(MAX(slot_number), 0) + 1 FROM beta_claims").fetchone()[0]
+        if slot > BETA_LIMIT:
+            return None  # 50/50: only the Creator may grant beta from now on
+        db.execute("INSERT INTO beta_claims(player_key, slot_number, claimed_at) VALUES (?,?,?)",
+                   (player_key, slot, now))
+        # beta unlocks the 10 ₽ 3–5 player rooms on 27022 and nothing else.
+        db.execute("INSERT INTO entitlements(player_key, tier, port, granted_at, expires_at, granted_by) "
+                   "VALUES (?, 'beta', ?, ?, ?, 'auto_beta') ON CONFLICT(player_key) DO UPDATE SET "
+                   "tier='beta', port=excluded.port, expires_at=excluded.expires_at, granted_by='auto_beta'",
+                   (player_key, PRIVATE_PORT, now, now + CREATOR_DAYS * BAN_DEFAULT_SECONDS))
+        return slot
+
     def grant(self, db, data, now):
         tier = data.get("tier")
         days = data.get("days")
         if tier not in TIERS:
             raise APIError(400, "Invalid grant")
         if days is None:
-            days = CREATOR_DAYS if tier == "creator" else 30
-        max_days = CREATOR_DAYS if tier == "creator" else 365
+            days = CREATOR_DAYS if tier in ("creator", "beta") else 30
+        max_days = CREATOR_DAYS if tier in ("creator", "beta") else 365
         if not isinstance(days, int) or not 1 <= days <= max_days:
             raise APIError(400, "Invalid grant")
         row = self.find_player(db, data.get("player"))
@@ -503,7 +555,8 @@ class Social:
         db.execute("INSERT INTO entitlements(player_key, tier, port, granted_at, expires_at) VALUES (?,?,?,?,?) "
                    "ON CONFLICT(player_key) DO UPDATE SET tier=excluded.tier, port=excluded.port, "
                    "expires_at=MAX(entitlements.expires_at, excluded.expires_at)",
-                   (row["friend_code"], tier, PRIVATE_PORT if tier == "private" else None, now, expires))
+                   (row["friend_code"], tier, PRIVATE_PORT if tier in ("private", "beta") else None,
+                    now, expires))
         return {"player": row["friend_code"], "nickname": row["nickname"], "tier": tier, "expires_at": expires}
 
     def revoke(self, db, data):
@@ -545,20 +598,25 @@ class Social:
 
     def api_entitlement(self, query):
         player = (query.get("player") or [""])[0]
-        with closing(sqlite3.connect(self.database, timeout=5)) as db, db:
-            db.row_factory = sqlite3.Row
+        with closing(self.connect()) as db, db:
+            # BEGIN IMMEDIATE serializes concurrent beta slot claims (write lock + UNIQUE slot).
+            db.execute("BEGIN IMMEDIATE")
             row = self.find_player(db, player)
             if row is None:
                 return {"found": False}
             now = int(self.clock())
+            self.claim_beta(db, row["friend_code"], now)
             ent = db.execute("SELECT tier, expires_at FROM entitlements WHERE player_key=? AND expires_at>?",
                              (row["friend_code"], now)).fetchone()
             days = -(-(ent["expires_at"] - now) // BAN_DEFAULT_SECONDS) if ent else 0
             tier = ent["tier"] if ent else None
+            slot = db.execute("SELECT slot_number FROM beta_claims WHERE player_key=?",
+                              (row["friend_code"],)).fetchone()
             return {"found": True, "nickname": row["nickname"], "friend_code": row["friend_code"],
                     "tier": tier, "expires_at": ent["expires_at"] if ent else None,
-                    "days_left": days,
-                    "badge": "[СОЗДАТЕЛЬ]" if tier == "creator" else None}
+                    "days_left": days, "beta_claimed": bool(slot), "beta_limit": BETA_LIMIT,
+                    "beta_slot": slot["slot_number"] if slot else None,
+                    "badge": "[СОЗДАТЕЛЬ]" if tier == "creator" else BETA_BADGE if tier == "beta" else None}
 
 
 def donation_tier(amount):

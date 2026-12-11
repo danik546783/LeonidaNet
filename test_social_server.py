@@ -15,7 +15,8 @@ from unittest.mock import Mock, patch
 import game
 import launcher
 import social_client as client
-from deploy_vps.social_server import (APIError, CREATOR_LIMIT, Handler, Social, TTL,
+from deploy_vps.social_server import (BETA_BADGE, BETA_LIMIT, DONATION_TIERS, TIERS, ROOM_TIERS,
+                                      allowed_tiers, APIError, CREATOR_LIMIT, Handler, Social, TTL,
                                       ThreadingHTTPServer, digest, donation_tier,
                                       donation_worker, parse_donation_player, process_donation)
 
@@ -288,9 +289,12 @@ class PortalApiTests(unittest.TestCase):
         self.assertEqual(self.api.api_entitlement({"player": [account["friend_code"]]}), by_nick)
         self.assertEqual(self.api.api_entitlement({"player": ["ghost"]}), {"found": False})
         self.now += 31 * 86400
+        # Phase 6: an expired tier frees the player — the first-50 beta auto-grant kicks in.
         expired = self.api.api_entitlement({"player": ["Alpha"]})
-        self.assertEqual((expired["found"], expired["tier"], expired["days_left"]), (True, None, 0))
+        self.assertEqual((expired["found"], expired["tier"], expired["days_left"]), (True, "beta", 36500))
+        self.assertTrue(expired["beta_claimed"])
         self.api.request("/creator/vip/revoke", {"player": "Alpha"}, key=self.key, ip="127.0.0.1")
+        # The claimed beta seat is never reused: after revoke the player stays without a tier.
         self.assertEqual(self.api.api_entitlement({"player": ["Alpha"]})["tier"], None)
 
     def test_private_room_free_two_players_and_ip_spam_limit(self):
@@ -312,9 +316,10 @@ class PortalApiTests(unittest.TestCase):
         with self.assertRaises(APIError) as missing:
             self.api.request("/api/private-room/create", {"max_players": 4}, ip="10.0.0.4")
         self.assertEqual(missing.exception.status, 403)
-        with self.assertRaises(APIError) as nokey:
-            self.api.request("/api/private-room/create", {"max_players": 3, "player": "Alpha"}, ip="10.0.0.5")
-        self.assertEqual(nokey.exception.status, 403)
+        # Phase 6: a registered player without any tier auto-claims a free beta seat (first 50).
+        auto = self.api.request("/api/private-room/create", {"max_players": 3, "player": "Alpha"}, ip="10.0.0.5")
+        self.assertEqual((auto["max_players"], auto["paid"]), (3, True))
+        self.assertEqual(self.api.api_entitlement({"player": ["Alpha"]})["tier"], "beta")
         self.api.request("/creator/vip/grant", {"player": "Alpha", "tier": "vip", "days": 30},
                          key=self.key, ip="127.0.0.1")
         room = self.api.request("/api/private-room/create", {"max_players": 5, "player": "Alpha"}, ip="10.0.0.6")
@@ -604,6 +609,154 @@ class CreatorTierTests(unittest.TestCase):
         # donation_tier never maps any amount onto the priceless tier.
         for amount in (0, 10, 49, 99, 1_000_000):
             self.assertNotEqual(donation_tier(amount), "creator")
+
+
+class BetaTierTests(unittest.TestCase):
+    """Phase 6: the free cosmetic "beta" tier — first 50 players, then creator-only."""
+
+    LEGACY_DDL = ("CREATE TABLE entitlements (player_key TEXT PRIMARY KEY, tier TEXT NOT NULL "
+                  "CHECK(tier IN ('vip','moderator','private')), port INTEGER, granted_at INTEGER NOT NULL, "
+                  "expires_at INTEGER NOT NULL, granted_by TEXT DEFAULT 'creator')")
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.now = 1_000_000
+        self.key = secrets.token_hex(32)
+        self.relay_dir = self.root / "relays"
+        self.relay_dir.mkdir()
+        self.api = Social(self.root / "db", digest(self.key), lambda: self.now, salt=b"unit-salt",
+                          telemetry_db=self.root / "telemetry.sqlite3", relay_dir=self.relay_dir)
+
+    def enroll(self, name):
+        return self.api.request("/register", {"nickname": name, "enrollment": secrets.token_hex(32)})
+
+    def test_tier_lists_and_donation_guard(self):
+        self.assertEqual(BETA_LIMIT, 50)
+        self.assertIn("beta", TIERS)
+        self.assertIn("beta", ROOM_TIERS)  # beta unlocks the 10 ₽ 3–5 player rooms on 27022
+        self.assertEqual(allowed_tiers("CREATE TABLE x (tier TEXT)"), [])
+        # DonationAlerts can never map any amount onto beta or the priceless creator tier.
+        donated = {tier for _, tier in DONATION_TIERS}
+        self.assertFalse(donated & {"beta", "creator"})
+        for amount in (0, 10, 49, 99, 1_000_000):
+            self.assertNotIn(donation_tier(amount), ("beta", "creator"))
+
+    def test_auto_claim_first_fifty_and_idempotent(self):
+        for index in range(50):
+            account = self.enroll("Beta%02d" % index)
+            result = self.api.api_entitlement({"player": [account["friend_code"]]})
+            self.assertEqual(result["tier"], "beta", index)
+            self.assertEqual(result["beta_slot"], index + 1)
+            self.assertTrue(result["beta_claimed"])
+            self.assertEqual(result["beta_limit"], 50)
+            self.assertEqual(result["badge"], BETA_BADGE)
+            self.assertEqual(result["days_left"], 36500)
+        # A second lookup keeps the very same slot: claims are idempotent per player.
+        first = self.api.api_entitlement({"player": ["Beta00"]})
+        self.assertEqual((first["tier"], first["beta_slot"]), ("beta", 1))
+        with closing(sqlite3.connect(self.api.database)) as db:
+            rows = db.execute("SELECT tier, port, granted_by FROM entitlements").fetchall()
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM beta_claims").fetchone()[0], 50)
+        self.assertEqual({row[0] for row in rows}, {"beta"})
+        self.assertEqual({row[2] for row in rows}, {"auto_beta"})
+        self.assertTrue(all(row[1] == 27022 for row in rows))  # beta = the 10 ₽ room port
+        status = self.api.api_status()
+        self.assertEqual((status["beta_claimed"], status["beta_limit"]), (50, 50))
+
+    def test_player_51_rejected_but_creator_can_grant(self):
+        for index in range(50):
+            code = self.enroll("Fill%02d" % index)["friend_code"]
+            self.api.api_entitlement({"player": [code]})
+        late = self.enroll("Late")
+        result = self.api.api_entitlement({"player": [late["friend_code"]]})
+        self.assertIsNone(result["tier"])  # 50/50: the auto-grant is closed
+        self.assertFalse(result["beta_claimed"])
+        self.assertIsNone(result["beta_slot"])
+        self.assertIsNone(result["badge"])
+        grant = self.api.request("/creator/vip/grant", {"player": "Late", "tier": "beta"},
+                                 key=self.key, ip="127.0.0.1")
+        self.assertEqual(grant["tier"], "beta")
+        self.assertEqual(grant["expires_at"], self.now + 36500 * 86400)  # default: permanent
+        after = self.api.api_entitlement({"player": [late["friend_code"]]})
+        self.assertEqual((after["tier"], after["badge"], after["beta_claimed"]),
+                         ("beta", BETA_BADGE, False))  # manual grants never consume a slot
+        with closing(sqlite3.connect(self.api.database)) as db:
+            granted_by = db.execute("SELECT granted_by FROM entitlements WHERE player_key=?",
+                                    (late["friend_code"],)).fetchone()[0]
+        self.assertEqual(granted_by, "creator")
+        self.assertEqual(self.api.api_status()["beta_claimed"], 50)
+
+    def test_beta_unlocks_rooms_without_powers(self):
+        self.enroll("Racer")
+        room = self.api.request("/api/private-room/create", {"max_players": 5, "player": "Racer"},
+                                ip="10.1.1.1")
+        self.assertEqual((room["max_players"], room["paid"]), (5, True))
+        self.assertIn("27022", room["addr"])
+        self.assertEqual(self.api.api_entitlement({"player": ["Racer"]})["tier"], "beta")
+        # beta is strictly cosmetic + rooms: no creator/admin powers whatsoever.
+        with self.assertRaises(APIError) as forbidden:
+            self.api.request("/creator/overview", {}, key="", ip="127.0.0.1")
+        self.assertEqual(forbidden.exception.status, 403)
+        with self.assertRaises(APIError) as nope:
+            self.api.request("/creator/vip/grant", {"player": "Racer", "tier": "vip"},
+                             key="wrong-key", ip="127.0.0.1")
+        self.assertEqual(nope.exception.status, 403)
+        # Beta rooms are unlimited: a second 3–5 player room on another IP still works.
+        again = self.api.request("/api/private-room/create", {"max_players": 3, "player": "Racer"},
+                                 ip="10.1.1.2")
+        self.assertEqual((again["max_players"], again["paid"]), (3, True))
+
+    def test_concurrent_claims_never_exceed_fifty(self):
+        codes = [self.enroll("Race%02d" % index)["friend_code"] for index in range(60)]
+        errors = []
+        barrier = threading.Barrier(6)
+
+        def worker(chunk):
+            try:
+                barrier.wait()
+                for code in chunk:
+                    self.api.api_entitlement({"player": [code]})
+            except Exception as exc:  # surfaced through the assert below
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(codes[index::6],)) for index in range(6)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(self.api.api_status()["beta_claimed"], 50)
+        with closing(sqlite3.connect(self.api.database)) as db:
+            slots = [row[0] for row in db.execute("SELECT slot_number FROM beta_claims "
+                                                  "ORDER BY slot_number")]
+        self.assertEqual(slots, list(range(1, 51)))  # strictly monotonic, never exceeded
+
+    def test_legacy_four_tier_schema_migrates(self):
+        legacy = self.root / "legacy.sqlite3"
+        with closing(sqlite3.connect(legacy)) as db, db:
+            db.executescript(self.LEGACY_DDL
+                             + "; INSERT INTO entitlements VALUES ('LN-OLD001','vip',NULL,1,2,'donation');")
+        # The legacy DDL hides the word 'creator' inside granted_by — the detector must parse the
+        # tier IN (...) clause only, or the CHECK constraint would never be widened.
+        self.assertEqual(allowed_tiers(self.LEGACY_DDL), ["vip", "moderator", "private"])
+        api = Social(legacy, digest(self.key), lambda: self.now, salt=b"unit-salt",
+                     telemetry_db=self.root / "telemetry.sqlite3", relay_dir=self.relay_dir)
+        with closing(sqlite3.connect(legacy)) as db:
+            schema = db.execute("SELECT sql FROM sqlite_master WHERE type='table' "
+                                "AND name='entitlements'").fetchone()[0]
+            rows = db.execute("SELECT player_key, tier, port, granted_at, expires_at, granted_by "
+                              "FROM entitlements").fetchall()
+        self.assertEqual(set(allowed_tiers(schema)),
+                         {"vip", "moderator", "private", "beta", "creator"})
+        self.assertEqual(rows, [("LN-OLD001", "vip", None, 1, 2, "donation")])
+        # After the migration both new tiers insert cleanly on the legacy database.
+        api.request("/register", {"nickname": "Migrated", "enrollment": secrets.token_hex(32)})
+        for tier in ("creator", "beta"):
+            granted = api.request("/creator/vip/grant", {"player": "Migrated", "tier": tier},
+                                  key=self.key, ip="127.0.0.1")
+            self.assertEqual(granted["tier"], tier)
 
 
 if __name__ == "__main__":

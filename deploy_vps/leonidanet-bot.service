@@ -15,7 +15,7 @@ NoNewPrivileges=yes
 ProtectHome=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/leonidanet-social
+ReadWritePaths=/var/lib/leonidanet-social /var/lib/private/leonidanet-social /var/lib/leonidanet-telemetry
 Restart=always
 RestartSec=5
 

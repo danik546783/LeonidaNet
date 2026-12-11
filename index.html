@@ -20,6 +20,9 @@ header,main,footer{width:min(1100px,90%);margin:auto}header,footer{display:flex;
 .tiers .alt{background:#221a2c;color:var(--ink);border:1px solid var(--line);font-weight:600}
 .badge-creator{display:inline-block;background:linear-gradient(90deg,#ffd700,#dc143c);color:#fff;border-radius:6px;padding:.05em .55em;font-weight:800}
 .creator-chip{background:linear-gradient(90deg,#ffd700,#dc143c);color:#fff}
+.badge-beta{display:inline-block;background:linear-gradient(90deg,#00e5ff,#007c91);color:#04222a;border-radius:6px;padding:.05em .55em;font-weight:800}
+.beta-chip{background:linear-gradient(90deg,#00e5ff,#007c91);color:#04222a}
+.beta-meter{color:var(--mint);font-weight:700}
 .perks{color:var(--muted);padding-left:1.2em;margin:.4em 0 .9em}.perks li{margin-top:.2em}
 section{padding:2.2em 0}
 .hero{position:relative;isolation:isolate;overflow:hidden;padding:clamp(3em,9vw,7em) 0;border-bottom:1px solid var(--line)}
@@ -59,6 +62,9 @@ section#downloads{padding:2.7em 0}h2{letter-spacing:-.035em;font-size:2em}.cards
 <a class="alt" href="https://www.donationalerts.com/r/djkidxd">Оплатить 10 ₽ (DonationAlerts)</a> <a class="alt" href="https://t.me/nok01101">Написать @nok01101</a></div>
 </section>
 <section id="tiers"><h2>Привилегии</h2><div class="cards tiers" aria-label="Тарифы">
+<article><small class="beta-chip">Бесплатно • Первым 50 игрокам</small><h3>Бета-тестер</h3><ul class="perks"><li>Косметический тег [БЕТА-ТЕСТЕР]</li><li>Бесплатные приватные комнаты 3–5 игроков на порту 27022 (тариф 10 ₽)</li></ul>
+<p class="beta-meter" id="beta-meter">Загружаем…</p>
+<span class="note">Только косметика и комнаты — без прав модератора и VIP-привилегий</span></article>
 <article><small>10 ₽</small><h3>Комната 3–5 игроков</h3><ul class="perks"><li>2 игрока — бесплатно</li><li>3–5 игроков — 10 ₽</li><li>Порт 27022, код комнаты на 24 часа</li></ul>
 <a href="https://t.me/nok01101">Купить в Telegram</a> <a class="alt" href="https://www.donationalerts.com/r/djkidxd">DonationAlerts</a></article>
 <article><small>49 ₽/мес</small><h3>VIP</h3><ul class="perks"><li>Комнаты на 3–5 игроков (10 ₽)</li><li>Тег [VIP] в лобби</li><li>Приоритет в поддержке</li></ul>
@@ -140,6 +146,10 @@ async function refresh() {
   try {
     const status = await json(API + "/api/status");
     byId("live").replaceChildren(...status.servers.map(server => serverCard(server, status.host)));
+    const used = status.beta_claimed || 0, limit = status.beta_limit || 50;
+    byId("beta-meter").textContent = used >= limit
+      ? "Набор 50/50 закрыт — выдаётся только создателем"
+      : "Осталось мест: " + (limit - used) + " / " + limit;
   } catch {
     byId("live").textContent = "Статус серверов недоступен. Обновите страницу позже.";
   }
@@ -160,6 +170,11 @@ byId("lookup").addEventListener("submit", async event => {
     } else if (result.tier === "creator") {
       line.append(Object.assign(document.createElement("b"), { className: "badge-creator", textContent: result.badge || "[СОЗДАТЕЛЬ]" }),
                   document.createTextNode(" Ник " + result.nickname + " (" + result.friend_code + "): тариф Создатель — бесценный, открыты все возможности проекта."));
+    } else if (result.tier === "beta") {
+      line.append(Object.assign(document.createElement("b"), { className: "badge-beta", textContent: result.badge || "[БЕТА-ТЕСТЕР]" }),
+                  document.createTextNode(" Ник " + result.nickname + " (" + result.friend_code + "): бета-тестер" +
+                    (result.beta_slot ? " (слот #" + result.beta_slot + ")" : "") +
+                    " — бесплатные комнаты 3–5 игроков на порту 27022."));
     } else if (result.tier) {
       line.append(document.createTextNode("Ник " + result.nickname + " (" + result.friend_code + "): " + result.tier.toUpperCase()
         + " активен ещё " + result.days_left + " дн. (до " + new Date(result.expires_at * 1000).toLocaleDateString("ru-RU") + ")."));

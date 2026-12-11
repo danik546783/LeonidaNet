@@ -1,4 +1,4 @@
-"""Phase 5: Telegram bot tests — commands, strict creator gate, config, polling."""
+"""Phase 5/6: Telegram bot tests — commands, strict creator gate, beta auto-claim, polling."""
 import json
 import os
 import secrets
@@ -27,7 +27,8 @@ class BotTests(unittest.TestCase):
             db.executescript("""
                 CREATE TABLE players(friend_code TEXT PRIMARY KEY, nickname TEXT NOT NULL UNIQUE);
                 CREATE TABLE entitlements(player_key TEXT PRIMARY KEY, tier TEXT NOT NULL,
-                    port INTEGER, granted_at INTEGER, expires_at INTEGER);
+                    port INTEGER, granted_at INTEGER, expires_at INTEGER,
+                    granted_by TEXT DEFAULT 'creator');
                 CREATE TABLE private_rooms(code TEXT PRIMARY KEY, owner_id TEXT, creator_ip_hash TEXT,
                     max_players INTEGER, created_at INTEGER, expires_at INTEGER);
                 CREATE TABLE bans(ip_hash TEXT PRIMARY KEY, reason TEXT, created_at INTEGER, expires_at INTEGER);
@@ -78,9 +79,11 @@ class BotTests(unittest.TestCase):
 
     def test_me_shows_tier_and_badge(self):
         with closing(sqlite3.connect(self.db)) as db, db:
-            db.execute("INSERT INTO entitlements VALUES ('LN-VIP001','vip',NULL,?,?)",
+            db.execute("INSERT INTO entitlements(player_key, tier, port, granted_at, expires_at) "
+                       "VALUES ('LN-VIP001','vip',NULL,?,?)",
                        (self.now - 86400, self.now + 86400 * 9))
-            db.execute("INSERT INTO entitlements VALUES ('LN-BOSS01','creator',NULL,?,?)",
+            db.execute("INSERT INTO entitlements(player_key, tier, port, granted_at, expires_at) "
+                       "VALUES ('LN-BOSS01','creator',NULL,?,?)",
                        (self.now, self.now + CREATOR_DAYS * 86400))
         self.assertIn("VIP", dispatch("/me Viper", 1, self.bot))
         creator = dispatch("/me Boss", 1, self.bot)
@@ -128,6 +131,36 @@ class BotTests(unittest.TestCase):
         self.assertIn("не найден", dispatch("/grant Ghost vip", 777, self.bot))
         self.assertIn("Доступные тарифы", dispatch("/grant Viper boss", 777, self.bot))
         self.assertIn("Формат", dispatch("/grant Viper", 777, self.bot))
+
+    def test_me_auto_claims_beta_slot(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("INSERT INTO players VALUES ('LN-BETA01', 'Newbie')")
+        first = dispatch("/me Newbie", 1, self.bot)
+        self.assertIn("[БЕТА-ТЕСТЕР]", first)
+        self.assertIn("слот #1", first)
+        self.assertIn("Бета-слоты: 1/50 (осталось 49)", first)
+        again = dispatch("/me LN-BETA01", 1, self.bot)
+        self.assertIn("слот #1", again)  # idempotent: the same seat is kept
+        self.assertIn("36500 дн", again)
+
+    def test_beta_limit_fifty_then_creator_only(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            for index in range(50):
+                db.execute("INSERT INTO players VALUES (?,?)", (f"LN-B{index:04d}", f"Bot{index}"))
+            db.execute("INSERT INTO players VALUES ('LN-LATE01', 'Late')")
+        for index in range(50):
+            dispatch(f"/me Bot{index}", 1, self.bot)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM beta_claims").fetchone()[0], 50)
+        late = dispatch("/me Late", 1, self.bot)
+        self.assertIn("без привилегий", late)  # 50/50: the auto-grant is closed
+        self.assertIn("набор закрыт", late)
+        self.assertIn("только создателю", dispatch("/grant Late beta", 500, self.bot))
+        self.assertIn("Бета-тестер", dispatch("/grant Late beta", 777, self.bot))
+        me = dispatch("/me Late", 1, self.bot)
+        self.assertIn("[БЕТА-ТЕСТЕР]", me)
+        self.assertIn("36500 дн", me)  # creator default: permanent
+        self.assertIn("Бета-тестеров: 50 / 50", dispatch("/admin", 777, self.bot))
 
     def test_ban_unban_via_commands(self):
         ip_hash = "ab" * 32

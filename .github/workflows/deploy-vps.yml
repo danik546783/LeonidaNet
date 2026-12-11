@@ -39,9 +39,14 @@ jobs:
           ssh-keyscan -H 169.40.37.158 >> ~/.ssh/known_hosts
           scp -i ~/.ssh/id_deploy deploy_vps/social_server.py deploy_vps/relay_monitor.py \
             deploy_vps/tg_notify.py deploy_vps/tg_bot.py deploy_vps/backup_social.py index.html admin.html \
+            deploy_vps/leonidanet-bot.service \
             root@169.40.37.158:/opt/leonidanet/
           ssh -i ~/.ssh/id_deploy root@169.40.37.158 \
-            'cd /opt/leonidanet && sed -i "s/\r$//" social_server.py relay_monitor.py tg_notify.py tg_bot.py backup_social.py index.html admin.html && systemctl restart leonidanet-social leonidanet-relay@27022; \
+            'cd /opt/leonidanet && sed -i "s/\r$//" social_server.py relay_monitor.py tg_notify.py tg_bot.py backup_social.py index.html admin.html leonidanet-bot.service && \
+             if [ -f leonidanet-bot.service ] && ! diff -q leonidanet-bot.service /etc/systemd/system/leonidanet-bot.service >/dev/null 2>&1; then \
+               install -m 644 leonidanet-bot.service /etc/systemd/system/leonidanet-bot.service; systemctl daemon-reload; \
+             fi; \
+             systemctl restart leonidanet-social leonidanet-relay@27022; \
              if systemctl list-unit-files leonidanet-bot.service >/dev/null 2>&1 && systemctl is-enabled --quiet leonidanet-bot.service 2>/dev/null; then \
                systemctl restart leonidanet-bot; \
              fi'

@@ -16,6 +16,7 @@ import secrets
 import sqlite3
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,9 +34,12 @@ ROOM_TTL = 86400
 DAY_SECONDS = 86400
 CREATOR_DAYS = 36500  # permanent lifetime of the priceless creator tier
 ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-GRANT_TIERS = ("private", "vip", "moderator", "creator")
+GRANT_TIERS = ("private", "vip", "moderator", "beta", "creator")
+BETA_LIMIT = 50  # first 50 players get the cosmetic beta tier for free
+BETA_BADGE = "[БЕТА-ТЕСТЕР]"
+PERMANENT_TIERS = ("creator", "beta")
 TIER_LABELS = {"creator": "Создатель", "moderator": "Модератор", "vip": "VIP",
-               "private": "Приват (комнаты 3–5)"}
+               "private": "Приват (комнаты 3–5)", "beta": "Бета-тестер"}
 CREATOR_COMMANDS = frozenset({"admin", "grant", "revoke", "ban", "unban"})
 IP_HASH_RE = re.compile(r"[0-9a-f]{64}")
 WELCOME = (
@@ -123,6 +127,35 @@ class Bot:
         """Strict creator check: exact string match against TELEGRAM_CHAT_ID."""
         return bool(self.creator_id) and str(chat_id) == self.creator_id
 
+    @staticmethod
+    def ensure_beta_claims(db):
+        """Create beta_claims on databases that predate Phase 6."""
+        db.execute("CREATE TABLE IF NOT EXISTS beta_claims ("
+                   "player_key TEXT PRIMARY KEY, slot_number INTEGER NOT NULL UNIQUE, "
+                   "claimed_at INTEGER NOT NULL)")
+
+    def beta_slots(self, db):
+        return db.execute("SELECT COUNT(*) FROM beta_claims").fetchone()[0]
+
+    def claim_beta(self, db, player_key, now):
+        """Auto-grant the free cosmetic beta tier to the next slot (<= BETA_LIMIT), once per player."""
+        self.ensure_beta_claims(db)
+        if db.execute("SELECT 1 FROM entitlements WHERE player_key=? AND expires_at>?",
+                      (player_key, now)).fetchone():
+            return None
+        if db.execute("SELECT 1 FROM beta_claims WHERE player_key=?", (player_key,)).fetchone():
+            return None
+        slot = db.execute("SELECT COALESCE(MAX(slot_number), 0) + 1 FROM beta_claims").fetchone()[0]
+        if slot > BETA_LIMIT:
+            return None
+        db.execute("INSERT INTO beta_claims(player_key, slot_number, claimed_at) VALUES (?,?,?)",
+                   (player_key, slot, now))
+        db.execute("INSERT INTO entitlements(player_key, tier, port, granted_at, expires_at, granted_by) "
+                   "VALUES (?, 'beta', ?, ?, ?, 'auto_beta') ON CONFLICT(player_key) DO UPDATE SET "
+                   "tier='beta', port=excluded.port, expires_at=excluded.expires_at, granted_by='auto_beta'",
+                   (player_key, PRIVATE_PORT, now, now + CREATOR_DAYS * DAY_SECONDS))
+        return slot
+
     def online(self):
         """Fresh peer counts per relay port from the 2 s snapshot files."""
         now = int(self.clock())
@@ -158,7 +191,7 @@ class Bot:
             if not creator:
                 if size != 2:
                     return ("Бесплатно доступна только комната на 2 игроков. Комнаты 3–5 игроков — 10 ₽ "
-                            f"({PORTAL_URL}) или привилегия VIP/Модератор/Приват/Создатель.")
+                            f"({PORTAL_URL}) или привилегия VIP/Модератор/Приват/Бета/Создатель.")
                 active = db.execute("SELECT code FROM private_rooms WHERE owner_id=? AND expires_at>? LIMIT 1",
                                     (owner, now)).fetchone()
                 if active:
@@ -185,20 +218,33 @@ class Bot:
         if not value:
             return "Формат: /me <ник или LN-код>"
         now = int(self.clock())
-        with closing(sqlite3.connect(self.database)) as db:
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("PRAGMA busy_timeout=5000")
             row = self.find_player(db, value)
             if row is None:
                 return (f"Игрок «{value}» не найден. Зарегистрируйтесь на портале {PORTAL_URL} "
                         "или проверьте ник.")
+            slot = self.claim_beta(db, row[0], now)
             ent = db.execute("SELECT tier, expires_at FROM entitlements WHERE player_key=? AND expires_at>?",
                              (row[0], now)).fetchone()
+            claimed = db.execute("SELECT slot_number FROM beta_claims WHERE player_key=?",
+                                 (row[0],)).fetchone()
+            used = self.beta_slots(db)
+        slot_number = claimed[0] if claimed else slot
+        tail = (f" • Бета-слоты: {used}/{BETA_LIMIT} "
+                + (f"(осталось {BETA_LIMIT - used})" if used < BETA_LIMIT else "(набор закрыт)"))
         if not ent:
-            return f"Ник {row[1]} ({row[0]}): без привилегий. Тарифы и цены — /buy"
+            return (f"Ник {row[1]} ({row[0]}): без привилегий. Тарифы и цены — /buy{tail}")
         days = -(-(ent[1] - now) // DAY_SECONDS)
         label = TIER_LABELS.get(ent[0], ent[0])
-        badge = " [СОЗДАТЕЛЬ]" if ent[0] == "creator" else ""
+        badge = ""
+        if ent[0] == "creator":
+            badge = " [СОЗДАТЕЛЬ]"
+        elif ent[0] == "beta":
+            badge = f" {BETA_BADGE}" + (f" (слот #{slot_number})" if slot_number else "")
         until = time.strftime("%d.%m.%Y", time.localtime(ent[1]))
-        return f"Ник {row[1]} ({row[0]}): тариф {label}{badge}, активен ещё {days} дн. (до {until})."
+        return (f"Ник {row[1]} ({row[0]}): тариф {label}{badge}, активен ещё {days} дн. "
+                f"(до {until}).{tail}")
 
     def telemetry_counts(self):
         """Unique players and peak online from the read-only telemetry database."""
@@ -232,7 +278,10 @@ class Bot:
                                (now,)).fetchone()[0]
             donations = db.execute("SELECT COUNT(*) FROM processed_donations WHERE processed_at>=?",
                                    (now - DAY_SECONDS,)).fetchone()[0]
+            self.ensure_beta_claims(db)
+            betas = db.execute("SELECT COUNT(*) FROM beta_claims").fetchone()[0]
         lines.append(f"• Активных привилегий: {privileges}")
+        lines.append(f"• Бета-тестеров: {betas} / {BETA_LIMIT}")
         lines.append(f"• Активных приватных комнат: {rooms}")
         lines.append(f"• Обработано донатов за 24 ч: {donations}")
         return "\n".join(lines)
@@ -241,8 +290,8 @@ class Bot:
         if tier not in GRANT_TIERS:
             return f"Доступные тарифы: {'/'.join(GRANT_TIERS)}."
         if days is None:
-            days = CREATOR_DAYS if tier == "creator" else 30
-        max_days = CREATOR_DAYS if tier == "creator" else 365
+            days = CREATOR_DAYS if tier in PERMANENT_TIERS else 30
+        max_days = CREATOR_DAYS if tier in PERMANENT_TIERS else 365
         if type(days) is not int or not 1 <= days <= max_days:
             return f"Некорректное число дней: целое от 1 до {max_days}."
         now = int(self.clock())
@@ -251,10 +300,11 @@ class Bot:
             if row is None:
                 return f"Игрок «{player}» не найден. Проверьте ник или LN-код."
             expires = now + days * DAY_SECONDS
-            port = PRIVATE_PORT if tier == "private" else None
-            db.execute("INSERT INTO entitlements(player_key, tier, port, granted_at, expires_at) "
-                       "VALUES (?,?,?,?,?) ON CONFLICT(player_key) DO UPDATE SET tier=excluded.tier, "
-                       "port=excluded.port, expires_at=MAX(entitlements.expires_at, excluded.expires_at)",
+            # beta (like private) unlocks the 10 ₽ 3–5 player rooms on 27022.
+            port = PRIVATE_PORT if tier in ("private", "beta") else None
+            db.execute("INSERT INTO entitlements(player_key, tier, port, granted_at, expires_at, granted_by) "
+                       "VALUES (?,?,?,?,?,'creator') ON CONFLICT(player_key) DO UPDATE SET "
+                       "tier=excluded.tier, port=excluded.port, expires_at=MAX(entitlements.expires_at, excluded.expires_at)",
                        (row[0], tier, port, now, expires))
         until = time.strftime("%d.%m.%Y", time.localtime(expires))
         return f"Выдано «{TIER_LABELS.get(tier, tier)}» для {row[1]} ({row[0]}) до {until}."
@@ -286,7 +336,7 @@ class Bot:
     def unban(self, ip_hash):
         if not IP_HASH_RE.fullmatch(ip_hash or ""):
             return "Формат: /unban <ip_hash SHA-256>."
-        with closing(sqlite3.connect(self.database)) as db:
+        with closing(sqlite3.connect(self.database)) as db, db:
             if not db.execute("DELETE FROM bans WHERE ip_hash=?", (ip_hash,)).rowcount:
                 return f"Бан {ip_hash[:8]}… не найден."
         return f"Бан {ip_hash[:8]}… снят."
@@ -332,7 +382,7 @@ def dispatch(text, chat_id, bot):
                 return bot.admin()
             if name == "grant":
                 if len(args) < 2:
-                    return "Формат: /grant <ник или LN-код> <private|vip|moderator|creator> [дни]."
+                    return "Формат: /grant <ник или LN-код> <private|vip|moderator|beta|creator> [дни]."
                 days = None
                 if len(args) > 2:
                     if not re.fullmatch(r"\d{1,5}", args[2]):
@@ -355,8 +405,10 @@ def dispatch(text, chat_id, bot):
             return bot.unban(args[0] if args else "")
         return f"Неизвестная команда /{name}. Список команд — /help"
     except sqlite3.Error:
+        traceback.print_exc()  # never swallow DB failures silently: log the full traceback
         return "Сервис привилегий временно недоступен. Попробуйте позже."
     except ValueError:
+        traceback.print_exc()
         return "Некорректные аргументы команды. Список команд — /help"
 
 
