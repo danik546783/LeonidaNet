@@ -19,6 +19,7 @@ button{border:1px solid var(--line);background:#221a2c;color:var(--ink);padding:
 button:hover{border-color:var(--pink)}button.ok{border-color:var(--mint)}button.danger{border-color:var(--pink);color:var(--pink)}
 table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{text-align:left;padding:.45em .6em;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
 #players tbody tr{cursor:pointer}#players tbody tr:hover{background:#221a2c}#players tbody tr.selected{background:#12352b;box-shadow:inset 0 0 0 1px var(--mint)}
+#players tbody tr.creator-row{background:linear-gradient(90deg,rgba(255,215,0,.16),rgba(220,20,60,.16));box-shadow:inset 0 0 0 1px #d4af37}
 .copyable{cursor:pointer}.copyable:hover{background:#221a2c}
 .row{display:flex;gap:.5em;flex-wrap:wrap;align-items:center;margin:.6em 0}
 .hidden{display:none}#login{max-width:26em;margin:14vh auto;text-align:center}#login input{width:100%;margin:1em 0}
@@ -35,7 +36,7 @@ table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{text-align:left;
 <div class="grid" id="totals"></div>
 <h2>Реестр игроков</h2>
 <div class="row"><input id="search" type="search" placeholder="Поиск: ник, LN-код или peer#…">
-<select id="tier"><option value="vip">VIP (49 ₽)</option><option value="moderator">Модератор (99 ₽)</option><option value="private">Приват (комнаты 3–5, 10 ₽)</option></select>
+<select id="tier"><option value="vip">VIP (49 ₽)</option><option value="moderator">Модератор (99 ₽)</option><option value="private">Приват (комнаты 3–5, 10 ₽)</option><option value="creator">Создатель (Бесценно)</option></select>
 <input id="days" type="number" min="1" max="365" value="30" style="width:5em" title="Дней">
 <button id="grant" class="ok">Выдать выбранному</button></div>
 <table id="players"><thead><tr><th>Ник</th><th>Код</th><th>Статус</th><th>Часов</th><th>Тариф</th><th>Действия</th></tr></thead><tbody></tbody></table>
@@ -100,10 +101,13 @@ async function refresh() {
   const registry = await call("/creator/players", {search: byId("search").value.trim()});
   const rows = registry.players.map(player => {
     const row = document.createElement("tr");
+    if (player.tier === "creator") row.className = "creator-row";
     const status = player.status === "in_game" ? "в игре" : player.status === "in_launcher" ? "в лаунчере" : "офлайн";
     const expiry = player.expires_at ? new Date(player.expires_at * 1000).toLocaleDateString("ru-RU") : "—";
+    const tierCell = player.tier === "creator" ? "[СОЗДАТЕЛЬ] до " + expiry
+      : (player.tier || "—").toUpperCase() + " до " + expiry;
     const cells = [player.nickname, player.friend_code, status + " · " + (player.room || "—"),
-                   player.hours_played, (player.tier || "—").toUpperCase() + " до " + expiry];
+                   player.hours_played, tierCell];
     for (const text of cells) row.append(Object.assign(document.createElement("td"), {textContent: text}));
     const actions = document.createElement("td");
     row.addEventListener("click", () => selectPlayer(player, row));
@@ -176,6 +180,11 @@ byId("grant").addEventListener("click", async () => {
                                                    days: Number(byId("days").value) || 30});
   say("Выдано " + result.tier + " для " + result.nickname + " до " + new Date(result.expires_at * 1000).toLocaleDateString("ru-RU"));
   refresh();
+});
+byId("tier").addEventListener("change", () => {
+  const days = byId("days");
+  if (byId("tier").value === "creator") { days.max = "36500"; days.value = "36500"; }
+  else { days.max = "365"; if (Number(days.value) > 365) days.value = "30"; }
 });
 byId("ban-add").addEventListener("click", async () => {
   const result = await call("/creator/ban/add", {ip: byId("ban-ip").value.trim(),

@@ -18,6 +18,8 @@ header,main,footer{width:min(1100px,90%);margin:auto}header,footer{display:flex;
 #lookup{display:flex;gap:.6em;flex-wrap:wrap;margin:.8em 0}#lookup input{flex:1;min-width:14em;background:#17131f;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:.6em .8em;font:inherit}
 #lookup button,.tiers a{display:inline-block;background:var(--pink);color:#130b12;border:0;border-radius:8px;padding:.6em 1.1em;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
 .tiers .alt{background:#221a2c;color:var(--ink);border:1px solid var(--line);font-weight:600}
+.badge-creator{display:inline-block;background:linear-gradient(90deg,#ffd700,#dc143c);color:#fff;border-radius:6px;padding:.05em .55em;font-weight:800}
+.creator-chip{background:linear-gradient(90deg,#ffd700,#dc143c);color:#fff}
 .perks{color:var(--muted);padding-left:1.2em;margin:.4em 0 .9em}.perks li{margin-top:.2em}
 section{padding:2.2em 0}
 .hero{position:relative;isolation:isolate;overflow:hidden;padding:clamp(3em,9vw,7em) 0;border-bottom:1px solid var(--line)}
@@ -43,11 +45,11 @@ section#downloads{padding:2.7em 0}h2{letter-spacing:-.035em;font-size:2em}.cards
 <li><b>Скачайте готовый конфиг</b> нужного сервера (кнопка «Конфиг» на карточке) и положите <code>menyooConfig.ini</code> в папку <code>menyooStuff\</code> рядом с <code>dxgi.dll</code>.</li>
 <li><b>Запустите игру</b>, нажмите <kbd>F7</kbd> → <b>Online</b>: сервер подхватится автоматически (<code>relay_addr</code>), укажите Nickname и создайте или войдите в комнату по коду.</li></ol></section>
 <section id="status-lookup"><h2>Мой статус</h2>
-<p class="muted">Введите игровой ник или friend-код <code>LN-XXXXXX</code>, чтобы проверить подписку VIP/Модератор.</p>
+<p class="muted">Введите игровой ник или friend-код <code>LN-XXXXXX</code>, чтобы проверить тариф (VIP/Модератор/Создатель).</p>
 <form id="lookup"><input id="lookup-value" type="text" placeholder="Ник или LN-код" aria-label="Ник или friend-код" required>
 <button type="submit">Проверить</button></form><p id="lookup-result" class="muted" role="status"></p></section>
 <section id="private-room"><h2>Создать приватную комнату (Порт 27022)</h2>
-<p class="muted">2 игрока — <b>бесплатно</b>. Комнаты на 3–5 игроков — <b>10 ₽</b> (или доступ VIP/Модератор).</p>
+<p class="muted">2 игрока — <b>бесплатно</b>. Комнаты на 3–5 игроков — <b>10 ₽</b> (или доступ VIP/Модератор/Создатель).</p>
 <form id="room-form"><label>Размер комнаты
 <select id="room-size"><option value="2" selected>2 игрока (Бесплатно)</option><option value="3">3 игрока (10 ₽)</option><option value="4">4 игрока (10 ₽)</option><option value="5">5 игроков (10 ₽)</option></select></label>
 <label>Ник или LN-код <small>(необязательно для 2 игроков)</small><input id="room-player" type="text" placeholder="Ник или LN-XXXXXX"></label>
@@ -63,6 +65,8 @@ section#downloads{padding:2.7em 0}h2{letter-spacing:-.035em;font-size:2em}.cards
 <a href="https://t.me/nok01101">Купить в Telegram</a> <a class="alt" href="https://www.donationalerts.com/r/djkidxd">DonationAlerts</a></article>
 <article><small>99 ₽/мес</small><h3>Модератор</h3><ul class="perks"><li>Все возможности VIP</li><li>Права модератора: кик/бан в админке</li><li>Защищённый staff-ник</li></ul>
 <a href="https://t.me/nok01101">Купить в Telegram</a> <a class="alt" href="https://www.donationalerts.com/r/djkidxd">DonationAlerts</a></article>
+<article><small class="creator-chip">Бесценно • Создатель проекта</small><h3>Создатель</h3><ul class="perks"><li>Бесценно — тариф не продаётся, только состав проекта</li><li>Безлимитные приватные комнаты 2–5 игроков (порт 27022)</li><li>Все права VIP и Модератора + защищённый staff-ник</li><li>Золото-багровый тег [СОЗДАТЕЛЬ]</li></ul>
+<span class="note">Недоступен для покупки через DonationAlerts</span></article>
 </div></section>
 </main><footer><strong>LeonidaNet</strong><nav aria-label="Community" id="links"><a href="https://t.me/nok01101">Telegram</a></nav></footer>
 <script>
@@ -146,17 +150,24 @@ byId("lookup").addEventListener("submit", async event => {
   event.preventDefault();
   const value = byId("lookup-value").value.trim();
   if (!value) return;
-  byId("lookup-result").textContent = "Проверяем…";
+  const line = byId("lookup-result");
+  line.textContent = "Проверяем…";
   try {
     const result = await json(API + "/api/entitlement?player=" + encodeURIComponent(value));
-    byId("lookup-result").textContent = !result.found
-      ? "Игрок «" + value + "» не найден. Зарегистрируйтесь, скачав конфиг, или проверьте ник."
-      : result.tier
-        ? "Ник " + result.nickname + " (" + result.friend_code + "): " + result.tier.toUpperCase()
-          + " активен ещё " + result.days_left + " дн. (до " + new Date(result.expires_at * 1000).toLocaleDateString("ru-RU") + ")."
-        : "Ник " + result.nickname + " (" + result.friend_code + "): без привилегий. VIP — 49 ₽/мес.";
+    line.replaceChildren();
+    if (!result.found) {
+      line.append(element("span", "Игрок «" + value + "» не найден. Зарегистрируйтесь, скачав конфиг, или проверьте ник."));
+    } else if (result.tier === "creator") {
+      line.append(Object.assign(document.createElement("b"), { className: "badge-creator", textContent: result.badge || "[СОЗДАТЕЛЬ]" }),
+                  document.createTextNode(" Ник " + result.nickname + " (" + result.friend_code + "): тариф Создатель — бесценный, открыты все возможности проекта."));
+    } else if (result.tier) {
+      line.append(document.createTextNode("Ник " + result.nickname + " (" + result.friend_code + "): " + result.tier.toUpperCase()
+        + " активен ещё " + result.days_left + " дн. (до " + new Date(result.expires_at * 1000).toLocaleDateString("ru-RU") + ")."));
+    } else {
+      line.append(document.createTextNode("Ник " + result.nickname + " (" + result.friend_code + "): без привилегий. VIP — 49 ₽/мес."));
+    }
   } catch {
-    byId("lookup-result").textContent = "Сервис статуса недоступен. Попробуйте позже.";
+    line.textContent = "Сервис статуса недоступен. Попробуйте позже.";
   }
 });
 json("manifest.json").then(m => {

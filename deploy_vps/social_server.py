@@ -23,16 +23,17 @@ HOST = "169.40.37.158"
 MODES = {27019: "PvP", 27020: "Сюжетка", 27021: "Песочница",
          27022: "Приватные комнаты (2–5 игроков)"}
 PUBLIC_PORTS = (27019, 27020, 27021)
-TIERS = ("vip", "moderator", "private")
-ROOM_TIERS = ("private", "vip", "moderator")
+TIERS = ("vip", "moderator", "private", "creator")  # creator: highest tier, priceless, never sold
+ROOM_TIERS = ("private", "vip", "moderator", "creator")
 PRIVATE_PORT = 27022
 ROOM_TTL = 86400
-FREE_ROOM_LIMIT = 1  # one free 2-player room per IP at a time (anti-spam)
+FREE_ROOM_LIMIT = 1  # one free 2-player room per IP at a time (anti-spam); creators bypass it
+CREATOR_DAYS = 36500  # "permanent" lifetime of the priceless creator tier
 ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 DONATION_POLL_SECONDS = 20
 DONATION_TTL_DAYS = 30
 DONATIONALERTS_URL = "https://www.donationalerts.com/api/v1/alerts/donations"
-DONATION_TIERS = ((99, "moderator"), (49, "vip"), (10, "private"))
+DONATION_TIERS = ((99, "moderator"), (49, "vip"), (10, "private"))  # creator is priceless: never mapped from donations
 LN_CODE_RE = re.compile(r"LN-[A-Z0-9]{6}", re.IGNORECASE)
 NICKNAME_RE = re.compile(r"[a-zA-Z0-9_\[\]-]{1,24}")
 CREATOR_LIMIT = 60
@@ -79,7 +80,7 @@ class Social:
                     PRIMARY KEY (a,b), CHECK(a<b)
                 );
                 CREATE TABLE IF NOT EXISTS entitlements (
-                    player_key TEXT PRIMARY KEY, tier TEXT NOT NULL CHECK(tier IN ('vip','moderator','private')),
+                    player_key TEXT PRIMARY KEY, tier TEXT NOT NULL CHECK(tier IN ('vip','moderator','private','creator')),
                     port INTEGER, granted_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
                     granted_by TEXT DEFAULT 'creator'
                 );
@@ -96,6 +97,20 @@ class Social:
                     donation_id TEXT PRIMARY KEY, player_id TEXT, tier TEXT, amount REAL, processed_at INTEGER
                 );
             """)
+            schema = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='entitlements'").fetchone()[0]
+            if schema and "'creator'" not in schema:
+                # Legacy databases predate the priceless creator tier: rebuild the CHECK constraint.
+                db.executescript("""
+                    CREATE TABLE entitlements_v2 (
+                        player_key TEXT PRIMARY KEY, tier TEXT NOT NULL CHECK(tier IN ('vip','moderator','private','creator')),
+                        port INTEGER, granted_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+                        granted_by TEXT DEFAULT 'creator'
+                    );
+                    INSERT INTO entitlements_v2 SELECT player_key, tier, port, granted_at, expires_at, granted_by
+                    FROM entitlements;
+                    DROP TABLE entitlements;
+                    ALTER TABLE entitlements_v2 RENAME TO entitlements;
+                """)
             db.execute("BEGIN IMMEDIATE")
             if "last_nickname_change_at" not in {row[1] for row in db.execute("PRAGMA table_info(players)")}:
                 db.execute("ALTER TABLE players ADD COLUMN last_nickname_change_at INTEGER")
@@ -427,25 +442,26 @@ class Social:
             player = data.get("player")
             if not isinstance(player, str) or not player.strip():
                 raise APIError(403, "Комнаты на 3–5 игроков платные (10 ₽): укажите ник или LN-код, "
-                                    "либо оплатите доступ VIP/Модератор/Приват через @nok01101")
+                                    "либо оплатите доступ VIP/Модератор/Приват/Создатель через @nok01101")
             row = self.find_player(db, player.strip())
             if row is None:
                 raise APIError(403, "Игрок не найден: зарегистрируйтесь на портале и укажите свой ник "
                                     "или LN-код, либо оплатите доступ (10 ₽) через @nok01101")
             owner_id = row["friend_code"]
-            ent = db.execute("SELECT 1 FROM entitlements WHERE player_key=? AND tier IN (?,?,?) "
+            ent = db.execute("SELECT 1 FROM entitlements WHERE player_key=? AND tier IN (?,?,?,?) "
                              "AND expires_at>?", (owner_id, *ROOM_TIERS, now)).fetchone()
             if not ent:
-                raise APIError(403, "Комнаты на 3–5 игроков требуют VIP/Модератор/Приват (10 ₽): "
+                raise APIError(403, "Комнаты на 3–5 игроков требуют VIP/Модератор/Приват/Создатель (10 ₽): "
                                     "оплатите через @nok01101 или DonationAlerts")
         else:
-            active = db.execute("SELECT COUNT(*) FROM private_rooms WHERE creator_ip_hash=? AND expires_at>?",
-                                (self.ip_hash(ip), now)).fetchone()[0]
-            if active >= FREE_ROOM_LIMIT:
-                raise APIError(429, f"Бесплатных комнат не больше {FREE_ROOM_LIMIT} одновременно с одного IP: "
-                                    "дождитесь истечения или создайте комнату на 3–5 игроков")
             row = self.find_player(db, data.get("player", "")) if isinstance(data.get("player"), str) else None
             owner_id = row["friend_code"] if row else ""
+            if not (owner_id and self.has_tier(db, owner_id, "creator", now)):
+                active = db.execute("SELECT COUNT(*) FROM private_rooms WHERE creator_ip_hash=? AND expires_at>?",
+                                    (self.ip_hash(ip), now)).fetchone()[0]
+                if active >= FREE_ROOM_LIMIT:
+                    raise APIError(429, f"Бесплатных комнат не больше {FREE_ROOM_LIMIT} одновременно с одного IP: "
+                                        "дождитесь истечения или создайте комнату на 3–5 игроков")
         for _ in range(64):
             code = "".join(secrets.choice(ROOM_ALPHABET) for _ in range(6))
             if db.execute("INSERT INTO private_rooms(code, owner_id, creator_ip_hash, max_players, "
@@ -464,9 +480,21 @@ class Social:
         return db.execute("SELECT friend_code, nickname FROM players WHERE friend_code=? COLLATE NOCASE "
                           "OR LOWER(nickname)=LOWER(?)", (value, value)).fetchone()
 
+    @staticmethod
+    def has_tier(db, player_key, tier, now):
+        """True when the player holds an unexpired entitlement of exactly this tier."""
+        return db.execute("SELECT 1 FROM entitlements WHERE player_key=? AND tier=? AND expires_at>?",
+                          (player_key, tier, now)).fetchone() is not None
+
     def grant(self, db, data, now):
-        tier, days = data.get("tier"), data.get("days", 30)
-        if tier not in TIERS or not isinstance(days, int) or not 1 <= days <= 365:
+        tier = data.get("tier")
+        days = data.get("days")
+        if tier not in TIERS:
+            raise APIError(400, "Invalid grant")
+        if days is None:
+            days = CREATOR_DAYS if tier == "creator" else 30
+        max_days = CREATOR_DAYS if tier == "creator" else 365
+        if not isinstance(days, int) or not 1 <= days <= max_days:
             raise APIError(400, "Invalid grant")
         row = self.find_player(db, data.get("player"))
         if row is None:
@@ -526,9 +554,11 @@ class Social:
             ent = db.execute("SELECT tier, expires_at FROM entitlements WHERE player_key=? AND expires_at>?",
                              (row["friend_code"], now)).fetchone()
             days = -(-(ent["expires_at"] - now) // BAN_DEFAULT_SECONDS) if ent else 0
+            tier = ent["tier"] if ent else None
             return {"found": True, "nickname": row["nickname"], "friend_code": row["friend_code"],
-                    "tier": ent["tier"] if ent else None, "expires_at": ent["expires_at"] if ent else None,
-                    "days_left": days}
+                    "tier": tier, "expires_at": ent["expires_at"] if ent else None,
+                    "days_left": days,
+                    "badge": "[СОЗДАТЕЛЬ]" if tier == "creator" else None}
 
 
 def donation_tier(amount):

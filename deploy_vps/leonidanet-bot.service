@@ -1,0 +1,23 @@
+[Unit]
+Description=LeonidaNet Telegram bot (player commands and creator admin)
+After=network-online.target leonidanet-social.service
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/leonidanet
+# TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID for the bot itself.
+EnvironmentFile=-/etc/leonidanet-notify.env
+Environment=LEONIDA_SALT_FILE=/etc/leonidanet-telemetry.env
+Environment=LEONIDA_SOCIAL_DB=/var/lib/leonidanet-social/social.sqlite3
+ExecStart=/usr/bin/python3 /opt/leonidanet/tg_bot.py
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/leonidanet-social
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

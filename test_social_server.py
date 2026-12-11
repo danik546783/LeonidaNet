@@ -533,5 +533,78 @@ class DonationAlertsTests(unittest.TestCase):
         self.assertFalse(self.api.api_entitlement({"player": ["LN-NOBODY"]})["found"])
 
 
+class CreatorTierTests(unittest.TestCase):
+    """Phase 5: the priceless "creator" tier — grant, unlimited rooms, badges, donations."""
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.now = 1_000_000
+        self.key = secrets.token_hex(32)
+        self.relay_dir = self.root / "relays"
+        self.relay_dir.mkdir()
+        self.api = Social(self.root / "db", digest(self.key), lambda: self.now, salt=b"unit-salt",
+                          telemetry_db=self.root / "telemetry.sqlite3", relay_dir=self.relay_dir)
+
+    def enroll(self, name):
+        return self.api.request("/register", {"nickname": name, "enrollment": secrets.token_hex(32)})
+
+    def test_creator_grant_defaults_and_validation(self):
+        self.enroll("Boss")
+        grant = self.api.request("/creator/vip/grant", {"player": "Boss", "tier": "creator"},
+                                 key=self.key, ip="127.0.0.1")
+        self.assertEqual(grant["tier"], "creator")
+        self.assertEqual(grant["expires_at"], self.now + 36500 * 86400)
+        # An explicit day count is honoured too, but 366+ days only fits the creator tier.
+        self.api.request("/creator/vip/revoke", {"player": "Boss"}, key=self.key, ip="127.0.0.1")
+        self.api.request("/creator/vip/grant", {"player": "Boss", "tier": "creator", "days": 400},
+                         key=self.key, ip="127.0.0.1")
+        self.assertEqual(self.api.api_entitlement({"player": ["Boss"]})["expires_at"],
+                         self.now + 400 * 86400)
+        with self.assertRaises(APIError):
+            self.api.request("/creator/vip/grant", {"player": "Boss", "tier": "vip", "days": 400},
+                             key=self.key, ip="127.0.0.1")
+
+    def test_creator_unlimited_rooms_bypass_ip_limit(self):
+        self.enroll("Boss")
+        self.api.request("/creator/vip/grant", {"player": "Boss", "tier": "creator"},
+                         key=self.key, ip="127.0.0.1")
+        codes = set()
+        for _ in range(4):  # a plain IP is capped at one free room per IP; the creator is not
+            room = self.api.request("/api/private-room/create", {"max_players": 2, "player": "Boss"},
+                                    ip="10.9.9.9")
+            self.assertEqual((room["max_players"], room["paid"]), (2, False))
+            codes.add(room["code"])
+        self.assertEqual(len(codes), 4)
+        five = self.api.request("/api/private-room/create", {"max_players": 5, "player": "Boss"},
+                                ip="10.9.9.9")
+        self.assertEqual((five["max_players"], five["paid"]), (5, True))
+
+    def test_creator_badge_in_entitlement_response(self):
+        account = self.enroll("Boss")
+        self.api.request("/creator/vip/grant", {"player": "Boss", "tier": "creator"},
+                         key=self.key, ip="127.0.0.1")
+        result = self.api.api_entitlement({"player": [account["friend_code"]]})
+        self.assertEqual((result["tier"], result["badge"], result["days_left"]),
+                         ("creator", "[СОЗДАТЕЛЬ]", 36500))
+        vip = self.enroll("Ordinary")
+        self.api.request("/creator/vip/grant", {"player": "Ordinary", "tier": "vip"},
+                         key=self.key, ip="127.0.0.1")
+        self.assertIsNone(self.api.api_entitlement({"player": ["Ordinary"]})["badge"])
+
+    def test_donation_never_grants_creator(self):
+        account = self.enroll("Boss")
+        with patch("deploy_vps.social_server.DONATION_TIERS", ((99, "moderator"), (49, "vip"),
+                                                               (10, "private"))):
+            result = process_donation(self.api, {"id": 900, "amount": 9999, "message": account["friend_code"]},
+                                      notify=lambda message: None)
+        self.assertEqual(result["tier"], "moderator")
+        self.assertEqual(self.api.api_entitlement({"player": [account["friend_code"]]})["tier"], "moderator")
+        # donation_tier never maps any amount onto the priceless tier.
+        for amount in (0, 10, 49, 99, 1_000_000):
+            self.assertNotEqual(donation_tier(amount), "creator")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -49,10 +49,19 @@ install_social() {
   fi
   grep -q '^DONATIONALERTS_TOKEN=' /etc/leonidanet-notify.env || \
     printf 'DONATIONALERTS_TOKEN=\n' >> /etc/leonidanet-notify.env
+  # Telegram bot credentials (empty token keeps leonidanet-bot inactive).
+  grep -q '^TELEGRAM_BOT_TOKEN=' /etc/leonidanet-notify.env || \
+    printf 'TELEGRAM_BOT_TOKEN=\nTELEGRAM_CHAT_ID=\n' >> /etc/leonidanet-notify.env
   chmod 600 /etc/leonidanet-notify.env
-  install -m 644 leonidanet-{notify,backup}.{service,timer} /etc/systemd/system/
+  install -m 644 leonidanet-{notify,backup}.{service,timer} leonidanet-bot.service /etc/systemd/system/
   systemctl daemon-reload
   systemctl enable --now leonidanet-{notify,backup}.timer
+  # The bot only runs with a configured token; without one it exits 0 on purpose.
+  if grep -q '^TELEGRAM_BOT_TOKEN=..' /etc/leonidanet-notify.env; then
+    systemctl enable --now leonidanet-bot.service
+  else
+    systemctl disable --now leonidanet-bot.service || true
+  fi
 }
 if [[ ${1:-} == --social-only ]]; then
   install_social "${2:-}"
