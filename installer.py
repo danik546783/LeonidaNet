@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -27,6 +28,16 @@ RUNNER_ORIGINS = {"Larp": (("github.com", "/larpcity/larp/releases/download/"),
 RUNNER_REPOS = {"Larp": "larpcity/larp", "Vodka": "skuza-oss/vodka"}
 MOD_BINARIES = ("dinput8.dll", "Menyoo.asi", "dxgi.dll")
 BOTH_DLL = Path("bins/both/dxgi.dll")
+
+
+class DownloadCancelled(Exception):
+    """Raised inside a download loop after the user clicks “Stop”."""
+
+
+def ensure_active(cancel):
+    """Abort the transfer when the optional cancellation event has been set."""
+    if cancel is not None and cancel.is_set():
+        raise DownloadCancelled()
 
 
 def runner_url_ok(title, source):
@@ -64,7 +75,7 @@ def build_folder(destination, title, *, install_runner=True):
 
 
 def install_build(title, build, destination, data, player, port, preset, config, report,
-                  *, install_runner=True, install_mod=True, fast_spawn=False):
+                  *, install_runner=True, install_mod=True, fast_spawn=False, cancel=None):
     root = build_folder(destination, title, install_runner=install_runner)
     if not install_runner:
         if not install_mod:
@@ -95,21 +106,30 @@ def install_build(title, build, destination, data, player, port, preset, config,
                 with urllib.request.urlopen(source, timeout=60) as response, target.open("wb") as out:
                     if urlsplit(response.geturl()).scheme != "https":
                         raise ValueError("Runner download requires HTTPS.")
+                    ensure_active(cancel)
                     size = int(response.headers.get("Content-Length") or 0)
                     count = 0
+                    started = time.monotonic()
                     while block := response.read(1024**2):
+                        ensure_active(cancel)
                         out.write(block)
                         count += len(block)
-                        report(f"Downloading {title} · {count / 1024**2:.1f} MiB",
+                        elapsed = time.monotonic() - started
+                        speed = count / elapsed / 1024**2 if elapsed > 0 else 0.0
+                        report(f"Downloading {title} · {count / 1024**2:.1f} MiB · {speed:.1f} MiB/s",
                                min(.45, .45 * count / size) if size else 0)
                     if not count or (size and count != size):
                         raise ValueError("Runner download was incomplete.")
                 failure = None
                 break
+            except DownloadCancelled:
+                target.unlink(missing_ok=True)
+                raise
             except (urllib.error.URLError, OSError, ValueError) as error:
                 failure = error
         if failure is not None:
             raise failure
+        ensure_active(cancel)
         report(f"Extracting {title}…", .46)
         with zipfile.ZipFile(target) as archive:
             for item in archive.infolist():
@@ -135,7 +155,8 @@ def install_build(title, build, destination, data, player, port, preset, config,
             game.seed_jason_save(selected)
         game.configure_data(stage, data)
         if install_mod:
-            install(selected, player, port, lambda msg, pct: report(msg, .5 + .49*pct), config=config)
+            install(selected, player, port, lambda msg, pct: report(msg, .5 + .49*pct), config=config,
+                    cancel=cancel)
         entries = list(stage.iterdir())
         if any(os.path.lexists(root / entry.name) for entry in entries):
             raise ValueError("Runner files already exist here. Choose a fresh install folder.")
@@ -157,7 +178,7 @@ def sha256_hex(value):
     return value.lower()
 
 
-def download(config, target, report):
+def download(config, target, report, cancel=None):
     url = config.get("mod_zip_url", "")
     parts = urlsplit(url)
     if (parts.scheme != "https" or parts.netloc != "github.com" or
@@ -167,20 +188,30 @@ def download(config, target, report):
     expected = sha256_hex(config.get("mod_sha256"))
     expected_size = config.get("mod_size")
     digest = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=30) as stream, target.open("wb") as out:
-        if urlsplit(stream.geturl()).scheme != "https":
-            raise ValueError("Archive download requires HTTPS.")
-        total = expected_size or int(stream.headers.get("Content-Length") or 0)
-        count = 0
-        while block := stream.read(256 * 1024):
-            count += len(block)
-            if count > 512 * 1024**2:
-                raise ValueError("Archive exceeds the download limit.")
-            if expected_size is not None and count > expected_size:
-                raise ValueError("Archive exceeds the expected size.")
-            out.write(block)
-            digest.update(block)
-            report(f"Downloading Menyoo · {count / 1024**2:.1f} MiB", min(.72, .72 * count / total) if total else 0)
+    try:
+        with urllib.request.urlopen(url, timeout=30) as stream, target.open("wb") as out:
+            if urlsplit(stream.geturl()).scheme != "https":
+                raise ValueError("Archive download requires HTTPS.")
+            ensure_active(cancel)
+            total = expected_size or int(stream.headers.get("Content-Length") or 0)
+            count = 0
+            started = time.monotonic()
+            while block := stream.read(256 * 1024):
+                ensure_active(cancel)
+                count += len(block)
+                if count > 512 * 1024**2:
+                    raise ValueError("Archive exceeds the download limit.")
+                if expected_size is not None and count > expected_size:
+                    raise ValueError("Archive exceeds the expected size.")
+                out.write(block)
+                digest.update(block)
+                elapsed = time.monotonic() - started
+                speed = count / elapsed / 1024**2 if elapsed > 0 else 0.0
+                report(f"Downloading Menyoo · {count / 1024**2:.1f} MiB · {speed:.1f} MiB/s",
+                       min(.72, .72 * count / total) if total else 0)
+    except DownloadCancelled:
+        target.unlink(missing_ok=True)
+        raise
     if expected_size is not None and count != expected_size:
         raise ValueError("Archive does not match the expected size.")
     if digest.hexdigest() != expected:
@@ -218,11 +249,12 @@ def unpack(archive, stage):
                 shutil.copyfileobj(src, dst)
 
 
-def install(selected, player, port, report, *, config=None, local=None):
-    return install_mod_files(selected.mod_dir, player, port, report, config=config, local=local)
+def install(selected, player, port, report, *, config=None, local=None, cancel=None):
+    return install_mod_files(selected.mod_dir, player, port, report, config=config, local=local,
+                             cancel=cancel)
 
 
-def install_mod_files(root, player, port, report, *, config=None, local=None):
+def install_mod_files(root, player, port, report, *, config=None, local=None, cancel=None):
     game.nickname(player)
     if local and local.is_dir() and (root.is_relative_to(local) or local.is_relative_to(root)):
         raise ValueError("Choose a source folder separate from the game installation.")
@@ -233,7 +265,7 @@ def install_mod_files(root, player, port, report, *, config=None, local=None):
         else:
             archive = local or Path(tmp) / "menyoo.zip"
             if local is None:
-                download(config, archive, report)
+                download(config, archive, report, cancel=cancel)
             report("Reading Menyoo archive…", .74)
             unpack(archive, stage)
         both = game.safe_target(stage, BOTH_DLL).is_file()
@@ -324,7 +356,7 @@ def checksum_asset(name, stream):
     raise ValueError("Release checksum file has no SHA-256 for LeonidaNet.exe.")
 
 
-def stage_update(asset, directory, request, report=None):
+def stage_update(asset, directory, request, report=None, cancel=None):
     limit = 512 * 1024**2
     expected = []
     if asset.get("digest") is not None:
@@ -350,6 +382,7 @@ def stage_update(asset, directory, request, report=None):
         with request(asset["browser_download_url"], "application/octet-stream") as stream:
             if urlsplit(stream.geturl()).scheme != "https":
                 raise ValueError("Update download requires HTTPS.")
+            ensure_active(cancel)
             size = asset.get("size")
             if size is None:
                 size = stream.headers.get("Content-Length")
@@ -359,6 +392,7 @@ def stage_update(asset, directory, request, report=None):
                     raise ValueError("Empty or oversized launcher update.")
             count = 0
             while chunk := stream.read(256 * 1024):
+                ensure_active(cancel)
                 count += len(chunk)
                 if count > (size or limit):
                     raise ValueError("Update exceeded the expected download size.")

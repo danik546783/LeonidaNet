@@ -1016,5 +1016,134 @@ class RunnerFeedTests(unittest.TestCase):
         self.assertEqual(network.runner_releases("not a repo", "Vodka"), [])
 
 
+class DownloadCancelTests(unittest.TestCase):
+    """Mid-stream cancellation must stop transfers and remove partial files."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def fake_stream(self, data, url, **headers):
+        stream = io.BytesIO(data)
+        stream.headers = dict(headers)
+        stream.geturl = lambda: url
+        return stream
+
+    def test_menyy_download_cancel_midstream_removes_partial(self):
+        url = "https://github.com/joeplenty/menyoo-dx12/releases/download/v1/mod.zip"
+        block = 256 * 1024
+        config = dict(mod_zip_url=url, mod_sha256="0" * 64, mod_size=5 * block)
+        target = self.root / "menyoo.zip"
+        cancel = threading.Event()
+        seen = []
+
+        def report(message, fraction):
+            seen.append(message)
+            cancel.set()  # The user clicks “Stop” right after the first chunk.
+
+        with patch("installer.urllib.request.urlopen",
+                   return_value=self.fake_stream(bytes(block * 5), url)):
+            with self.assertRaises(installer.DownloadCancelled):
+                installer.download(config, target, report, cancel=cancel)
+        # Exactly one chunk was delivered before the transfer stopped, and the
+        # progress report already carries the download speed.
+        self.assertEqual(len(seen), 1)
+        self.assertIn("MiB/s", seen[0])
+        self.assertFalse(target.exists())
+        # A cancel pending before the first chunk also leaves no partial file.
+        preset = threading.Event()
+        preset.set()
+        with patch("installer.urllib.request.urlopen",
+                   return_value=self.fake_stream(bytes(block * 5), url)):
+            with self.assertRaises(installer.DownloadCancelled):
+                installer.download(config, target, lambda *args: None, cancel=preset)
+        self.assertFalse(target.exists())
+
+
+    def test_launcher_update_cancel_removes_temp_file(self):
+        chunk = 256 * 1024
+        sample = bytes(chunk * 2 + 1024)
+        url = "https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe"
+        cancel = threading.Event()
+        seen = []
+
+        def report(count, size):
+            seen.append(count)
+            cancel.set()
+
+        stream = self.fake_stream(sample, "https://release-assets.githubusercontent.com/abc",
+                                  **{"Content-Length": str(len(sample))})
+        with patch("installer.tempfile.gettempdir", return_value=str(self.root)):
+            with self.assertRaises(installer.DownloadCancelled):
+                installer.stage_update({"browser_download_url": url, "size": len(sample)},
+                                       self.root, lambda target, accept: stream, report, cancel=cancel)
+        self.assertEqual(seen, [chunk])
+        # The temporary handle is delete-on-close, so the partial binary is gone.
+        self.assertFalse((self.root / "LeonidaNet.exe.new").exists())
+
+    def test_runner_download_cancel_cleans_staging(self):
+        data = self.root / "data"
+        data.mkdir()
+        (data / "game_scarlett_master.exe").touch()
+        base = self.root / "Games"
+        base.mkdir()
+        url = "https://github.com/skuza-oss/vodka/releases/download/v0.5.5/vodka-win64.zip"
+        cancel = threading.Event()
+        chunk = 1024**2
+
+        def report(message, fraction):
+            cancel.set()  # Stop after the first runner chunk.
+
+        stream = self.fake_stream(bytes(chunk * 2), url, **{"Content-Length": str(chunk * 2)})
+        with patch("installer.urllib.request.urlopen", return_value=stream):
+            with self.assertRaises(installer.DownloadCancelled):
+                installer.install_build("Vodka", {"url": url}, base, data, "QA", game.PORTS[0],
+                                        "series-s", {}, report, cancel=cancel)
+        # The staging directory and the partial build.zip are removed; only the
+        # empty runner folder (created before the download) remains.
+        self.assertFalse(list(base.rglob(".leonidanet-*")))
+        self.assertEqual(list((base / "Vodka").iterdir()), [])
+
+
+    def test_stop_button_cancels_running_download(self):
+        window = app.Launcher(dict(nickname="QA", game_folder="", language="ru"), start_services=False)
+        self.addCleanup(close_test_window, window)
+        popup = startup_popup(window)
+        popup.event_generate("<Escape>")
+        window.update()
+        self.assertIsNone(window.grab_current())
+        # The stop button stays hidden until a download starts; the VPN hint is always visible.
+        self.assertIsNone(window.download_cancel)
+        self.assertFalse(window.cancel_btn.winfo_manager())
+        self.assertEqual(window.vpn_hint.winfo_manager(), "grid")
+        self.assertEqual(window.vpn_hint.cget("text"), "Лучше всего скачивать с включённым VPN.")
+
+        def work():
+            cancel = window.download_cancel
+            while not cancel.is_set():
+                time.sleep(.01)
+            raise installer.DownloadCancelled()
+
+        window.operation("Downloading Larp…", work, lambda _: None, cancellable=True)
+        self.assertIsNotNone(window.download_cancel)
+        self.assertEqual(window.cancel_btn.winfo_manager(), "grid")
+        self.assertEqual(window.cancel_btn.cget("text"), "Остановить")
+        window.stop_download()
+        self.assertTrue(window.download_cancel.is_set())
+        deadline = time.monotonic() + 5
+        while window.busy and time.monotonic() < deadline:
+            window.update()
+            time.sleep(.01)
+        self.assertFalse(window.busy)
+        window.update()
+        self.assertEqual(window.notice.cget("text"), "Загрузка остановлена")
+        self.assertIsNone(window.download_cancel)
+        self.assertFalse(window.cancel_btn.winfo_manager())
+        self.assertEqual(window.progress.get(), 0)
+        # Stopping without an active download is a no-op.
+        window.stop_download()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -81,6 +81,9 @@ def verify(launcher):
         try:
             popup = startup_popup(window)
             assert popup and popup.winfo_viewable()
+            # The stop button stays hidden until a download starts; the VPN hint is always visible.
+            assert not window.cancel_btn.winfo_manager()
+            assert window.vpn_hint.winfo_manager() == "grid"
             body = popup.winfo_children()[0]
             body.winfo_children()[0]._canvas.event_generate("<Button-1>")
             assert window.grab_current() is None

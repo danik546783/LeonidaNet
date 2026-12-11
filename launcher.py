@@ -36,6 +36,7 @@ INSTALL_HINT = "Choose a base folder to see the final installation path. Larp lo
 DATA_HINT = "Select the unpacked base game folder (with game_scarlett_master.exe and .rpf files)."
 CACHE_HINT = "Clears the shader cache after crashes"
 NVIDIA_HINT = "Fixes crash 0x887A0005 on NVIDIA cards"
+VPN_HINT = "Best speed: download with a VPN enabled."
 
 TEST_BANNER = "These are test servers — ping will improve in the future • @nok01101"
 RU = {
@@ -58,6 +59,9 @@ RU = {
     "Players: {}/15 ({}s)": "Игроки: {}/15 ({} с)",
     "Players: {}/15": "Игроки: {}/15",
     "Cancel": "Отмена",
+    "Stop": "Остановить",
+    "Download stopped": "Загрузка остановлена",
+    VPN_HINT: "Лучше всего скачивать с включённым VPN.",
     "Select": "Выбрать",
     "Up": "Вверх",
     "Select an existing folder or matching file.": "Выберите существующую папку или файл подходящего типа.",
@@ -313,6 +317,7 @@ class Launcher(ctk.CTk):
         self.pending_save = None
         self.busy = False
         self.shutdown = threading.Event()
+        self.download_cancel = None
         self.pings = {}
         self.rooms = {}
         self.last_counts = {}
@@ -419,9 +424,17 @@ class Launcher(ctk.CTk):
             self.controls.append(control)
         self.notice = self.label(shell, "Install Menyoo from Install Build, then play offline or choose a relay server.", 14, MUTED, wraplength=700)
         self.notice.grid(row=7, column=0, sticky="w", pady=(8, 0))
-        self.progress = ctk.CTkProgressBar(shell, height=5, progress_color=CYAN)
-        self.progress.grid(row=8, column=0, sticky="ew", pady=6)
+        bar_row = ctk.CTkFrame(shell, fg_color="transparent")
+        bar_row.grid(row=8, column=0, sticky="ew", pady=(6, 0))
+        bar_row.grid_columnconfigure(0, weight=1)
+        self.progress = ctk.CTkProgressBar(bar_row, height=5, progress_color=CYAN)
+        self.progress.grid(row=0, column=0, sticky="ew", padx=(0, 10))
         self.progress.set(0)
+        self.cancel_btn = self.button(bar_row, "Stop", self.stop_download, width=150)
+        self.cancel_btn.grid(row=0, column=1)
+        self.cancel_btn.grid_remove()
+        self.vpn_hint = self.label(shell, VPN_HINT, 12, MUTED)
+        self.vpn_hint.grid(row=9, column=0, sticky="w", pady=(2, 6))
         button = self.button(content, "Import Settings (.ini)", self.import_profile)
         button.grid(row=7, column=0, sticky="w", pady=(8, 0))
         self.controls.append(button)
@@ -609,7 +622,7 @@ class Launcher(ctk.CTk):
                 self.post_result(update, (message, fraction))
 
             folder = installer.install_build(*args, report, install_runner=runner, install_mod=mod,
-                                             fast_spawn=fast_spawn)
+                                             fast_spawn=fast_spawn, cancel=self.download_cancel)
             if runner and mod:
                 message = f"{title} and Menyoo installed. Choose a relay server to play."
             elif runner:
@@ -637,7 +650,7 @@ class Launcher(ctk.CTk):
 
         self.progress.set(0)
         message = f"Downloading {title}…" if runner else "Preparing Menyoo download…"
-        self.operation(f"{message}\n{target}", install, ready)
+        self.operation(f"{message}\n{target}", install, ready, cancellable=True)
 
     def start(self):
         self.poll_direct()
@@ -773,6 +786,10 @@ class Launcher(ctk.CTk):
                 self.post_result(done, work())
             except CancelledError:
                 return
+            except installer.DownloadCancelled as error:
+                # Keep the exception type so operations can report a user cancel.
+                if not self.shutdown.is_set():
+                    self.events.put((failed or self.error, error))
             except Exception as error:
                 if not self.shutdown.is_set():
                     self.events.put((failed or self.error, str(error)))
@@ -1058,16 +1075,43 @@ class Launcher(ctk.CTk):
         for control in [*self.controls, *self.relay_buttons, self.update_btn]:
             control.configure(state="disabled" if busy else "normal")
 
-    def operation(self, message, work, done):
+    def operation(self, message, work, done, cancellable=False):
         if self.busy:
             return
+        self.download_cancel = threading.Event() if cancellable else None
+        if cancellable:
+            self.set_text(self.cancel_btn, "Stop")
+            self.cancel_btn.configure(state="normal")
+            self.cancel_btn.grid()
         self.busy_state(True)
         self.show(message, MUTED)
 
         def finish(callback, result):
             self.busy_state(False)
+            self.end_download()
             callback(result)
-        self.worker(work, lambda r: finish(done, r), lambda e: finish(self.error, e))
+
+        def fail(error):
+            self.busy_state(False)
+            self.end_download()
+            if isinstance(error, installer.DownloadCancelled):
+                self.progress.set(0)
+                self.show("Download stopped", YELLOW)
+            else:
+                self.error(error)
+        self.worker(work, lambda r: finish(done, r), fail)
+
+    def end_download(self):
+        self.download_cancel = None
+        self.cancel_btn.grid_remove()
+
+    def stop_download(self):
+        """Abort the running download at its next chunk boundary."""
+        cancel = self.download_cancel
+        if cancel is None:
+            return
+        cancel.set()
+        self.cancel_btn.configure(state="disabled")
 
     def selected(self):
         try:
@@ -1154,13 +1198,14 @@ class Launcher(ctk.CTk):
             config = network.manifest() if local is None else {}
             self.post_result(self.set_links, config)
             return installer.install(selected, name, port, lambda msg, pct: self.post_result(report, (msg, pct)),
-                                     config=config, local=local)
+                                     config=config, local=local, cancel=self.download_cancel)
 
         def ready(backup):
             self.progress.set(1)
             self.show("Ready. Play offline or choose a relay server." + (f" Backup: {backup.name}" if backup else ""))
 
-        self.operation("Preparing Menyoo download…" if local is None else "Reading local Menyoo files…", install, ready)
+        self.operation("Preparing Menyoo download…" if local is None else "Reading local Menyoo files…",
+                       install, ready, cancellable=local is None)
 
     def nvidia_fix(self):
         folder = self.folder.get()
@@ -1209,9 +1254,18 @@ class Launcher(ctk.CTk):
         if not self.save():
             return
 
+        speed_state = []
+
         def progress(update):
             count, total = update
             label = f"{count / 1_000_000:.1f} MB"
+            now = time.monotonic()
+            if not speed_state:
+                speed_state.append([now, count])
+            started, first = speed_state[0]
+            elapsed = now - started
+            if elapsed > 0 and count > first:
+                label += f" · {(count - first) / elapsed / 1_000_000:.1f} MB/s"
             if total:
                 label = f"{count / total:.0%} · {label}"
                 self.progress.set(count / total)
@@ -1221,7 +1275,8 @@ class Launcher(ctk.CTk):
 
         def download():
             path = installer.stage_update(self.asset, Path(sys.executable).parent, network.request,
-                                          lambda count, total: self.post_result(progress, (count, total)))
+                                          lambda count, total: self.post_result(progress, (count, total)),
+                                          cancel=self.download_cancel)
             try:
                 if self.shutdown.is_set():
                     raise CancelledError()
@@ -1230,7 +1285,7 @@ class Launcher(ctk.CTk):
                 path.unlink(missing_ok=True)
                 path.parent.rmdir()
                 raise
-        self.operation("Downloading launcher update…", download, lambda _: self.close())
+        self.operation("Downloading launcher update…", download, lambda _: self.close(), cancellable=True)
 
     def close(self):
         if self.shutdown.is_set():
