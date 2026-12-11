@@ -13,7 +13,7 @@ $check = Start-Process -FilePath (Join-Path $root 'LeonidaNet.exe') -ArgumentLis
 if ($check.ExitCode -ne 0) { throw "Packaged launcher self-test failed ($($check.ExitCode))." }
 Write-Host "Packaged launcher self-test passed."
 if ($ControlDir) {
-    $control = Get-Item -LiteralPath $ControlDir
+    $control = [IO.Directory]::CreateDirectory($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ControlDir))
     $target = Join-Path $control.FullName 'LeonidaNet.exe'
     $staged = Join-Path $control.FullName ("LeonidaNet-" + [guid]::NewGuid() + ".tmp")
     Copy-Item -LiteralPath (Join-Path $root 'LeonidaNet.exe') -Destination $staged
@@ -32,7 +32,7 @@ if ($ControlDir) {
     } finally {
         if ([IO.File]::Exists($staged)) { [IO.File]::Delete($staged) }
     }
-    foreach ($file in 'start_servers.bat','start_servers.ps1','host_metrics.py','relay_monitor.py','manifest.json','status.json') {
+    foreach ($file in 'menyoo-relay.exe','start_servers.bat','start_servers.ps1','host_metrics.py','relay_monitor.py','manifest.json','status.json') {
         Copy-Item -LiteralPath (Join-Path $root $file) -Destination $control.FullName -Force
     }
     Copy-Item -LiteralPath (Join-Path $root 'HOST_GUIDE.md') -Destination (Join-Path $control.FullName 'SERVER_COMMANDS.txt') -Force

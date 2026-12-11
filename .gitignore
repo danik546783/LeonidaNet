@@ -12,3 +12,10 @@ host_metrics.log
 relay-*.observed
 room_observer.lock
 room_observer.log
+*.bak
+*.tmp
+*.temp
+*.py[cod]
+.pytest_cache/
+~$*
+*~

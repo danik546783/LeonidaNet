@@ -6,7 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 # In the Control distribution alongside a checkout, operate the same live feed.
-$checkout = Join-Path $PSScriptRoot '..\..\LeonidaNet'
+$checkout = Join-Path $PSScriptRoot '..\..'
 if ((Split-Path $PSScriptRoot -Leaf) -eq 'LeonidaNet-Control' -and
     (Test-Path -LiteralPath (Join-Path $checkout '.git'))) {
     & (Join-Path $checkout 'start_servers.ps1') @PSBoundParameters
