@@ -492,7 +492,7 @@ class Fixture(unittest.TestCase):
         original = b"\xef\xbb\xbf[coop]\r\nplayer_name = old  ; note\r\n[custom]\r\nrelay_addr=test\r\n"
         path.write_bytes(original)
         game.patch_coop(self.game, "New", 27020)
-        expected = original.replace(b"old", b"New").replace(b"[custom]", b"relay_addr = leonidanet.duckdns.org:27020\r\n[custom]")
+        expected = original.replace(b"old", b"New").replace(b"[custom]", b"relay_addr = 169.40.37.158:27020\r\n[custom]")
         self.assertEqual(path.read_bytes(), expected)
         game.patch_coop(self.game, "New", 27020)
         self.assertEqual(path.read_bytes(), expected)
@@ -547,6 +547,59 @@ class Fixture(unittest.TestCase):
             self.assertEqual(game.locate(self.folder).exe.name, name)
         self.assertEqual(game.locate(self.folder, self.exe).exe, self.exe)
 
+    def test_vodka_launcher_starts_directly(self):
+        folder = self.root / "Vodka build"
+        folder.mkdir()
+        (folder / "start.bat").touch()
+        (folder / "play.cmd").touch()
+        launcher = folder / "vodka-launcher.exe"
+        launcher.touch()
+        self.assertEqual(game.existing_runner_folder(folder), folder)
+        (folder / "dxgi.dll").touch()
+        ini = folder / game.INI
+        ini.parent.mkdir()
+        ini.touch()
+        selected = game.locate(folder)
+        self.assertEqual(selected.exe, launcher)
+        with patch("game.subprocess.Popen") as popen:
+            popen.return_value.wait.side_effect = subprocess.TimeoutExpired("vodka", 2)
+            game.launch(selected, "QA", game.PORTS[0])
+        # vodka-launcher.exe runs on its own — no cmd.exe/.bat wrapper like Larp presets.
+        self.assertEqual(popen.call_args.args[0], [str(launcher)])
+        self.assertEqual(popen.call_args.kwargs["cwd"], folder)
+        # Nickname and relay still reach the game through the patched Menyoo config.
+        synced = ini.read_text(encoding="utf-8")
+        self.assertIn("player_name = QA", synced)
+        self.assertIn(f"relay_addr = {game.legacy_relay(game.PORTS[0]).address}", synced)
+        # Without the launcher exe the batch-script fallback still resolves.
+        launcher.unlink()
+        self.assertEqual(game.locate(folder).exe, folder / "start.bat")
+
+    def test_larp_launch_path_unchanged(self):
+        folder = self.root / "Larp build"
+        (folder / "bin").mkdir(parents=True)
+        engine = folder / "bin/larp.exe"
+        engine.touch()
+        script = folder / "series-s.cmd"
+        script.touch()
+        (folder / "bin/dxgi.dll").touch()
+        ini = folder / "bin" / game.INI
+        ini.parent.mkdir(parents=True)
+        ini.touch()
+        selected = game.locate(folder)
+        self.assertEqual(selected.exe, engine)
+        self.assertEqual(selected.startup, script)
+        with patch("game.subprocess.Popen") as popen:
+            popen.return_value.wait.side_effect = subprocess.TimeoutExpired("larp", 2)
+            game.launch(selected, "QA", None)
+        # Larp keeps its preset script wrapped in cmd.exe.
+        args = popen.call_args.args[0]
+        self.assertEqual(len(args), 4)
+        self.assertTrue(args[0].lower().endswith("cmd.exe"))
+        self.assertEqual(args[1:], ["/d", "/c", "series-s.cmd"])
+        self.assertEqual(popen.call_args.kwargs["cwd"], folder)
+        self.assertIn("player_name = QA", ini.read_text(encoding="utf-8"))
+
     def test_download_install_and_invalid_digest(self):
         body = io.BytesIO()
         with zipfile.ZipFile(body, "w") as bundle:
@@ -566,7 +619,7 @@ class Fixture(unittest.TestCase):
             return result
         with patch("installer.urllib.request.urlopen", side_effect=stream):
             installer.install(self.game, "QA", 27021, lambda *args: None, config=config)
-            self.assertIn("relay_addr = leonidanet.duckdns.org:27021", (self.folder / game.INI).read_text())
+            self.assertIn("relay_addr = 169.40.37.158:27021", (self.folder / game.INI).read_text())
             self.assertEqual((self.folder / "dxgi.dll").read_bytes(), b"both")
             self.assertEqual((self.folder / "menyooStuff/install_mode.txt").read_text().strip(), "both")
             self.assertFalse((self.folder / "addons").exists())

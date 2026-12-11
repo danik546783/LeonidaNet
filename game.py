@@ -53,13 +53,13 @@ def parse_relays(config):
 
 
 DEFAULT_RELAYS = (
-    Relay("Server #1", "147.185.221.213", 58417),
-    Relay("Server #2", "147.185.221.217", 12297),
-    Relay("Server #3", "147.185.221.218", 58453),
+    Relay("Server #1", "169.40.37.158", 27019),
+    Relay("Server #2", "169.40.37.158", 27020),
+    Relay("Server #3", "169.40.37.158", 27021),
 )
-# Legacy port-only callers use the original shared host.
+# Legacy port-only callers use the shared VPS host.
 PORTS = (27019, 27020, 27021)
-HOST = "leonidanet.duckdns.org"
+HOST = "169.40.37.158"
 
 
 def legacy_relay(port):
@@ -67,7 +67,9 @@ def legacy_relay(port):
         raise ValueError("Unknown relay port.")
     return Relay(f"Server #{PORTS.index(port) + 1}", HOST, port)
 GAME_NAMES = ("GTAVI.exe", "GTA6.exe", "game_scarlett_master.exe")
-VODKA = ("vodka.exe", "start.bat", "play.cmd")
+VODKA_LAUNCHER = "vodka-launcher.exe"
+# Vodka marker order: the launcher exe is started directly; the batch scripts are a fallback.
+VODKA = (VODKA_LAUNCHER, "vodka.exe", "start.bat", "play.cmd")
 BOOTSTRAPPERS = ("PlayGTAVI.exe", "Launcher.exe")
 LARP_PRESETS = {"series-s": "Series S", "series-x": "Series X"}
 DEFAULT_REPO = "danik546783/LeonidaNet"
@@ -315,7 +317,8 @@ def locate(folder, override="", preset="series-s"):
         return Game(root, engine if larp else exe, exe if larp else None)
     if larp:
         return Game(root, engine, preset_script(root, preset), preset)
-    for name in ("vodka.exe", *BOOTSTRAPPERS, *VODKA[1:]):
+    # Vodka builds start vodka-launcher.exe directly instead of wrapping a .cmd/.bat script.
+    for name in (VODKA_LAUNCHER, "vodka.exe", *BOOTSTRAPPERS, *VODKA[2:]):
         exe = root / name
         if exe.is_file():
             return Game(root, exe)

@@ -4,22 +4,22 @@
   "servers_live": null,
   "relays": [
     {
-      "host": "147.185.221.213",
-      "port": 58417,
+      "host": "169.40.37.158",
+      "port": 27019,
       "room_code": null,
       "players": 0,
       "rooms": []
     },
     {
-      "host": "147.185.221.217",
-      "port": 12297,
+      "host": "169.40.37.158",
+      "port": 27020,
       "room_code": null,
       "players": 0,
       "rooms": []
     },
     {
-      "host": "147.185.221.218",
-      "port": 58453,
+      "host": "169.40.37.158",
+      "port": 27021,
       "room_code": null,
       "players": 0,
       "rooms": []

@@ -1,0 +1,16 @@
+[Unit]
+Description=LeonidaNet relay monitor on UDP %i
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/opt/leonidanet
+Environment=HOME=/root
+Environment=WINEPREFIX=/root/.wine-leonidanet-relay%i
+ExecStart=/usr/bin/python3 /opt/leonidanet/relay_monitor.py --serve %i --bind 0.0.0.0 --relay-cmd "/usr/bin/wine /opt/leonidanet/menyoo-relay.exe"
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
