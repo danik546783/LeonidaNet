@@ -128,6 +128,23 @@ class Modal(Toplevel):
         super().destroy()
 
 
+class RequiredModal(Modal):
+    """Non-dismissible modal: only its own “completed” flow may close it."""
+
+    def __init__(self, parent, **options):
+        super().__init__(parent, **options)
+        self.completed = False
+        # Replace the dismissive bindings installed by Modal.
+        self.bind("<Escape>", lambda _: "break")
+        self.bind("<ButtonPress-1>", lambda _: "break")
+        self.protocol("WM_DELETE_WINDOW", lambda: None)
+
+    def destroy(self):
+        if not self.completed:
+            return
+        super().destroy()
+
+
 def selection_list(parent, rows):
     frame = ttk.Frame(parent)
     frame.pack(fill="both", expand=True, padx=12, pady=6)

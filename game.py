@@ -91,7 +91,8 @@ def atomic_write(path, data):
 
 
 def preferences():
-    defaults = {"nickname": "Player", "game_folder": "", "larp_preset": "series-s", "github_repo": DEFAULT_REPO, **FOOTER_URLS}
+    # An empty default forces the launcher's mandatory nickname onboarding on first run.
+    defaults = {"nickname": "", "game_folder": "", "larp_preset": "series-s", "github_repo": DEFAULT_REPO, **FOOTER_URLS}
     if PREFERENCES.exists():
         stored = json.loads(PREFERENCES.read_text(encoding="utf-8-sig"))
         if not isinstance(stored, dict):

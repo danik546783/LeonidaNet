@@ -19,30 +19,44 @@ from PIL import Image, ImageDraw, ImageFilter
 import game
 import installer
 import network
-from modals import Modal, selection_list
+from modals import Modal, RequiredModal, selection_list
 
 
-BG, SURFACE, CARD, LINE = "#0D0E14", "#151823", "#181D2B", "#262C40"
+# Nexus-style palette: deep dark background, elevated cards, crisp 1px outlines.
+BG, SURFACE, CARD, LINE = "#0C0E14", "#131620", "#131620", "#282E40"
 TEXT, MUTED, ACCENT = "#F2F4FB", "#8A93B2", "#FF2E93"
-PURPLE, CYAN = "#9D4EDD", "#00F0FF"
+CYAN = "#00F0FF"
 GREEN, YELLOW, RED = "#35E08A", "#FFC24B", "#FF4D6D"
-HOVER, TRAY = "#FF5CAE", "#1D2230"  # Vice Neon Night: pink hover & recessed control tray
+HOVER, TRAY = CYAN, "#181C28"  # cyan hover glow; recessed control tray
+PINK = "#FF2E93"
+OUTLINE = LINE  # 1px outlined-button border in every state
+SIDEBAR_BG = "#0A0C11"
+VERSION = "3.0.0"
 INVITE = "Play GTA 6 Multiplayer with LeonidaNet Launcher! Download & updates: https://t.me/nok01101"
 
 
 PRESET_HINT = "Series S — 8–12 GB VRAM (recommended)\nSeries X — 16+ GB VRAM"
 SUPPORT_MESSAGE = "Support the author to expand servers and improve the service!"
 DONATE_CAPTION = "Donate on DonationAlerts"
+DONATE_BUTTON = "Донат"
+VPN_HINT = "Best speed: download with a VPN enabled."
 INSTALL_HINT = "Choose a base folder to see the final installation path. Larp loads Menyoo from its bin folder."
 DATA_HINT = "Select the unpacked base game folder (with game_scarlett_master.exe and .rpf files)."
 CACHE_HINT = "Clears the shader cache after crashes"
 NVIDIA_HINT = "Fixes crash 0x887A0005 on NVIDIA cards"
-VPN_HINT = "Best speed: download with a VPN enabled."
+NAV_PAGES = (("play", "▶ Play"), ("install", "⬇ Install builds"), ("settings", "⚙ Settings"))
 
 TEST_BANNER = "These are test servers — ping will improve in the future • @nok01101"
 RU = {
     "Settings": "Настройки",
     "Game & Servers": "Игра и Серверы",
+    "▶ Play": "▶ Играть",
+    "⬇ Install builds": "⬇ Установка сборок",
+    "⚙ Settings": "⚙ Настройки",
+    "Nicknames can contain up to 23 characters. Latin letters only.": "Длина ника — до 23 символов. Только латиница.",
+    "Welcome to LeonidaNet": "Добро пожаловать в LeonidaNet",
+    "Choose your nickname to start.": "Выберите ник, чтобы начать.",
+    "Save nickname": "Сохранить ник",
     "Fast spawn at Jason’s house": "Быстрый спавн дома у Джейсона",
     "On first use, existing saves are backed up before the bundled slots are installed.": "При первом запуске лаунчер сохранит резервную копию профиля и установит готовые слоты.",
     "Sound when the selected server gains its first player": "Звук при появлении первого игрока на выбранном сервере",
