@@ -1,0 +1,22 @@
+{
+  "relays": [
+    {
+      "name": "LeonidaNet #1 | PvP",
+      "host": "169.40.37.158",
+      "port": 27019,
+      "region": "custom"
+    },
+    {
+      "name": "LeonidaNet #2 | Сюжетка",
+      "host": "169.40.37.158",
+      "port": 27020,
+      "region": "custom"
+    },
+    {
+      "name": "LeonidaNet #3 | Песочница",
+      "host": "169.40.37.158",
+      "port": 27021,
+      "region": "custom"
+    }
+  ]
+}

@@ -6,9 +6,7 @@ StartLimitIntervalSec=0
 
 [Service]
 WorkingDirectory=/opt/leonidanet
-Environment=HOME=/root
-Environment=WINEPREFIX=/root/.wine-leonidanet-relay%i
-ExecStart=/usr/bin/python3 /opt/leonidanet/relay_monitor.py --serve %i --bind 0.0.0.0 --relay-cmd "/usr/bin/wine /opt/leonidanet/menyoo-relay.exe"
+ExecStart=/usr/bin/python3 /opt/leonidanet/relay_monitor.py --serve %i --bind 0.0.0.0 --relay-cmd "/opt/leonidanet/menyoo-relay-linux-x86_64 --region custom --max-rooms 512 --max-unauth-pps-per-ip 25 --max-rooms-per-ip 4 --peer-timeout-secs 60 --metrics-interval-secs 0"
 Restart=always
 RestartSec=2
 

@@ -50,7 +50,7 @@ def poll(env=ENV, database=DATABASE, state_path=STATE, relays=RELAYS,
         temporary.replace(state_path)
 
     now = clock()
-    for number, port in enumerate(range(27019, 27022), 1):
+    for number, port in enumerate(range(27019, 27023), 1):
         last = state["servers"].get(str(number))
         if last is not None and now - last < 3600:
             continue

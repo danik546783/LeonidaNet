@@ -14,7 +14,7 @@ the Windows monitor used in dist/LeonidaNet-Control:
 Run one instance per port, e.g. under systemd::
 
     python3 relay_monitor.py --serve 27019 --bind 0.0.0.0 \
-        --relay-cmd "/usr/bin/wine /opt/leonidanet/menyoo-relay.exe"
+        --relay-cmd "/opt/leonidanet/menyoo-relay-linux-x86_64 --region custom"
 """
 
 import argparse
@@ -140,9 +140,13 @@ def serve(relay_command, port, publish, *, bind="0.0.0.0", backend_port=None):
         popen_kwargs = {}
         if WINDOWS:
             popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-        relay = subprocess.Popen([*relay_command, "--bind", "%s:%d" % backend,
-                                  "--peer-timeout-secs", str(PEER_TIMEOUT),
-                                  "--metrics-interval-secs", "0"],
+        extra = ["--bind", "%s:%d" % backend]
+        # Never duplicate flags the operator already placed in --relay-cmd.
+        if "--peer-timeout-secs" not in relay_command:
+            extra += ["--peer-timeout-secs", str(PEER_TIMEOUT)]
+        if "--metrics-interval-secs" not in relay_command:
+            extra += ["--metrics-interval-secs", "0"]
+        relay = subprocess.Popen([*relay_command, *extra],
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  **popen_kwargs)
         try:
@@ -220,14 +224,16 @@ def replace(path, data):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--serve", type=int, required=True, choices=(27019, 27020, 27021),
+    parser.add_argument("--serve", type=int, required=True,
+                        choices=(27019, 27020, 27021, 27022),
                         help="Public UDP port to monitor.")
     parser.add_argument("--bind", default="0.0.0.0", help="Front-end bind address (default: 0.0.0.0).")
     parser.add_argument("--relay-cmd", default=None,
-                        help="Backend relay command; defaults to 'wine menyoo-relay.exe' beside this script.")
+                        help="Backend relay command; defaults to menyoo-relay-linux-x86_64 beside this script.")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
-    relay_command = shlex.split(args.relay_cmd) if args.relay_cmd else ["wine", str(root / "menyoo-relay.exe")]
+    relay_command = (shlex.split(args.relay_cmd) if args.relay_cmd
+                     else [str(root / "menyoo-relay-linux-x86_64")])
     snapshot = root / f"relay-{args.serve}.metrics"
 
     def publish(peers):

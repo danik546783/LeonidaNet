@@ -2,7 +2,8 @@
 # Idempotent LeonidaNet relay deployment for the Ubuntu VPS (169.40.37.158).
 # Upload deploy_vps/ + menyoo-relay.exe to /opt/leonidanet/, then run:
 #   bash /opt/leonidanet/setup.sh
-# Instances 27019, 27020 and 27021 run on 0.0.0.0 under systemd, 24/7.
+# Instances 27019 (PvP), 27020 (story), 27021 (sandbox) and 27022 (private)
+# run on 0.0.0.0 under systemd, 24/7, on the native Linux relay binary.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 
@@ -55,7 +56,7 @@ if [[ ${1:-} == --social-only ]]; then
   install_social "${2:-}"
   exit
 fi
-PORTS=(27019 27020 27021)
+PORTS=(27019 27020 27021 27022)
 
 # 1. Retire the previous Playit-era setup (screen sessions and old units).
 if command -v screen >/dev/null 2>&1; then
@@ -73,7 +74,7 @@ done
 # 2. Install missing packages only (idempotent).
 missing=()
 command -v python3 >/dev/null 2>&1 || missing+=(python3)
-command -v wine    >/dev/null 2>&1 || missing+=(wine wine64)
+command -v curl    >/dev/null 2>&1 || missing+=(curl)
 command -v ufw     >/dev/null 2>&1 || missing+=(ufw)
 if [[ ${#missing[@]} -gt 0 ]]; then
   export DEBIAN_FRONTEND=noninteractive
@@ -81,20 +82,34 @@ if [[ ${#missing[@]} -gt 0 ]]; then
   apt-get install -y "${missing[@]}"
 fi
 
-# 3. Firewall: SSH plus the three relay UDP ports.
+# 3. Firewall: SSH plus the four relay UDP ports.
 ufw allow 22/tcp >/dev/null
 for port in "${PORTS[@]}"; do ufw allow "${port}/udp" >/dev/null; done
 ufw status | grep -q '^Status: active' || ufw --force enable
 
-# 4. Relay binary must live beside this script.
-if [[ ! -f ./menyoo-relay.exe ]]; then
-  if [[ -f /root/menyoo-relay.exe ]]; then
-    install -m 755 /root/menyoo-relay.exe ./menyoo-relay.exe
-  else
-    echo "ERROR: place menyoo-relay.exe beside setup.sh (or in /root) first." >&2
+# 4. Native relay binary from the official v4.0.1 release, SHA-256 verified.
+RELAY_SHA=4c06a0cb57d19ba5c936db9773bbbc92f8a160924ee9d42854c2c3de4c5e4040
+RELAY_BIN=./menyoo-relay-linux-x86_64
+if [[ ! -f $RELAY_BIN ]] || [[ $(sha256sum "$RELAY_BIN" | cut -d' ' -f1) != "$RELAY_SHA" ]]; then
+  curl -fsSL -o "$RELAY_BIN.tmp" \
+    https://github.com/joeplenty/menyoo-dx12/releases/download/v4.0.1/menyoo-relay-linux-x86_64
+  actual=$(sha256sum "$RELAY_BIN.tmp" | cut -d' ' -f1)
+  if [[ $actual != "$RELAY_SHA" ]]; then
+    echo "ERROR: relay binary checksum mismatch ($actual)." >&2
+    rm -f "$RELAY_BIN.tmp"
     exit 1
   fi
+  mv "$RELAY_BIN.tmp" "$RELAY_BIN"
 fi
+chmod 755 "$RELAY_BIN"
+
+# 4b. 16 MB UDP kernel buffers so bursty 8-16 player sessions never drop.
+cat > /etc/sysctl.d/99-menyoo-relay.conf <<'EOF'
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
+net.core.netdev_max_backlog = 16384
+EOF
+sysctl --system >/dev/null
 
 # 5. Install the templated systemd unit and start every instance.
 install -m 644 'leonidanet-relay@.service' /etc/systemd/system/'leonidanet-relay@.service'
@@ -102,8 +117,10 @@ systemctl daemon-reload
 units=()
 for port in "${PORTS[@]}"; do units+=("leonidanet-relay@${port}.service"); done
 systemctl enable --now "${units[@]}"
+# Restart so already-running instances pick up the new ExecStart/binary.
+systemctl restart "${units[@]}"
 
-# 6. Verify all three instances are active.
+# 6. Verify every instance is active.
 sleep 3
 failed=0
 for unit in "${units[@]}"; do
