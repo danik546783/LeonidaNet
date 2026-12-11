@@ -1,6 +1,6 @@
 {
-  "launcher_version": "2.0.0",
-  "launcher_url": "https://github.com/danik546783/LeonidaNet/releases/download/v2.0.0/LeonidaNet.exe",
+  "launcher_version": "3.0.0",
+  "launcher_url": "https://github.com/danik546783/LeonidaNet/releases/download/v3.0.0/LeonidaNet.exe",
   "relays": [
     {"name": "Server #1", "host": "169.40.37.158", "port": 27019, "room_code": null, "local_port": 27019},
     {"name": "Server #2", "host": "169.40.37.158", "port": 27020, "room_code": null, "local_port": 27020},
