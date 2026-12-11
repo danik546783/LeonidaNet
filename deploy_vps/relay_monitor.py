@@ -138,6 +138,7 @@ def public_endpoints(data, clients):
 
 def room_error(message=BANNED_MESSAGE, code=BANNED_ERROR):
     """Build MYRL_MSG_ROOM_ERROR (op9): header | err u8 | msg_len u8 | msg (<= 96 B)."""
+    message = message.encode("utf-8") if isinstance(message, str) else message
     body = bytes([code & 0xFF, len(message)]) + message
     return b"MYRL\x01" + bytes([9]) + struct.pack("<H", len(body)) + body
 
@@ -345,7 +346,69 @@ class BanCache:
         return hashlib.sha256(self.salt + ip.encode("ascii")).hexdigest()
 
 
-def serve(relay_command, port, publish, *, bind="0.0.0.0", backend_port=None, telemetry=None, bans=None):
+ROOM_NOT_FOUND_ERROR = 1
+ROOM_FULL_ERROR = 2
+ROOM_NOT_FOUND_REPLY = room_error("Приватная комната не найдена или истекла", ROOM_NOT_FOUND_ERROR)
+ROOM_FULL_REPLY = room_error("Комната заполнена", ROOM_FULL_ERROR)
+
+
+class PrivateRooms:
+    """Cached room-code -> max_players lookups for the private port (27022).
+
+    social_server owns the private_rooms table; relays only read it. Fails
+    open exactly like BanCache: a locked database must never take a relay down.
+    """
+
+    def __init__(self, database, clock=time.time, interval=5):
+        self.database = Path(database)
+        self.clock = clock
+        self.interval = interval
+        self.checked_at = -1.0
+        self.active = {}
+
+    def refresh(self):
+        now = self.clock()
+        if now - self.checked_at < self.interval:
+            return
+        self.checked_at = now
+        try:
+            uri = self.database.as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
+                self.active = {row[0]: row[1] for row in db.execute(
+                    "SELECT code, max_players FROM private_rooms WHERE expires_at > ?", (now,))}
+        except sqlite3.Error:
+            pass
+
+    def max_players(self, code):
+        self.refresh()
+        return self.active.get(code)
+
+
+def room_peers(peers, code):
+    """Count confirmed peers currently attached to a room code."""
+    return sum(1 for room, _ in peers.values() if room == code)
+
+
+def private_verdict(private, members, data):
+    """Enforce private rooms on port 27022: known unexpired code and free slot, else op9.
+
+    op1 CREATE carries no code (the backend assigns one in op2), so only op3
+    JOIN is validated here. Returns None when the packet must be forwarded.
+    """
+    op = kind(data)
+    if op != 3 or len(data) < 24 or len(data) != 24 + data[15]:
+        return None
+    code = data[8:14].decode("ascii", "ignore").upper()
+    limit = private.max_players(code)
+    if limit is None:
+        return ROOM_NOT_FOUND_REPLY
+    if room_peers(members.snapshot(time.time()), code) >= limit:
+        return ROOM_FULL_REPLY
+    return None
+
+
+def serve(relay_command, port, publish, *, bind="0.0.0.0", backend_port=None, telemetry=None, bans=None,
+          private=None):
     backend = ("127.0.0.1", backend_port or port + 10000)
     channels, clients = {}, {}
     members = Membership()
@@ -403,6 +466,12 @@ def serve(relay_command, port, publish, *, bind="0.0.0.0", backend_port=None, te
                                 # Active ban: answer MYRL ERR_BANNED without touching the backend relay.
                                 front.sendto(BANNED_REPLY, address)
                                 continue
+                            if private is not None:
+                                reply = private_verdict(private, members, data)
+                                if reply is not None:
+                                    # Unknown/expired code or a full private room: op9, never forwarded.
+                                    front.sendto(reply, address)
+                                    continue
                             channel = channels.get(address)
                             if channel is None:
                                 # Windows select() has a 512-socket limit.
@@ -479,10 +548,12 @@ if __name__ == "__main__":
         replace(snapshot, json.dumps(peers).encode())
 
     salt = None if args.no_telemetry else load_salt(args.salt_file)
-    telemetry = bans = None
+    telemetry = bans = private = None
     if salt:
         telemetry = Telemetry(args.telemetry_db, salt, args.serve)
         bans = BanCache(args.bans_db, salt)
+        if args.serve == 27022:
+            private = PrivateRooms(args.bans_db)
     else:
         print("warning: LEONIDA_SALT missing; telemetry and ban enforcement disabled", file=sys.stderr)
-    serve(relay_command, args.serve, publish, bind=args.bind, telemetry=telemetry, bans=bans)
+    serve(relay_command, args.serve, publish, bind=args.bind, telemetry=telemetry, bans=bans, private=private)

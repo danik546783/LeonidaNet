@@ -46,12 +46,22 @@ section#downloads{padding:2.7em 0}h2{letter-spacing:-.035em;font-size:2em}.cards
 <p class="muted">Введите игровой ник или friend-код <code>LN-XXXXXX</code>, чтобы проверить подписку VIP/Модератор.</p>
 <form id="lookup"><input id="lookup-value" type="text" placeholder="Ник или LN-код" aria-label="Ник или friend-код" required>
 <button type="submit">Проверить</button></form><p id="lookup-result" class="muted" role="status"></p></section>
+<section id="private-room"><h2>Создать приватную комнату (Порт 27022)</h2>
+<p class="muted">2 игрока — <b>бесплатно</b>. Комнаты на 3–5 игроков — <b>10 ₽</b> (или доступ VIP/Модератор).</p>
+<form id="room-form"><label>Размер комнаты
+<select id="room-size"><option value="2" selected>2 игрока (Бесплатно)</option><option value="3">3 игрока (10 ₽)</option><option value="4">4 игрока (10 ₽)</option><option value="5">5 игроков (10 ₽)</option></select></label>
+<label>Ник или LN-код <small>(необязательно для 2 игроков)</small><input id="room-player" type="text" placeholder="Ник или LN-XXXXXX"></label>
+<button type="submit">Создать комнату</button></form>
+<p id="room-result" class="muted" role="status"></p>
+<div id="room-actions" hidden><button id="room-copy">Копировать IP:Port CODE</button> <button id="room-config">Скачать menyooConfig.ini</button>
+<a class="alt" href="https://www.donationalerts.com/r/djkidxd">Оплатить 10 ₽ (DonationAlerts)</a> <a class="alt" href="https://t.me/nok01101">Написать @nok01101</a></div>
+</section>
 <section id="tiers"><h2>Привилегии</h2><div class="cards tiers" aria-label="Тарифы">
-<article><small>150 ₽/мес</small><h3>VIP</h3><ul class="perks"><li>Закрытые VIP-комнаты</li><li>Тег [VIP] в лобби</li><li>Приоритет в поддержке</li></ul>
+<article><small>10 ₽</small><h3>Комната 3–5 игроков</h3><ul class="perks"><li>2 игрока — бесплатно</li><li>3–5 игроков — 10 ₽</li><li>Порт 27022, код комнаты на 24 часа</li></ul>
 <a href="https://t.me/nok01101">Купить в Telegram</a> <a class="alt" href="https://www.donationalerts.com/r/djkidxd">DonationAlerts</a></article>
-<article><small>350 ₽/мес</small><h3>Модератор</h3><ul class="perks"><li>Всё из VIP</li><li>Кик/бан в админке</li><li>Защищённый staff-ник</li></ul>
+<article><small>49 ₽/мес</small><h3>VIP</h3><ul class="perks"><li>Комнаты на 3–5 игроков (10 ₽)</li><li>Тег [VIP] в лобби</li><li>Приоритет в поддержке</li></ul>
 <a href="https://t.me/nok01101">Купить в Telegram</a> <a class="alt" href="https://www.donationalerts.com/r/djkidxd">DonationAlerts</a></article>
-<article><small>800 ₽/мес</small><h3>Приватный сервер</h3><ul class="perks"><li>Свой порт 27022</li><li>Приоритет и тег [ADMIN]</li><li>Лобби только для своих</li></ul>
+<article><small>99 ₽/мес</small><h3>Модератор</h3><ul class="perks"><li>Все возможности VIP</li><li>Права модератора: кик/бан в админке</li><li>Защищённый staff-ник</li></ul>
 <a href="https://t.me/nok01101">Купить в Telegram</a> <a class="alt" href="https://www.donationalerts.com/r/djkidxd">DonationAlerts</a></article>
 </div></section>
 </main><footer><strong>LeonidaNet</strong><nav aria-label="Community" id="links"><a href="https://t.me/nok01101">Telegram</a></nav></footer>
@@ -143,7 +153,7 @@ byId("lookup").addEventListener("submit", async event => {
       : result.tier
         ? "Ник " + result.nickname + " (" + result.friend_code + "): " + result.tier.toUpperCase()
           + " активен ещё " + result.days_left + " дн. (до " + new Date(result.expires_at * 1000).toLocaleDateString("ru-RU") + ")."
-        : "Ник " + result.nickname + " (" + result.friend_code + "): без привилегий. VIP — 150 ₽/мес.";
+        : "Ник " + result.nickname + " (" + result.friend_code + "): без привилегий. VIP — 49 ₽/мес.";
   } catch {
     byId("lookup-result").textContent = "Сервис статуса недоступен. Попробуйте позже.";
   }
@@ -159,4 +169,43 @@ json("manifest.json").then(m => {
     if (https(m[key])) byId("links").append(link(name, https(m[key])));
   }
 }).catch(() => byId("cards").textContent = "Ссылки на скачивание не загрузились. Обновите страницу позже.");
+let privateRoom = null;
+byId("room-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const size = Number(byId("room-size").value);
+  const player = byId("room-player").value.trim();
+  byId("room-result").textContent = size >= 3 && !player
+    ? "Комнаты на 3–5 игроков платные (10 ₽): укажите ник или LN-код."
+    : "Создаём комнату…";
+  byId("room-actions").hidden = true;
+  try {
+    const result = await json(API + "/api/private-room/create", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(size >= 3 ? { max_players: size, player } : { max_players: size })
+    });
+    privateRoom = result;
+    const until = new Date(result.expires_at * 1000).toLocaleString("ru-RU");
+    byId("room-result").textContent = "Комната " + result.code + " на " + result.max_players
+      + " игроков (169.40.37.158:27022) активна до " + until + ".";
+    byId("room-actions").hidden = false;
+  } catch (error) {
+    const message = error && error.message ? error.message : "Не удалось создать комнату. Попробуйте позже.";
+    byId("room-result").textContent = size >= 3
+      ? message + " Оплатите 10 ₽ через DonationAlerts или напишите @nok01101."
+      : message;
+    if (size >= 3) byId("room-actions").hidden = false;
+  }
+});
+byId("room-copy").addEventListener("click", () => {
+  if (privateRoom) navigator.clipboard.writeText(privateRoom.addr + " " + privateRoom.code);
+});
+byId("room-config").addEventListener("click", () => {
+  if (!privateRoom) return;
+  const name = (byId("room-player").value.trim() || "Player").replace(/[^a-zA-Z0-9_\[\]-]/g, "");
+  const body = "[coop]\nrelay_addr = 169.40.37.158:27022\nplayer_name = " + name + "\n";
+  const url = URL.createObjectURL(new Blob([body], { type: "text/plain" }));
+  const anchor = Object.assign(document.createElement("a"), { href: url, download: "menyooConfig.ini" });
+  anchor.click();
+  URL.revokeObjectURL(url);
+});
 </script></body></html>

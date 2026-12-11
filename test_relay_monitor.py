@@ -12,8 +12,9 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from deploy_vps.relay_monitor import (BANNED_REPLY, STATUS_MAGIC, STATUS_QUERY, BanCache, Telemetry,
-                                      kind, load_salt, parse_public_rooms, parse_room_meta,
+from deploy_vps.relay_monitor import (BANNED_REPLY, ROOM_FULL_REPLY, ROOM_NOT_FOUND_REPLY, STATUS_MAGIC,
+                                      STATUS_QUERY, BanCache, Membership, PrivateRooms, Telemetry,
+                                      kind, load_salt, parse_public_rooms, parse_room_meta, private_verdict,
                                       room_error, serve)
 
 SALT = b"test-salt"
@@ -26,6 +27,38 @@ def header(op, body):
 def create_packet(peer=7, name=b"QA"):
     """op1 CREATE_ROOM: peer u32 @8, name length @13, total 16 + name length."""
     return header(1, struct.pack("<I", peer) + bytes([0, len(name), 0, 0]) + name)
+
+
+def join_packet(code, peer=7):
+    """op3 JOIN_ROOM: code @8:14, peer u32 @16:20, extra length @15; total 24 bytes."""
+    return header(3, code + b"\x00\x00" + struct.pack("<I", peer) + b"\x00" * 4)
+
+
+FAKE_RELAY_ROOM = '''import socket, struct, sys, time
+log_path = sys.argv[1]
+host = port = None
+for i, arg in enumerate(sys.argv):
+    if arg == "--bind":
+        host, port = sys.argv[i + 1].rsplit(":", 1)
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.bind((host, int(port)))
+sock.settimeout(0.5)
+print("listening on %s:%s" % (host, port), flush=True)
+log = open(log_path, "ab")
+end = time.time() + 8
+while time.time() < end:
+    try:
+        data, addr = sock.recvfrom(65535)
+    except socket.timeout:
+        continue
+    except OSError:
+        break
+    log.write(data + b"\\n")
+    log.flush()
+    if len(data) >= 24 and data[:5] == b"MYRL\\x01" and data[5] == 3:
+        body = data[8:14] + b"\\x00\\x00" + data[16:20] + b"\\x00" * 20
+        sock.sendto(b"MYRL" + bytes([1, 4]) + struct.pack("<H", len(body)) + body, addr)
+'''
 
 
 FAKE_RELAY = '''import socket, sys, time
@@ -218,6 +251,96 @@ class ServeBanEnforcement(unittest.TestCase):
             time.sleep(0.1)
         self.assertTrue(self.log.exists())
         self.assertIn(create_packet(), self.log.read_bytes())
+
+
+class PrivateRoomTests(unittest.TestCase):
+    """Private-room cache and verdict rules for port 27022."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.db = Path(self.temp.name) / "social.sqlite3"
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TABLE private_rooms(code TEXT PRIMARY KEY, owner_id TEXT DEFAULT '',"
+                       " creator_ip_hash TEXT DEFAULT '', max_players INTEGER NOT NULL,"
+                       " created_at REAL NOT NULL, expires_at REAL NOT NULL)")
+            db.execute("INSERT INTO private_rooms VALUES ('OPEN12', '', 'h', 3, 0, ?)", (time.time() + 3600,))
+            db.execute("INSERT INTO private_rooms VALUES ('GONE12', '', 'h', 2, 0, ?)", (time.time() - 1,))
+
+    def test_cache_reads_active_and_fails_open(self):
+        cache = PrivateRooms(self.db, interval=0)
+        self.assertEqual(cache.max_players("OPEN12"), 3)
+        self.assertIsNone(cache.max_players("GONE12"))
+        self.assertIsNone(cache.max_players("MISSING"))
+        self.assertIsNone(PrivateRooms(Path(self.temp.name) / "missing.sqlite3", interval=0).max_players("OPEN12"))
+
+    def test_verdict_unknown_full_and_open(self):
+        cache = PrivateRooms(self.db, interval=0)
+        members = Membership()
+        self.assertIsNone(private_verdict(cache, members, join_packet("OPEN12")))
+        self.assertEqual(private_verdict(cache, members, join_packet("GONE12")), ROOM_NOT_FOUND_REPLY)
+        self.assertEqual(private_verdict(cache, members, join_packet("AAAAAA")), ROOM_NOT_FOUND_REPLY)
+        self.assertIsNone(private_verdict(cache, members, create_packet()))  # op1 carries no code
+        for peer in (7, 8, 9):
+            members.peers[peer] = ("OPEN12", ("127.0.0.1", peer), time.time())
+        self.assertEqual(private_verdict(cache, members, join_packet("OPEN12", peer=10)), ROOM_FULL_REPLY)
+        members.peers.pop(9)
+        self.assertIsNone(private_verdict(cache, members, join_packet("OPEN12", peer=10)))
+
+
+class ServePrivateRoomEnforcement(unittest.TestCase):
+    """Port 27022: unknown codes and full rooms answer op9 without touching the backend."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.script = self.root / "fake_relay.py"
+        self.script.write_text(FAKE_RELAY_ROOM)
+        self.log = self.root / "backend.log"
+        with closing(sqlite3.connect(self.root / "bans.sqlite3")) as db, db:
+            db.execute("CREATE TABLE bans(ip_hash TEXT PRIMARY KEY, reason TEXT DEFAULT '',"
+                       " created_at REAL NOT NULL, expires_at REAL NOT NULL, banned_by TEXT DEFAULT 'creator')")
+            db.execute("CREATE TABLE private_rooms(code TEXT PRIMARY KEY, owner_id TEXT DEFAULT '',"
+                       " creator_ip_hash TEXT DEFAULT '', max_players INTEGER NOT NULL,"
+                       " created_at REAL NOT NULL, expires_at REAL NOT NULL)")
+            db.execute("INSERT INTO private_rooms VALUES ('ROOM01', '', 'h', 2, 0, ?)", (time.time() + 3600,))
+
+    def run_serve(self):
+        port, backend = free_port(), free_port()
+        private = PrivateRooms(self.root / "bans.sqlite3", interval=0)
+        thread = threading.Thread(target=serve, args=([sys.executable, str(self.script), str(self.log)],
+                                                      port, lambda peers: None),
+                                  kwargs={"bind": "127.0.0.1", "backend_port": backend, "private": private},
+                                  daemon=True)
+        thread.start()
+        time.sleep(1.0)
+        client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        client.settimeout(3)
+        replies = []
+        try:
+            client.sendto(join_packet("ROOM01", peer=7), ("127.0.0.1", port))
+            replies.append(("op4", client.recvfrom(2048)[0]))  # first peer joins, backend confirms
+            client.sendto(join_packet("NOPE99"), ("127.0.0.1", port))
+            replies.append(("notfound", client.recvfrom(2048)[0]))
+            client.sendto(join_packet("ROOM01", peer=8), ("127.0.0.1", port))
+            replies.append(("op4", client.recvfrom(2048)[0]))  # second peer fills the room
+            client.sendto(join_packet("ROOM01", peer=9), ("127.0.0.1", port))
+            replies.append(("full", client.recvfrom(2048)[0]))
+        finally:
+            client.close()
+        thread.join(timeout=12)
+        self.assertFalse(thread.is_alive())
+        return replies
+
+    def test_unknown_room_and_full_room_get_op9(self):
+        replies = dict(replies)
+        self.assertEqual(replies["notfound"], ROOM_NOT_FOUND_REPLY)
+        self.assertEqual(replies["full"], ROOM_FULL_REPLY)
+        forwarded = self.log.read_bytes()
+        self.assertIn(join_packet("ROOM01", peer=7), forwarded)
+        self.assertNotIn(join_packet("NOPE99"), forwarded)
+        self.assertNotIn(join_packet("ROOM01", peer=9), forwarded)
 
 
 if __name__ == "__main__":

@@ -291,6 +291,52 @@ class PortalApiTests(unittest.TestCase):
         self.api.request("/creator/vip/revoke", {"player": "Alpha"}, key=self.key, ip="127.0.0.1")
         self.assertEqual(self.api.api_entitlement({"player": ["Alpha"]})["tier"], None)
 
+    def test_private_room_free_two_players_and_ip_spam_limit(self):
+        first = self.api.request("/api/private-room/create", {"max_players": 2}, ip="10.0.0.1")
+        self.assertEqual(first["addr"], "169.40.37.158:27022")
+        self.assertEqual((first["max_players"], first["paid"], first["expires_at"]), (2, False, self.now + 86400))
+        self.assertRegex(first["code"], r"^[A-Z2-9]{6}$")
+        second = self.api.request("/api/private-room/create", {}, ip="10.0.0.2")
+        self.assertNotEqual(first["code"], second["code"])
+        with self.assertRaises(APIError) as limit:
+            self.api.request("/api/private-room/create", {"max_players": 2}, ip="10.0.0.1")
+        self.assertEqual(limit.exception.status, 429)
+        with self.assertRaises(APIError) as bad:
+            self.api.request("/api/private-room/create", {"max_players": 6}, ip="10.0.0.3")
+        self.assertEqual(bad.exception.status, 400)
+
+    def test_private_room_paid_tiers_need_entitlement(self):
+        account = self.enroll("Alpha")
+        with self.assertRaises(APIError) as missing:
+            self.api.request("/api/private-room/create", {"max_players": 4}, ip="10.0.0.4")
+        self.assertEqual(missing.exception.status, 403)
+        with self.assertRaises(APIError) as nokey:
+            self.api.request("/api/private-room/create", {"max_players": 3, "player": "Alpha"}, ip="10.0.0.5")
+        self.assertEqual(nokey.exception.status, 403)
+        self.api.request("/creator/vip/grant", {"player": "Alpha", "tier": "vip", "days": 30},
+                         key=self.key, ip="127.0.0.1")
+        room = self.api.request("/api/private-room/create", {"max_players": 5, "player": "Alpha"}, ip="10.0.0.6")
+        self.assertEqual((room["max_players"], room["paid"]), (5, True))
+        with closing(sqlite3.connect(self.api.database)) as db:
+            row = db.execute("SELECT owner_id, creator_ip_hash, max_players FROM private_rooms WHERE code=?",
+                             (room["code"],)).fetchone()
+        self.assertEqual(row[0], account["friend_code"])
+        self.assertEqual(len(row[1]), 64)  # salted hash only, never the raw IP
+        self.assertEqual(row[2], 5)
+
+    def test_creator_rooms_summary_and_public_status_hides_codes(self):
+        self.api.request("/api/private-room/create", {"max_players": 2}, ip="10.0.0.7")
+        self.metrics(27022, {1: ["AAAAAA", self.now - 1], 2: ["BBBBBB", self.now - 2]})
+        summary = self.api.request("/creator/rooms", {}, key=self.key, ip="127.0.0.1")
+        self.assertEqual(len(summary["active"]), 1)
+        self.assertEqual((summary["active"][0]["max_players"], summary["active"][0]["current"]), (2, 0))
+        status = self.api.api_status()
+        private = status["servers"][-1]
+        self.assertEqual(private["port"], 27022)
+        self.assertEqual(private["rooms"], [])
+        self.assertTrue(private["rooms_hidden"])
+        self.assertEqual((private["players"], private["active_rooms"]), (2, 2))
+
     def test_private_tier_binds_port_27022_and_validation(self):
         self.enroll("Alpha")
         grant = self.api.request("/creator/vip/grant", {"player": "Alpha", "tier": "private"},

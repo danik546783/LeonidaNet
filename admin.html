@@ -33,12 +33,14 @@ table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{text-align:left;
 <div class="grid" id="totals"></div>
 <h2>Реестр игроков</h2>
 <div class="row"><input id="search" type="search" placeholder="Поиск: ник, LN-код или peer#…">
-<select id="tier"><option value="vip">VIP</option><option value="moderator">Модератор</option><option value="private">Приватный</option></select>
+<select id="tier"><option value="vip">VIP (49 ₽)</option><option value="moderator">Модератор (99 ₽)</option><option value="private">Приват (комнаты 3–5, 10 ₽)</option></select>
 <input id="days" type="number" min="1" max="365" value="30" style="width:5em" title="Дней">
 <button id="grant" class="ok">Выдать выбранному</button></div>
 <table id="players"><thead><tr><th>Ник</th><th>Код</th><th>Статус</th><th>Часов</th><th>Тариф</th><th>Действия</th></tr></thead><tbody></tbody></table>
 <h2>Пирове реле (телеметрия)</h2>
 <table id="peers"><thead><tr><th>peer#</th><th>Сессий</th><th>Часов</th><th>Первый раз</th><th>Последний раз</th><th>Порты</th></tr></thead><tbody></tbody></table>
+<h2>Приватные комнаты (порт 27022)</h2>
+<table id="rooms"><thead><tr><th>Код</th><th>Владелец</th><th>Слотов</th><th>Истекает</th></tr></thead><tbody></tbody></table>
 <h2>Баны</h2>
 <div class="row"><input id="ban-ip" type="text" placeholder="IP игрока (например 203.0.113.7)">
 <select id="ban-hours"><option>24</option><option>72</option><option>168</option><option>8760</option></select>
@@ -105,6 +107,15 @@ async function refresh() {
     return row;
   });
   byId("peers").tBodies[0].replaceChildren(...peers);
+  const rooms = await call("/creator/rooms", undefined).then(r => r.active).catch(() => []);
+  const roomRows = rooms.map(room => {
+    const row = document.createElement("tr");
+    const cells = [room.code, room.owner_id || "—", (room.current ?? 0) + " / " + room.max_players,
+                   new Date(room.expires_at * 1000).toLocaleString("ru-RU")];
+    for (const text of cells) row.append(Object.assign(document.createElement("td"), {textContent: text}));
+    return row;
+  });
+  byId("rooms").tBodies[0].replaceChildren(...roomRows);
 }
 byId("enter").addEventListener("click", async () => {
   key = byId("key").value.trim();

@@ -19,10 +19,15 @@ TTL = 75
 RENAME_INTERVAL = 86400
 STAFF = {"creator", "admin", "owner", "moderator", "mod", "dev", "staff", "system", "leonidanet"}
 HOST = "169.40.37.158"
-MODES = {27019: "PvP", 27020: "Сюжетка", 27021: "Песочница", 27022: "Приватный"}
+MODES = {27019: "PvP", 27020: "Сюжетка", 27021: "Песочница",
+         27022: "Приватные комнаты (2–5 игроков)"}
 PUBLIC_PORTS = (27019, 27020, 27021)
 TIERS = ("vip", "moderator", "private")
+ROOM_TIERS = ("private", "vip", "moderator")
 PRIVATE_PORT = 27022
+ROOM_TTL = 86400
+FREE_ROOM_LIMIT = 2
+ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CREATOR_LIMIT = 60
 CREATOR_WINDOW = 60
 BAN_DEFAULT_SECONDS = 86400
@@ -74,6 +79,11 @@ class Social:
                 CREATE TABLE IF NOT EXISTS bans (
                     ip_hash TEXT PRIMARY KEY, reason TEXT DEFAULT '', created_at REAL NOT NULL,
                     expires_at REAL NOT NULL, banned_by TEXT DEFAULT 'creator'
+                );
+                CREATE TABLE IF NOT EXISTS private_rooms (
+                    code TEXT PRIMARY KEY, owner_id TEXT DEFAULT '', creator_ip_hash TEXT NOT NULL,
+                    max_players INTEGER NOT NULL CHECK(max_players BETWEEN 2 AND 5),
+                    created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
                 );
             """)
             db.execute("BEGIN IMMEDIATE")
@@ -176,15 +186,21 @@ class Social:
             db.row_factory = sqlite3.Row
             db.execute("BEGIN IMMEDIATE")
             now = int(self.clock())
-            if route in ("/stats", "/creator/verify"):
+            if route in ("/stats", "/creator/verify", "/creator/rooms"):
                 if not self.creator(key):
                     raise APIError(403, "Creator key required")
-                return {"authorized": True} if route == "/creator/verify" else self.stats(db, now, data)
+                if route == "/creator/verify":
+                    return {"authorized": True}
+                if route == "/creator/rooms":
+                    return self.private_summary(db)
+                return self.stats(db, now, data)
             if route in CREATOR_ROUTES:
                 self.throttle(ip)
                 if not self.creator(key):
                     raise APIError(403, "Creator key required")
                 return self.creator_action(route, db, data, now)
+            if route == "/api/private-room/create":
+                return self.private_room_create(db, data, ip, now)
             if route == "/register":
                 # A persistent random enrollment nonce makes response loss safe to retry.
                 seed = data.get("enrollment")
@@ -285,6 +301,22 @@ class Social:
         summary["hours_played"] = summary["played_seconds"] / 3600
         return {"summary": summary, "players": players}
 
+    def private_summary(self, db):
+        now = int(self.clock())
+        counts = {}
+        try:
+            peers = json.loads((self.relay_dir / f"relay-{PRIVATE_PORT}.metrics").read_text())
+        except (OSError, ValueError):
+            peers = {}
+        for code, seen in peers.values():
+            if isinstance(code, str) and 0 <= now - seen < PEER_TIMEOUT:
+                counts[code] = counts.get(code, 0) + 1
+        rows = db.execute("SELECT code,owner_id,max_players,expires_at FROM private_rooms "
+                          "WHERE expires_at>? ORDER BY expires_at", (now,)).fetchall()
+        return {"active": [{"code": row["code"], "owner_id": row["owner_id"], "max_players": row["max_players"],
+                            "current": counts.get(row["code"], 0), "expires_at": row["expires_at"]}
+                           for row in rows]}
+
     def telemetry_connect(self):
         """Read-only telemetry access; a missing database simply yields no relay data."""
         if not self.telemetry_db.exists():
@@ -314,8 +346,11 @@ class Social:
         rooms = [{"code": code, "name": meta.get(code, ("", 0))[0], "players": count,
                   "max_players": meta.get(code, ("", 0))[1]}
                  for code, count in sorted(counts.items())]
+        rooms = [] if port == PRIVATE_PORT else rooms
         return {"port": port, "mode": MODES[port], "players": sum(counts.values()),
-                "max_players": 15, "rooms": rooms}
+                "max_players": 5 if port == PRIVATE_PORT else 15, "rooms": rooms,
+                "active_rooms": len(counts) if port == PRIVATE_PORT else None,
+                "rooms_hidden": port == PRIVATE_PORT}
 
     def api_status(self):
         now = int(self.clock())
@@ -371,6 +406,46 @@ class Social:
                                       "hours_played": round(seconds / 3600, 2), "first_seen": first,
                                       "last_seen": last, "ports": ports or ""})
         return {"players": players, "relay_peers": peers, "total": len(players)}
+
+    def private_room_create(self, db, data, ip, now):
+        max_players = data.get("max_players", 2)
+        if type(max_players) is not int or not 2 <= max_players <= 5:
+            raise APIError(400, "max_players должен быть целым числом от 2 до 5")
+        owner_id = ""
+        if max_players >= 3:
+            player = data.get("player")
+            if not isinstance(player, str) or not player.strip():
+                raise APIError(403, "Комнаты на 3–5 игроков платные (10 ₽): укажите ник или LN-код, "
+                                    "либо оплатите доступ VIP/Модератор/Приват через @nok01101")
+            row = self.find_player(db, player.strip())
+            if row is None:
+                raise APIError(403, "Игрок не найден: зарегистрируйтесь на портале и укажите свой ник "
+                                    "или LN-код, либо оплатите доступ (10 ₽) через @nok01101")
+            owner_id = row["friend_code"]
+            ent = db.execute("SELECT 1 FROM entitlements WHERE player_key=? AND tier IN (?,?,?) "
+                             "AND expires_at>?", (owner_id, *ROOM_TIERS, now)).fetchone()
+            if not ent:
+                raise APIError(403, "Комнаты на 3–5 игроков требуют VIP/Модератор/Приват (10 ₽): "
+                                    "оплатите через @nok01101 или DonationAlerts")
+        else:
+            active = db.execute("SELECT COUNT(*) FROM private_rooms WHERE creator_ip_hash=? AND expires_at>?",
+                                (self.ip_hash(ip), now)).fetchone()[0]
+            if active >= FREE_ROOM_LIMIT:
+                raise APIError(429, f"Бесплатных комнат не больше {FREE_ROOM_LIMIT} одновременно с одного IP: "
+                                    "дождитесь истечения или создайте комнату на 3–5 игроков")
+            row = self.find_player(db, data.get("player", "")) if isinstance(data.get("player"), str) else None
+            owner_id = row["friend_code"] if row else ""
+        for _ in range(64):
+            code = "".join(secrets.choice(ROOM_ALPHABET) for _ in range(6))
+            if db.execute("INSERT INTO private_rooms(code, owner_id, creator_ip_hash, max_players, "
+                          "created_at, expires_at) VALUES (?,?,?,?,?,?) ON CONFLICT(code) DO NOTHING",
+                          (code, owner_id, self.ip_hash(ip), max_players, now, now + ROOM_TTL)).rowcount:
+                break
+        else:
+            raise APIError(503, "Не удалось выделить код комнаты, повторите")
+        expires = now + ROOM_TTL
+        return {"code": code, "addr": f"{HOST}:{PRIVATE_PORT}", "max_players": max_players,
+                "expires_at": expires, "paid": max_players >= 3}
 
     def find_player(self, db, value):
         if not isinstance(value, str) or not 1 <= len(value) <= 24:
