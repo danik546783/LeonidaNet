@@ -1,0 +1,24 @@
+[Unit]
+Description=LeonidaNet accounts, friends and presence
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=leonidanet-social
+StateDirectoryMode=0700
+WorkingDirectory=/opt/leonidanet
+ExecStart=/usr/bin/python3 /opt/leonidanet/social_server.py
+LoadCredential=creator.sha256:/etc/leonidanet/creator.sha256
+LoadCredential=fullchain.pem:/etc/letsencrypt/live/leonidanet-social/fullchain.pem
+LoadCredential=privkey.pem:/etc/letsencrypt/live/leonidanet-social/privkey.pem
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

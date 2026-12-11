@@ -9,6 +9,8 @@ import zipfile
 from unittest.mock import patch
 from pathlib import Path
 
+import customtkinter as ctk
+
 import game
 import installer
 import network
@@ -31,8 +33,15 @@ def startup_popup(window):
     raise AssertionError("Startup popup did not appear")
 
 
+def submit_nickname(popup, name):
+    entry = next(child for child in popup.winfo_children() if isinstance(child, ctk.CTkEntry))
+    entry.delete(0, "end")
+    entry.insert(0, name)
+    next(child for child in popup.winfo_children() if isinstance(child, ctk.CTkButton)).invoke()
+
+
 def verify(launcher):
-    with tempfile.TemporaryDirectory(prefix="LeonidaNet-check-") as directory:
+    with tempfile.TemporaryDirectory(prefix="LeonidaNet-check-") as directory, patch("social_client.confirm_nickname"):
         root = Path(directory)
         game.PREFERENCES = root / "prefs/launcher_config.json"
         folder = root / "Test & Game"
@@ -59,7 +68,13 @@ def verify(launcher):
             assert popup and popup.winfo_viewable()
             popup.event_generate("<Escape>")
             first.update()
+            assert first.grab_current() is popup
+            for invalid in ("Админ", "Admin"):
+                submit_nickname(popup, invalid)
+                assert first.grab_current() is popup
+            submit_nickname(popup, "Build_Check")
             assert first.grab_current() is None
+            assert game.preferences()["nickname"] == "Build_Check"
             clicks = []
             first.invite_btn.configure(command=lambda: clicks.append(True))
             first.invite_btn._canvas.event_generate("<Button-1>")
@@ -79,14 +94,25 @@ def verify(launcher):
             return window.notice.cget("text")
 
         try:
-            popup = startup_popup(window)
-            assert popup and popup.winfo_viewable()
-            # The stop button stays hidden until a download starts; the VPN hint is always visible.
-            assert not window.cancel_btn.winfo_manager()
-            assert window.vpn_hint.winfo_manager() == "grid"
-            body = popup.winfo_children()[0]
-            body.winfo_children()[0]._canvas.event_generate("<Button-1>")
+            window.update()
             assert window.grab_current() is None
+            window.navigation["friends"].invoke()
+            window.update()
+            assert window.pages["friends"].winfo_ismapped()
+            assert "stats" not in window.navigation
+            friends_labels = [w.cget("text") for w in window.pages["friends"].winfo_children()
+                              if isinstance(w, ctk.CTkLabel)]
+            assert "Invite code" in friends_labels and "Personal token" not in friends_labels
+            window.navigation["install"].invoke()
+            window.update()
+            assert window.vpn_hint.winfo_ismapped()
+            for title in ("Vodka", "Larp"):
+                card = next(w for w in window.controls if isinstance(w, ctk.CTkButton)
+                            and w.cget("text").splitlines()[0] == title)
+                card.invoke()
+                assert window.runner_check.get() and window.runner_menu.get() == title
+            assert "v3.6.0" in window.mod_check.cget("text")
+            assert not window.cancel_btn.winfo_manager()
             window.support_popup()
             window.update()
             popup = window.grab_current()
@@ -105,11 +131,22 @@ def verify(launcher):
             window.update()
             assert game.preferences()["nickname"] == "Build_Check"
             window.withdraw()
-            window.tabs.set("Settings")
+            window.navigation["settings"].invoke()
             window.switch_language("RU")
-            assert window.tabs.get() == "Настройки"
+            assert window.active_page == "settings"
+            assert window.navigation["settings"].cget("text") == "⚙ Настройки"
+            cards = [c for c in window.pages["settings"].winfo_children() if isinstance(c, ctk.CTkFrame)]
+            assert [c.winfo_children()[0].cget("text") for c in cards] == [
+                "Запуск и поведение", "Сохранения и обслуживание", "Диагностика и папки"]
+            copy_report = next(w for w in window.controls if isinstance(w, ctk.CTkButton)
+                               and w.cget("text") == "Скопировать отчёт для поддержки")
+            with patch.object(network, "direct_status", return_value=(0, ())):
+                copy_report.invoke()
+                finish()
+            summary = window.report_label.cget("text")
+            assert "169.40.37.158:27021" in summary and window.clipboard_get() == summary
             window.switch_language("EN")
-            window.tabs.set("Game & Servers")
+            window.navigation["play"].invoke()
             with Path(sys.executable).open("rb") as binary:
                 installer.validate_launcher(binary)
             tag = "v99.0.0"

@@ -19,6 +19,7 @@ from packaging.version import Version, InvalidVersion
 from game import DEFAULT_RELAYS, atomic_write, room_code
 from relay_monitor import STATUS_MAGIC, STATUS_QUERY
 from installer import ASSET, runner_url_ok
+from connection import transfer
 
 
 VERSION = "3.1.0"
@@ -27,8 +28,8 @@ MANIFEST_URL = STATUS_URL.replace("status.json", "manifest.json")
 
 
 def manifest():
-    with request(MANIFEST_URL) as response:
-        body = response.read(65537)
+    with transfer(request, MANIFEST_URL) as response:
+        body = transfer(response.read, 65537)
     if len(body) > 65536:
         raise ValueError("The download manifest exceeds 64 KiB.")
     data = json.loads(body)
@@ -167,7 +168,7 @@ def refresh(report, relays=DEFAULT_RELAYS):
 
 
 def request(url, accept="application/vnd.github+json"):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={
+    return transfer(urllib.request.urlopen, urllib.request.Request(url, headers={
         "User-Agent": f"LeonidaNet/{VERSION}", "Accept": accept,
     }), timeout=12)
 
@@ -208,8 +209,8 @@ def launch_status(url=STATUS_URL):
     req = urllib.request.Request(url, headers={
         "User-Agent": f"LeonidaNet/{VERSION}", "Accept": "application/json",
     })
-    with urllib.request.urlopen(req, timeout=3) as response:
-        body = response.read(16_385)
+    with transfer(urllib.request.urlopen, req, timeout=3) as response:
+        body = transfer(response.read, 16_385)
     if len(body) > 16_384:
         return "", None, {}
     return status_snapshot(json.loads(body))
@@ -241,7 +242,7 @@ class ReleaseHTML(HTMLParser):
 
 
 def read_html(stream):
-    body = stream.read(2_000_001)
+    body = transfer(stream.read, 2_000_001)
     if len(body) > 2_000_000:
         raise ValueError("GitHub release page is too large.")
     page = ReleaseHTML()
@@ -279,8 +280,8 @@ def latest(repo):
         raise ValueError("Set github_repo to owner/repository in launcher_config.json.")
     base = f"https://github.com/{repo}/releases"
     try:
-        with request(f"https://api.github.com/repos/{repo}/releases/latest") as stream:
-            data = json.loads(stream.read(2_000_000))
+        with transfer(request, f"https://api.github.com/repos/{repo}/releases/latest") as stream:
+            data = json.loads(transfer(stream.read, 2_000_000))
         from_html = False
     except urllib.error.HTTPError as error:
         if error.code == 404:

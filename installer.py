@@ -2,6 +2,7 @@
 
 import filecmp
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -16,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import game
+from connection import transfer
 
 
 ASSET = "LeonidaNet.exe"
@@ -27,6 +29,7 @@ RUNNER_ORIGINS = {"Larp": (("github.com", "/larpcity/larp/releases/download/"),
 # GitHub repositories polled for newly published runner builds (auto-update).
 RUNNER_REPOS = {"Larp": "larpcity/larp", "Vodka": "skuza-oss/vodka"}
 MOD_BINARIES = ("dinput8.dll", "Menyoo.asi", "dxgi.dll")
+MENYOO_LATEST = "https://api.github.com/repos/joeplenty/menyoo-dx12/releases/latest"
 BOTH_DLL = Path("bins/both/dxgi.dll")
 
 
@@ -82,7 +85,7 @@ def install_build(title, build, destination, data, player, port, preset, config,
             raise ValueError("Select at least one component to install.")
         root.mkdir(parents=True, exist_ok=True)
         mod_dir = game.safe_target(root, Path("bin")) if (root / "bin" / "larp.exe").is_file() else root
-        install_mod_files(mod_dir, player, port, report, config=config)
+        install_mod_files(mod_dir, player, port, report, config=config, cancel=cancel)
         if fast_spawn and mod_dir != root:
             game.seed_jason_save(game.Game(root, mod_dir / "larp.exe"))
         return root
@@ -103,14 +106,14 @@ def install_build(title, build, destination, data, player, port, preset, config,
         failure = None
         for source in sources:
             try:
-                with urllib.request.urlopen(source, timeout=60) as response, target.open("wb") as out:
+                with transfer(urllib.request.urlopen, source, timeout=60) as response, target.open("wb") as out:
                     if urlsplit(response.geturl()).scheme != "https":
                         raise ValueError("Runner download requires HTTPS.")
                     ensure_active(cancel)
                     size = int(response.headers.get("Content-Length") or 0)
                     count = 0
                     started = time.monotonic()
-                    while block := response.read(1024**2):
+                    while block := transfer(response.read, 1024**2):
                         ensure_active(cancel)
                         out.write(block)
                         count += len(block)
@@ -178,25 +181,58 @@ def sha256_hex(value):
     return value.lower()
 
 
+def official_mod_zip(url):
+    parts = urlsplit(url)
+    return (parts.scheme == "https" and parts.netloc == "github.com" and
+            parts.path.lower().startswith("/joeplenty/menyoo-dx12/releases/download/") and
+            parts.path.lower().endswith(".zip"))
+
+
+def resolve_menyoo(config):
+    """Prefer the official Windows package with verifiable release metadata."""
+    try:
+        with urllib.request.urlopen(MENYOO_LATEST, timeout=6) as response:
+            release = json.loads(response.read(1024 * 1024))
+        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            return config
+        tag = release.get("tag_name")
+        if not isinstance(tag, str) or not tag.strip():
+            return config
+        for asset in release.get("assets") or ():
+            if not isinstance(asset, dict):
+                continue
+            url = asset.get("browser_download_url")
+            if not isinstance(url, str) or not official_mod_zip(url):
+                continue
+            filename = urlsplit(url).path.rsplit("/", 1)[-1]
+            if not re.fullmatch(r"menyoo[-_]dx12.*windows[-_]x64\.zip", filename, re.I):
+                continue
+            digest = asset.get("digest")
+            if not isinstance(digest, str) or not digest.startswith("sha256:"):
+                continue
+            return dict(config, mod_zip_url=url, mod_version=tag.lstrip("vV"),
+                        mod_sha256=sha256_hex(digest[7:]), mod_size=asset.get("size"))
+    except (OSError, ValueError):
+        pass
+    return config
+
+
 def download(config, target, report, cancel=None):
     url = config.get("mod_zip_url", "")
-    parts = urlsplit(url)
-    if (parts.scheme != "https" or parts.netloc != "github.com" or
-            not parts.path.startswith("/joeplenty/menyoo-dx12/releases/download/") or
-            not parts.path.lower().endswith(".zip")):
+    if not official_mod_zip(url):
         raise ValueError("The manifest needs an official Menyoo release ZIP URL.")
     expected = sha256_hex(config.get("mod_sha256"))
     expected_size = config.get("mod_size")
     digest = hashlib.sha256()
     try:
-        with urllib.request.urlopen(url, timeout=30) as stream, target.open("wb") as out:
+        with transfer(urllib.request.urlopen, url, timeout=30) as stream, target.open("wb") as out:
             if urlsplit(stream.geturl()).scheme != "https":
                 raise ValueError("Archive download requires HTTPS.")
             ensure_active(cancel)
             total = expected_size or int(stream.headers.get("Content-Length") or 0)
             count = 0
             started = time.monotonic()
-            while block := stream.read(256 * 1024):
+            while block := transfer(stream.read, 256 * 1024):
                 ensure_active(cancel)
                 count += len(block)
                 if count > 512 * 1024**2:
@@ -265,7 +301,7 @@ def install_mod_files(root, player, port, report, *, config=None, local=None, ca
         else:
             archive = local or Path(tmp) / "menyoo.zip"
             if local is None:
-                download(config, archive, report, cancel=cancel)
+                download(resolve_menyoo(config), archive, report, cancel=cancel)
             report("Reading Menyoo archive…", .74)
             unpack(archive, stage)
         both = game.safe_target(stage, BOTH_DLL).is_file()
@@ -296,7 +332,21 @@ def install_mod_files(root, player, port, report, *, config=None, local=None, ca
             game.atomic_write(dest, data)
             backups[relative] = saved
 
+        removed = {}
         try:
+            ensure_active(cancel)
+            # Missing optional loaders must not survive a change of package.
+            # Payload DLLs are replaced atomically below, preserving overlay chaining.
+            stale = [Path(name) for name in MOD_BINARIES if Path(name) not in payload]
+            stale.extend(path.relative_to(root) for path in root.glob("menyoo*.zip")
+                         if path.is_file() and (local is None or path.resolve() != local.resolve()))
+            for relative in stale:
+                dst = game.safe_target(root, relative)
+                if dst.is_file():
+                    saved = Path(tmp) / "removed" / relative
+                    saved.parent.mkdir(exist_ok=True)
+                    dst.rename(saved)
+                    removed[dst] = saved
             for index, relative in enumerate(payload):
                 src = game.safe_target(stage, proxy if relative == Path("dxgi.dll") else relative)
                 dst = game.safe_target(root, relative)
@@ -328,6 +378,8 @@ def install_mod_files(root, player, port, report, *, config=None, local=None, ca
                     dst.unlink(missing_ok=True)
                 else:
                     game.atomic_write(dst, saved.read_bytes())
+            for dst, saved in removed.items():
+                saved.replace(dst)
             raise
         return backup_dir
 

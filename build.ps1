@@ -36,6 +36,11 @@ if ($ControlDir) {
         Copy-Item -LiteralPath (Join-Path $root $file) -Destination $control.FullName -Force
     }
     Copy-Item -LiteralPath (Join-Path $root 'HOST_GUIDE.md') -Destination (Join-Path $control.FullName 'SERVER_COMMANDS.txt') -Force
+    $socialDir = Join-Path $control.FullName 'deploy_vps'
+    [IO.Directory]::CreateDirectory($socialDir) | Out-Null
+    foreach ($file in 'deploy-social.ps1','setup.sh','social_server.py','leonidanet-social.service') {
+        Copy-Item -LiteralPath (Join-Path (Join-Path $root 'deploy_vps') $file) -Destination $socialDir -Force
+    }
 }
 $hash = Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root "LeonidaNet.exe")
 Write-Host "LeonidaNet.exe SHA-256: $($hash.Hash.ToLowerInvariant())"

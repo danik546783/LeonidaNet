@@ -100,8 +100,10 @@ def preferences():
         defaults.update(stored)
         if defaults["larp_preset"] not in tuple(LARP_PRESETS):
             defaults["larp_preset"] = "series-s"
-        if not all(isinstance(defaults[k], str) for k in ("nickname", "game_folder", "github_repo")):
-            raise ValueError("Nickname, game folder and GitHub repository must be text.")
+        if not isinstance(defaults["nickname"], str):
+            defaults["nickname"] = ""
+        if not all(isinstance(defaults[k], str) for k in ("game_folder", "github_repo")):
+            raise ValueError("Game folder and GitHub repository must be text.")
         if FOOTER_URLS.keys() - stored.keys():
             save_preferences(defaults)
     return defaults
@@ -526,7 +528,7 @@ def launch(game, player, port, preset=None, *, fast_spawn=False):
         cmd = str(Path(os.environ["SystemRoot"]) / "System32/cmd.exe")
         script = str(target.relative_to(game.folder))
         if re.fullmatch(r"[\w.\\-]+", script):
-            args = [cmd, "/d", "/c", script]
+            args = [cmd, "/d", "/c", ".\\" + script]
         else:
             # Expand the path once inside quotes so cmd treats shell characters literally.
             env = {**os.environ, "LEONIDANET_SCRIPT": str(target)}

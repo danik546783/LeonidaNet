@@ -11,6 +11,42 @@ if [[ ${EUID} -ne 0 ]]; then
   exec sudo -- bash "$0" "$@"
 fi
 
+install_social() {
+  command -v ufw >/dev/null && command -v python3 >/dev/null && command -v snap >/dev/null || {
+    apt-get update && apt-get install -y ufw python3 snapd
+  }
+  ufw allow 22/tcp >/dev/null
+  ufw allow 80/tcp >/dev/null  # ACME HTTP-01 renewal
+  ufw allow 27025/tcp >/dev/null
+  ufw status | grep -q '^Status: active' || ufw --force enable
+  [[ -x /snap/bin/certbot ]] || snap install --classic certbot
+  install -d -m 700 /etc/leonidanet
+  touch /etc/leonidanet/creator.sha256
+  if [[ -n ${1:-} ]]; then
+    [[ $1 =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid creator digest"; return 1; }
+    if [[ -s /etc/leonidanet/creator.sha256 && $(cat /etc/leonidanet/creator.sha256) != "$1" ]]; then
+      echo "Creator digest differs from the enrolled key." >&2
+      return 1
+    fi
+    printf '%s\n' "$1" > /etc/leonidanet/creator.sha256
+  fi
+  /snap/bin/certbot certonly --standalone --ip-address 169.40.37.158 --preferred-profile shortlived \
+    --cert-name leonidanet-social --non-interactive --agree-tos --register-unsafely-without-email --keep-until-expiring
+  install -d /etc/letsencrypt/renewal-hooks/deploy
+  printf '%s\n' '#!/bin/sh' 'if [ "$RENEWED_LINEAGE" = /etc/letsencrypt/live/leonidanet-social ]; then systemctl restart leonidanet-social; fi' \
+    > /etc/letsencrypt/renewal-hooks/deploy/leonidanet-social
+  chmod 755 /etc/letsencrypt/renewal-hooks/deploy/leonidanet-social
+  install -m 644 leonidanet-social.service /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl enable leonidanet-social.service
+  systemctl restart leonidanet-social.service
+  sleep 1
+  systemctl is-active --quiet leonidanet-social.service
+}
+if [[ ${1:-} == --social-only ]]; then
+  install_social "${2:-}"
+  exit
+fi
 PORTS=(27019 27020 27021)
 
 # 1. Retire the previous Playit-era setup (screen sessions and old units).
@@ -67,4 +103,5 @@ for unit in "${units[@]}"; do
   echo "${unit}: ${state}"
   [[ "$state" == active ]] || failed=1
 done
+install_social
 exit "$failed"

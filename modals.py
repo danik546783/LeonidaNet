@@ -56,7 +56,11 @@ class Modal(Toplevel):
         self.unmap_binding = None
         self.dismissed = False
         self.bind("<Escape>", lambda _: self.destroy())
-        self.bind("<ButtonPress-1>", self.outside_click, add="+")
+        # A grab redirects outside clicks to the popup itself. A child's command
+        # can destroy the popup before Tk reaches the toplevel binding.
+        self.bind("<ButtonPress-1>", self.outside_click)
+        script = self.bind("<ButtonPress-1>")
+        self.bind("<ButtonPress-1>", f'if {{"%W" eq "{self}"}} {{\n{script}\n}}')
         self.protocol("WM_DELETE_WINDOW", self.destroy)
 
     def outside_click(self, event):
@@ -136,7 +140,7 @@ class RequiredModal(Modal):
         self.completed = False
         # Replace the dismissive bindings installed by Modal.
         self.bind("<Escape>", lambda _: "break")
-        self.bind("<ButtonPress-1>", lambda _: "break")
+        self.unbind("<ButtonPress-1>")
         self.protocol("WM_DELETE_WINDOW", lambda: None)
 
     def destroy(self):

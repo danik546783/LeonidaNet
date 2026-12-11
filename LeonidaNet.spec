@@ -6,6 +6,7 @@ root = Path(SPECPATH)
 a = Analysis([str(root / "launcher.py")], pathex=[str(root)], binaries=[],
              datas=[(str(root / "leonida.ico"), "."), (str(root / "manifest.json"), "."),
                     (str(root / "assets" / "logo.png"), "assets"),
+                    (str(root / "assets" / "banner.png"), "assets"),
                     (str(root / "jason_house_save"), "jason_house_save")] + collect_data_files("customtkinter"))
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="LeonidaNet",

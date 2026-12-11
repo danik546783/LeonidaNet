@@ -23,14 +23,17 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from smoke import startup_popup
+from smoke import startup_popup, submit_nickname
 import host_metrics
 import relay_monitor
 import modals
 import launcher as app
 import installer
+import maintenance
 import game
 import network
+import social_client
+from connection import OFFLINE
 
 
 def close_test_window(window):
@@ -55,6 +58,9 @@ class LauncherModalTests(unittest.TestCase):
         with patch.object(app.Launcher, "start"):
             window = app.Launcher(dict(nickname="QA", game_folder="", language="en"))
             self.addCleanup(close_test_window, window)
+            window.update()
+            self.assertIsNone(window.grab_current())
+            window.support_popup()
             popup = startup_popup(window)
             self.assertIsInstance(popup, app.Modal)
             self.assertTrue(popup.winfo_viewable())
@@ -89,6 +95,8 @@ class LauncherModalTests(unittest.TestCase):
 
     def test_native_close_during_modal_and_busy_worker(self):
         window = app.Launcher(dict(nickname="QA", game_folder=""), start_services=False)
+        window.update()
+        window.support_popup()
         startup_popup(window)
         release = threading.Event()
         started = threading.Event()
@@ -116,6 +124,8 @@ class LauncherModalTests(unittest.TestCase):
     def test_center_input_and_cleanup(self):
         window = app.Launcher(dict(nickname="QA", game_folder="", language="en"), start_services=False)
         self.addCleanup(close_test_window, window)
+        window.update()
+        window.support_popup()
         popup = startup_popup(window)
         self.assertIsInstance(popup, app.Modal)
 
@@ -232,23 +242,42 @@ class Fixture(unittest.TestCase):
         self.game = game.locate(self.folder)
 
     def test_settings_survive_reopening_launcher(self):
-        with patch.object(game, "PREFERENCES", self.root / "launcher_config.json"):
+        with patch.object(game, "PREFERENCES", self.root / "launcher_config.json"), patch("social_client.confirm_nickname"):
             for attempt in range(2):
                 window = app.Launcher(dict(game.preferences(), language="en"), start_services=False)
                 try:
-                    popup = startup_popup(window)
-                    self.assertIsInstance(popup, app.Modal)
-                    self.assertTrue(popup.winfo_viewable())
-                    popup.event_generate("<Escape>")
+                    if attempt == 0:
+                        popup = startup_popup(window)
+                        self.assertIsInstance(popup, app.RequiredModal)
+                        popup.event_generate("<Escape>")
+                        popup.tk.call(popup.protocol("WM_DELETE_WINDOW"))
+                        submit_nickname(popup, "[Admin]QA")
+                        self.assertIs(window.grab_current(), popup)
+                        with patch.object(game, "save_preferences", side_effect=OSError("disk full")):
+                            submit_nickname(popup, "Valid")
+                        self.assertIs(window.grab_current(), popup)
+                        submit_nickname(popup, "Saved_QA")
                     window.update()
                     self.assertIsNone(window.grab_current())
-                    page = window.tabs.tab("Settings")
-                    switches = [w for w in page.winfo_children() if isinstance(w, app.ctk.CTkSwitch)]
-                    minimize = next(w for w in page.winfo_children() if w.cget("text") == "Minimize")
+                    for key in ("install", "play", "settings"):
+                        window.navigation[key].invoke()
+                        window.update()
+                        self.assertEqual([k for k, p in window.pages.items() if p.winfo_ismapped()], [key])
+                    page = window.pages["settings"]
+                    def descendants(widget):
+                        for child in widget.winfo_children():
+                            yield child
+                            yield from descendants(child)
+                    switches = [w for w in descendants(page) if isinstance(w, app.ctk.CTkSwitch)]
+                    self.assertEqual(len(switches), 3)
+                    minimize = next(w for w in descendants(page) if isinstance(w, app.ctk.CTkRadioButton)
+                                    and w.cget("text") == "Minimize")
                     for switch in switches:
+                        auto_copy = switch.cget("text") == "Auto-copy the active room code on Play"
                         if attempt == 0:
+                            self.assertEqual(switch.get(), "on" if auto_copy else "off")
                             switch.toggle()
-                        self.assertEqual(switch.get(), "on")
+                        self.assertEqual(switch.get(), "off" if auto_copy else "on")
                     if attempt == 0:
                         minimize.invoke()
                         window.nickname.set("Saved_QA")
@@ -264,6 +293,103 @@ class Fixture(unittest.TestCase):
             settings = game.preferences()
             self.assertTrue(all(settings[k] for k in ("fast_spawn", "notify_players")))
             self.assertEqual(settings["after_launch"], "minimize")
+
+    def test_save_snapshot_restore_and_recovery(self):
+        profile = self.folder / game.SAVE_PROFILE
+        slot = profile / "slot" / "0"
+        slot.parent.mkdir(parents=True)
+        slot.write_bytes(b"first")
+        with patch.object(game, "PREFERENCES", self.root / "private" / "launcher_config.json"):
+            backup = maintenance.manage_saves(self.game)
+            self.assertEqual((backup / "profile/slot/0").read_bytes(), b"first")
+            slot.write_bytes(b"second")
+            (profile / "extra").touch()
+            maintenance.manage_saves(self.game, backup)
+            self.assertEqual(slot.read_bytes(), b"first")
+            self.assertFalse((profile / "extra").exists())
+            previous, = set(backup.parent.iterdir()) - {backup}
+            self.assertEqual((previous / "profile/slot/0").read_bytes(), b"second")
+            self.assertTrue((previous / "profile/extra").is_file())
+            with self.assertRaises(ValueError):
+                maintenance.manage_saves(self.game, self.root)
+            with patch.object(maintenance.shutil, "copytree", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    maintenance.manage_saves(self.game, backup)
+            self.assertEqual(slot.read_bytes(), b"first")
+
+    def test_diagnostics_only_report_public_fields(self):
+        for name in ("account.key", "creator.key"):
+            (self.folder / name).write_text("private-content")
+        (self.folder / "dxgi.dll").write_bytes(b"truncated")
+        shutil.copyfile(sys.executable, self.exe)
+        with patch.object(network, "direct_status", side_effect=[(1, ("SECRET",)), None, (0, ())]) as probe:
+            report = maintenance.support_report(app.VERSION, self.folder)
+        self.assertEqual([call.args[0] for call in probe.call_args_list], list(game.DEFAULT_RELAYS))
+        for public in (app.VERSION, "EXE запуска: OK", "dxgi.dll: повреждён", "Menyoo.asi: отсутствует",
+                       "27019", "27020 — нет ответа", "27021"):
+            self.assertIn(public, report)
+        for private in (str(self.folder), "account.key", "creator.key", "private-content", "SECRET"):
+            self.assertNotIn(private, report)
+        self.exe.unlink()
+        with patch.object(network, "direct_status", return_value=None):
+            self.assertIn("отсутствует файл запуска", maintenance.support_report(app.VERSION, self.folder))
+
+    def test_invalid_stored_nickname_requires_confirmation(self):
+        prefs = self.root / "launcher_config.json"
+        with patch.object(game, "PREFERENCES", prefs):
+            for value in (None, "Админ", "Admin"):
+                game.save_preferences(dict(game.preferences(), nickname=value))
+                window = app.Launcher(game.preferences(), start_services=False)
+                try:
+                    popup = startup_popup(window)
+                    self.assertIsInstance(popup, app.RequiredModal)
+                finally:
+                    window.close()
+
+    def test_offline_nickname_is_session_only_and_singleplayer_works(self):
+        prefs = self.root / "private" / "prefs.json"
+        with patch.object(game, "PREFERENCES", prefs), patch("urllib.request.OpenerDirector.open",
+                                                             side_effect=socket.gaierror("DNS failed")):
+            window = app.Launcher(dict(game.preferences(), game_folder=str(self.folder)), start_services=False)
+            self.addCleanup(close_test_window, window)
+            submit_nickname(startup_popup(window), "LocalQA")
+            self.assertEqual(window.notice.cget("text"), OFFLINE)
+            self.assertEqual(window.settings["nickname"], "")
+            self.assertFalse(window.save(online=True))
+            self.assertEqual(game.preferences()["nickname"], "")
+            with patch.object(window, "operation", side_effect=lambda _, work, done: work()), patch.object(game, "launch") as launch:
+                window.play()
+            self.assertEqual(launch.call_args.args[1:3], ("LocalQA", None))
+
+    def test_refused_rename_keeps_preferences(self):
+        with patch.object(game, "PREFERENCES", self.root / "prefs.json"):
+            settings = dict(game.preferences(), nickname="Old")
+            game.save_preferences(settings)
+            window = app.Launcher(settings, start_services=False)
+            self.addCleanup(close_test_window, window)
+            window.nickname.set("Taken")
+            message = "Этот ник уже занят другим игроком"
+            with patch.object(social_client, "confirm_nickname", side_effect=social_client.SocialError(message)):
+                self.assertFalse(window.save(sync=True))
+            self.assertEqual(window.notice.cget("text"), message)
+            self.assertEqual(game.preferences()["nickname"], "Old")
+
+    def test_network_errors_in_downloads_manifest_and_friends(self):
+        data = self.root / "data"
+        data.mkdir()
+        (data / "game_scarlett_master.exe").touch()
+        config = json.loads(Path(installer.__file__).with_name("manifest.json").read_text())
+        build = next(r for r in config["runners"] if r["title"] == "Vodka")["builds"][0]
+        for error in (socket.gaierror("DNS"), urllib.error.URLError("offline"), TimeoutError(), OSError("down")):
+            with self.subTest(error=type(error)), patch("urllib.request.urlopen", side_effect=error), patch(
+                    "urllib.request.OpenerDirector.open", side_effect=error):
+                for operation in (network.manifest, lambda: social_client.friends({}),
+                                  lambda: installer.download(config, self.root / "mod.zip", lambda *_: None),
+                                  lambda: installer.install_build("Vodka", build, self.root, data, "QA", 27019,
+                                                                 "series-s", config, lambda *_: None)):
+                    with self.assertRaises(ConnectionError) as caught:
+                        operation()
+                    self.assertEqual(str(caught.exception), OFFLINE)
 
     def test_staff_key_and_ascii(self):
         with patch.object(game, "PREFERENCES", self.root / "launcher_config.json"):
@@ -425,6 +551,8 @@ class Fixture(unittest.TestCase):
         config = dict(mod_zip_url=mod_url, mod_sha256=hashlib.sha256(mod).hexdigest())
 
         def stream(url, **kwargs):
+            if url == installer.MENYOO_LATEST:
+                raise OSError("offline")
             response = io.BytesIO({runner_url: runner, mod_url: mod}[url])
             response.geturl = lambda: url
             response.headers = {}
@@ -459,7 +587,7 @@ class Fixture(unittest.TestCase):
         data.mkdir()
         (data / "game_scarlett_master.exe").touch()
         with patch.object(game, "PREFERENCES", self.root / "prefs/launcher_config.json"):
-            window = app.Launcher(dict(game.preferences(), language="en"), start_services=False)
+            window = app.Launcher(dict(game.preferences(), nickname="QA", language="en"), start_services=False)
             try:
                 window.install_folder.set(str(base))
                 self.assertEqual(Path(window.install_target.get()), base / "Larp")
@@ -496,6 +624,39 @@ class Fixture(unittest.TestCase):
         self.assertEqual(path.read_bytes(), expected)
         game.patch_coop(self.game, "New", 27020)
         self.assertEqual(path.read_bytes(), expected)
+
+    def test_menyoo_cleanup_after_archive_validation(self):
+        source = self.folder / "Menyoo-current.zip"
+        with zipfile.ZipFile(source, "w") as archive:
+            archive.writestr("dxgi.dll", b"new")
+            archive.writestr(game.INI.as_posix(), b"[coop]")
+        stale = ["Menyoo.asi", "dinput8.dll", "menyoo-old.zip"]
+        for name in stale + ["dxgi.dll", "unrelated.zip"]:
+            (self.folder / name).write_bytes(b"old menyooConfig.ini")
+        with self.assertRaises(RuntimeError):
+            def interrupt(msg, progress):
+                if msg.startswith("Installing"):
+                    raise RuntimeError("interrupted")
+            installer.install(self.game, "QA", 27019, interrupt, local=source)
+        self.assertTrue(all((self.folder / name).is_file() for name in stale))
+        installer.install(self.game, "QA", 27019, lambda *_: None, local=source)
+        self.assertTrue(all(not (self.folder / name).exists() for name in stale))
+        self.assertEqual((self.folder / "dxgi.dll").read_bytes(), b"new")
+        self.assertTrue(source.is_file() and (self.folder / "unrelated.zip").is_file())
+
+    def test_menyoo_latest_and_manifest_fallback(self):
+        config = {"mod_version": "3.6.0", "mod_sha256": "1" * 64}
+        url = "https://github.com/joeplenty/menyoo-dx12/releases/download/v4/Menyoo-DX12-v4-Windows-x64.zip"
+        asset = dict(browser_download_url=url, digest="sha256:" + "2" * 64, size=456)
+        release = dict(tag_name="v4", assets=[dict(asset, browser_download_url="https://other.invalid/file.zip"), asset])
+        with patch("installer.urllib.request.urlopen", return_value=io.BytesIO(json.dumps(release).encode())) as get:
+            result = installer.resolve_menyoo(config)
+        self.assertEqual(get.call_args.args, (installer.MENYOO_LATEST,))
+        self.assertEqual(result, dict(mod_version="4", mod_zip_url=url, mod_sha256="2"*64, mod_size=456))
+        for response in (b"{}", b"invalid json", OSError("offline")):
+            with patch("installer.urllib.request.urlopen", side_effect=response if isinstance(response, OSError)
+                       else lambda *_args, **_kw: io.BytesIO(response)):
+                self.assertEqual(installer.resolve_menyoo(config), config)
 
     def test_restore_and_launch(self):
         (self.folder / "dxgi.dll").write_bytes(b"existing overlay")
@@ -596,7 +757,7 @@ class Fixture(unittest.TestCase):
         args = popen.call_args.args[0]
         self.assertEqual(len(args), 4)
         self.assertTrue(args[0].lower().endswith("cmd.exe"))
-        self.assertEqual(args[1:], ["/d", "/c", "series-s.cmd"])
+        self.assertEqual(args[1:], ["/d", "/c", r".\series-s.cmd"])
         self.assertEqual(popen.call_args.kwargs["cwd"], folder)
         self.assertIn("player_name = QA", ini.read_text(encoding="utf-8"))
 
@@ -928,7 +1089,7 @@ class RunnerFeedTests(unittest.TestCase):
 
     def test_download_window_lists_larp_and_vodka(self):
         with patch.object(game, "PREFERENCES", self.root / "prefs/launcher_config.json"):
-            window = app.Launcher(dict(game.preferences(), language="en"), start_services=False)
+            window = app.Launcher(dict(game.preferences(), nickname="QA", language="en"), start_services=False)
         self.addCleanup(close_test_window, window)
         # The bundled manifest feeds the Download window: Larp + Vodka, never Darner.
         self.assertEqual(list(window.runner_menu.cget("values")), ["Larp", "Vodka"])
@@ -1109,8 +1270,7 @@ class DownloadCancelTests(unittest.TestCase):
     def test_stop_button_cancels_running_download(self):
         window = app.Launcher(dict(nickname="QA", game_folder="", language="ru"), start_services=False)
         self.addCleanup(close_test_window, window)
-        popup = startup_popup(window)
-        popup.event_generate("<Escape>")
+        window.navigate("install")
         window.update()
         self.assertIsNone(window.grab_current())
         # The stop button stays hidden until a download starts; the VPN hint is always visible.
