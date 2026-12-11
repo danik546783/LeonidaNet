@@ -16,6 +16,7 @@ import threading
 import time
 import unittest
 import urllib.error
+from urllib.parse import urlsplit
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -345,6 +346,30 @@ class Fixture(unittest.TestCase):
         entry.update(players=3, observed_at=time.time()-100)
         self.assertEqual(network.status_snapshot({"relays":[entry]})[2][relay.address], ((), None))
 
+    def test_direct_card_staleness_and_ordering(self):
+        window = app.Launcher(dict(nickname="QA", game_folder="", language="en"), start_services=False)
+        self.addCleanup(close_test_window, window)
+        window.poll_id = 1
+        relay = window.relays[0]
+        card = window.cards[relay]
+        with patch.object(app.time, "monotonic", return_value=100) as clock:
+            window.direct_result(relay, 1, (0, ()))
+            self.assertIn("0/15", card.cget("text"))
+            window.direct_result(relay, 3, (2, ("ABC123",)))
+            window.direct_result(relay, 2, (0, ()))
+            clock.return_value = 104
+            window.direct_result(relay, 4, None)
+            self.assertIn("2/15 (4s)", card.cget("text"))
+            self.assertEqual(window.active_code(relay), "ABC123")
+            for seq in (5, 6):
+                window.direct_result(relay, seq, None)
+            self.assertIn("—/15", card.cget("text"))
+            self.assertFalse(window.active_code(relay))
+            window.direct_result(relay, 7, (1, ("ABC123",)))
+            clock.return_value += 8
+            window.direct_result(relay, 8, None)
+            self.assertIn("—/15", card.cget("text"))
+
     def test_jason_save_seeds_once(self):
         profile = self.folder / game.SAVE_PROFILE
         engine = self.folder / "bin/larp.exe"
@@ -384,7 +409,7 @@ class Fixture(unittest.TestCase):
         data = self.root / "data"
         data.mkdir()
         (data / "game_scarlett_master.exe").touch()
-        runner_url = "https://github.com/larpcity/larp/releases/download/v1/test.zip"
+        runner_url = "https://git.larpcity.xyz/larpcity/larp/releases/download/v1/test.zip"
         mod_url = "https://github.com/joeplenty/menyoo-dx12/releases/download/v1/test.zip"
 
         def archive(files):
@@ -438,14 +463,17 @@ class Fixture(unittest.TestCase):
             try:
                 window.install_folder.set(str(base))
                 self.assertEqual(Path(window.install_target.get()), base / "Larp")
-                window.runner_menu.set("Darner")
-                window.choose_runner("Darner")
-                expected = base / "Darner"
+                window.runner_menu.set("Vodka")
+                window.choose_runner("Vodka")
+                expected = base / "Vodka"
                 self.assertEqual(Path(window.install_target.get()), expected)
                 window.data_folder.set(str(data))
                 window.mod_check.deselect()
                 url = window.builds[window.build_menu.get()]["url"]
-                response = io.BytesIO(b"fixture runner")
+                buffer = io.BytesIO()
+                with zipfile.ZipFile(buffer, "w") as bundle:
+                    bundle.writestr("vodka.exe", b"fixture runner")
+                response = io.BytesIO(buffer.getvalue())
                 response.geturl = lambda: url
                 response.headers = {}
                 with patch("installer.urllib.request.urlopen", return_value=response), patch.object(
@@ -453,7 +481,7 @@ class Fixture(unittest.TestCase):
                     window.install_build()
                 self.assertEqual(window.folder.get(), str(expected))
                 self.assertEqual(game.preferences()["game_folder"], str(expected))
-                self.assertEqual(window.locate_game().exe, expected / "darner.exe")
+                self.assertEqual(window.locate_game().exe, expected / "vodka.exe")
                 self.assertEqual(list(base.iterdir()), [expected])
             finally:
                 close_test_window(window)
@@ -625,6 +653,9 @@ class Fixture(unittest.TestCase):
         try:
             self.assertTrue(ready.wait(5))
             self.assertFalse(errors, errors)
+            endpoint = game.Relay("Test", "127.0.0.1", port)
+            for seq in range(3):
+                self.assertEqual(network.direct_status(endpoint, seq), (0, ()))
             with socket.socket(type=socket.SOCK_DGRAM) as host, socket.socket(type=socket.SOCK_DGRAM) as guest:
                 for client in (host, guest):
                     client.settimeout(3)
@@ -634,6 +665,7 @@ class Fixture(unittest.TestCase):
                     reply = receive(host, 2)
                     self.assertEqual(int.from_bytes(reply[18:20], "little"), host.getsockname()[1])
                 room = reply[8:14]
+                self.assertEqual(network.direct_status(endpoint, 4), (1, (room.decode(),)))
                 wait_count(1)
                 self.assertEqual(samples[-1][123][0], room.decode())
                 send(guest, 3, room + struct.pack("<BBIHH", 1, 0, 456, 0, 0))
@@ -644,6 +676,7 @@ class Fixture(unittest.TestCase):
                 for client, peer in ((guest, 456), (host, 123)):
                     send(client, 8, room + struct.pack("<HI", 0, peer))
                 wait_count(0)
+                self.assertEqual(network.direct_status(endpoint, 5), (0, ()))
         finally:
             stop.set()
             worker.join(6)
@@ -786,6 +819,148 @@ class Fixture(unittest.TestCase):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+
+
+class RunnerFeedTests(unittest.TestCase):
+    """Release-URL validation and the Download window runner list (Larp/Vodka)."""
+
+    def setUp(self):
+        gc.collect()  # Finalize previous Tk fixtures on the UI thread before starting workers.
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_runner_release_url_validation(self):
+        good = {"Larp": ("https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-windows-FULL.zip",
+                         "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-amd-windows-amd-FULL.zip",
+                         "https://git.larpcity.xyz/larpcity/larp/releases/download/v1.2.4/larp-v1.2.4-windows-FULL.zip"),
+                "Vodka": ("https://github.com/skuza-oss/vodka/releases/download/v0.5.5/vodka-win64.zip",
+                          "https://git.gtahub.st/skuza/vodka/releases/download/v0.5.5/vodka-win64.zip")}
+        for title, urls in good.items():
+            for url in urls:
+                with self.subTest(title=title, url=url):
+                    self.assertTrue(installer.runner_url_ok(title, url))
+        bad = ("https://portwatch.xyz/larpcity/larp/releases/download/v1/larp.zip",  # aggregator, not a host
+               "https://github.com/someone-else/larp/releases/download/v1/larp.zip",  # foreign repo
+               "https://git.larpcity.xyz/other/larp/releases/download/v1/larp.zip",
+               "http://git.larpcity.xyz/larpcity/larp/releases/download/v1/larp.zip",
+               "https://git.larpcity.xyz/larpcity/larp/releases/download/v1/larp.exe",
+               "https://evil.example/larpcity/larp/releases/download/v1/larp.zip",
+               "not a url")
+        for title in ("Larp", "Vodka"):
+            for url in bad:
+                with self.subTest(title=title, url=url):
+                    self.assertFalse(installer.runner_url_ok(title, url))
+        # A Larp URL is never a valid Vodka build and vice versa.
+        self.assertFalse(installer.runner_url_ok("Vodka",
+                         "https://git.larpcity.xyz/larpcity/larp/releases/download/v1.3.0/larp.zip"))
+        self.assertFalse(installer.runner_url_ok("Larp",
+                         "https://github.com/skuza-oss/vodka/releases/download/v0.5.5/vodka-win64.zip"))
+        self.assertFalse(installer.runner_url_ok("Darner",
+                         "https://git.gtahub.st/TrustNo1/Darner/releases/download/v1/darner.exe"))
+
+    def test_bundled_manifest_urls_are_valid(self):
+        manifest = json.loads(Path(app.__file__).with_name("manifest.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual([runner["title"] for runner in manifest["runners"]], ["Larp", "Vodka", "CNF"])
+        self.assertEqual(urlsplit(manifest["game_build_url"]).netloc, "github.com")
+        hosts = {"Larp": {"github.com", "git.larpcity.xyz"}, "Vodka": {"github.com", "git.gtahub.st"},
+                 "CNF": {"git.gtahub.st"}}
+        for runner in manifest["runners"]:
+            for build in runner["builds"]:
+                self.assertIn(urlsplit(build["url"]).netloc, hosts[runner["title"]], build["url"])
+                if runner["title"] in ("Larp", "Vodka"):
+                    self.assertTrue(installer.runner_url_ok(runner["title"], build["url"]), build["url"])
+                    if build.get("fallback_url"):
+                        self.assertTrue(installer.runner_url_ok(runner["title"], build["fallback_url"]))
+
+    def test_download_window_lists_larp_and_vodka(self):
+        with patch.object(game, "PREFERENCES", self.root / "prefs/launcher_config.json"):
+            window = app.Launcher(dict(game.preferences(), language="en"), start_services=False)
+        self.addCleanup(close_test_window, window)
+        # The bundled manifest feeds the Download window: Larp + Vodka, never Darner.
+        self.assertEqual(list(window.runner_menu.cget("values")), ["Larp", "Vodka"])
+        self.assertEqual(list(window.build_menu.cget("values")),
+                         ["v1.3.0 · NVIDIA", "v1.3.0 · AMD", "v1.2.4 · NVIDIA", "v1.2.4 · AMD"])
+        for build in window.builds.values():
+            self.assertTrue(installer.runner_url_ok("Larp", build["url"]), build["url"])
+            self.assertTrue(build["url"].startswith("https://github.com/larpcity/larp/"), build["url"])
+            self.assertTrue(build.get("fallback_url", "").startswith("https://git.larpcity.xyz/larpcity/larp/"))
+        # A stale remote feed (invalid hosts + Darner) must be ignored entirely.
+        stale = {"runners": [
+            {"title": "Larp", "builds": [{"version": "v1.2.4",
+                                          "url": "https://portwatch.xyz/larpcity/larp/releases/download/v1.2.4/larp.zip"}]},
+            {"title": "Darner", "builds": [{"version": "v1",
+                                            "url": "https://git.gtahub.st/TrustNo1/Darner/releases/download/v1/darner.exe"}]}]}
+        window.set_links(stale)
+        self.assertEqual(list(window.runner_menu.cget("values")), ["Larp", "Vodka"])
+        for build in window.builds.values():
+            self.assertTrue(installer.runner_url_ok("Larp", build["url"]), build["url"])
+        window.runner_menu.set("Vodka")
+        window.choose_runner("Vodka")
+        self.assertEqual(list(window.build_menu.cget("values")), ["v0.5.5"])
+        self.assertTrue(window.builds["v0.5.5"]["url"].startswith("https://github.com/skuza-oss/vodka/"))
+        self.assertTrue(window.builds["v0.5.5"].get("fallback_url", "").startswith("https://git.gtahub.st/skuza/vodka/"))
+        # A valid remote feed merges into the bundled list: the new build is
+        # added and every older bundled build is kept (auto-update, no removals).
+        window.set_links({"runners": [{"title": "Larp", "builds": [
+            {"version": "v9.9.9", "platform": "NVIDIA",
+             "url": "https://git.larpcity.xyz/larpcity/larp/releases/download/v9.9.9/larp-v9.9.9-windows-FULL.zip"}]}]})
+        self.assertEqual(list(window.runner_menu.cget("values")), ["Larp", "Vodka"])
+        window.runner_menu.set("Larp")
+        window.choose_runner("Larp")
+        self.assertEqual(list(window.build_menu.cget("values")),
+                         ["v1.3.0 · NVIDIA", "v1.3.0 · AMD", "v1.2.4 · NVIDIA", "v1.2.4 · AMD", "v9.9.9 · NVIDIA"])
+        self.assertTrue(window.builds["v9.9.9 · NVIDIA"]["url"].startswith(
+            "https://git.larpcity.xyz/larpcity/larp/releases/download/v9.9.9/"))
+        # A release-feed update adds a new Vodka build on top and keeps v0.5.5.
+        window.runner_menu.set("Vodka")
+        window.choose_runner("Vodka")
+        window.merge_releases({"Vodka": [{"version": "v0.6.0", "platform": "",
+                                          "url": "https://github.com/skuza-oss/vodka/releases/download/v0.6.0/vodka-win64.zip"}]})
+        self.assertEqual(list(window.build_menu.cget("values")), ["v0.6.0", "v0.5.5"])
+        self.assertTrue(window.builds["v0.5.5"]["url"].startswith("https://github.com/skuza-oss/vodka/"))
+        # A release feed without new builds must not touch the menus.
+        window.merge_releases({"Vodka": []})
+        self.assertEqual(list(window.build_menu.cget("values")), ["v0.6.0", "v0.5.5"])
+
+    def test_runner_releases_auto_update_feed(self):
+        releases = [
+            {"tag_name": "v0.6.0", "draft": False, "prerelease": False, "assets": [
+                {"name": "vodka-win64.zip",
+                 "browser_download_url": "https://github.com/skuza-oss/vodka/releases/download/v0.6.0/vodka-win64.zip"},
+                {"name": "vodka-win64.zip.sha256",
+                 "browser_download_url": "https://github.com/skuza-oss/vodka/releases/download/v0.6.0/vodka-win64.zip.sha256"}]},
+            {"tag_name": "v0.7.0-rc1", "prerelease": True, "assets": []},
+            {"tag_name": "v0.8.0", "draft": True, "assets": []},
+            {"tag_name": "v0.9.0", "assets": [
+                {"name": "evil.exe", "browser_download_url": "https://github.com/skuza-oss/vodka/releases/download/v0.9.0/evil.exe"},
+                {"name": "bad.zip", "browser_download_url": "https://portwatch.xyz/v0.9.0/bad.zip"}]},
+        ]
+        with patch("network.request", return_value=io.BytesIO(json.dumps(releases).encode())) as fetch:
+            builds = network.runner_releases("skuza-oss/vodka", "Vodka")
+        fetch.assert_called_once_with("https://api.github.com/repos/skuza-oss/vodka/releases?per_page=30")
+        # Drafts, prereleases, non-ZIP and unapproved-host assets are filtered out.
+        self.assertEqual(builds, [{"version": "v0.6.0", "platform": "",
+                                   "url": "https://github.com/skuza-oss/vodka/releases/download/v0.6.0/vodka-win64.zip"}])
+        # Larp asset naming: "amd" marks the AMD build, plain Windows builds are NVIDIA.
+        # Linux and UPDATE delta assets are excluded (Windows-only launcher).
+        larp = [{"tag_name": "v1.4.0", "assets": [
+            {"name": "larp-v1.4.0-windows-FULL.zip",
+             "browser_download_url": "https://github.com/larpcity/larp/releases/download/v1.4.0/larp-v1.4.0-windows-FULL.zip"},
+            {"name": "larp-v1.4.0-amd-windows-amd-FULL.zip",
+             "browser_download_url": "https://github.com/larpcity/larp/releases/download/v1.4.0/larp-v1.4.0-amd-windows-amd-FULL.zip"},
+            {"name": "larp-v1.4.0-windows-UPDATE.zip",
+             "browser_download_url": "https://github.com/larpcity/larp/releases/download/v1.4.0/larp-v1.4.0-windows-UPDATE.zip"},
+            {"name": "larp-v1.4.0-linux-linux-FULL.zip",
+             "browser_download_url": "https://github.com/larpcity/larp/releases/download/v1.4.0/larp-v1.4.0-linux-linux-FULL.zip"}]}]
+        with patch("network.request", return_value=io.BytesIO(json.dumps(larp).encode())):
+            builds = network.runner_releases("larpcity/larp", "Larp")
+        self.assertEqual([(b["version"], b["platform"]) for b in builds],
+                         [("v1.4.0", "NVIDIA"), ("v1.4.0", "AMD")])
+        # A failing GitHub API call or a malformed repo degrades silently.
+        with patch("network.request", side_effect=urllib.error.URLError("offline")):
+            self.assertEqual(network.runner_releases("skuza-oss/vodka", "Vodka"), [])
+        self.assertEqual(network.runner_releases("not a repo", "Vodka"), [])
 
 
 if __name__ == "__main__":

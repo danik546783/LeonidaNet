@@ -1,5 +1,6 @@
 """User-mode UDP front end for the bundled IPv4 MYRL relay."""
 
+import json
 import selectors
 import socket
 import struct
@@ -10,6 +11,8 @@ from dataclasses import dataclass
 
 
 PEER_TIMEOUT = 25
+STATUS_MAGIC = b'LNET_STAT'
+STATUS_QUERY = struct.Struct('!9sQ')
 
 
 def kind(data):
@@ -135,6 +138,14 @@ def serve(executable, port, publish, *, backend_port=None):
                     try:
                         if key.fileobj is front:
                             data, address = front.recvfrom(65535)
+                            if data.startswith(STATUS_MAGIC):
+                                if len(data) == STATUS_QUERY.size:
+                                    _, request_id = STATUS_QUERY.unpack(data)
+                                    peers = members.snapshot(time.time())
+                                    response = dict(request_id=request_id, players=len(peers), max_players=15,
+                                                    rooms=sorted({code for code, _ in peers.values()}))
+                                    front.sendto(json.dumps(response, separators=(",", ":")).encode(), address)
+                                continue
                             channel = channels.get(address)
                             if channel is None:
                                 # Windows select() has a 512-socket limit.

@@ -67,7 +67,7 @@ def legacy_relay(port):
         raise ValueError("Unknown relay port.")
     return Relay(f"Server #{PORTS.index(port) + 1}", HOST, port)
 GAME_NAMES = ("GTAVI.exe", "GTA6.exe", "game_scarlett_master.exe")
-DARNER = ("darner.exe", "start.bat", "play.cmd")
+VODKA = ("vodka.exe", "start.bat", "play.cmd")
 BOOTSTRAPPERS = ("PlayGTAVI.exe", "Launcher.exe")
 LARP_PRESETS = {"series-s": "Series S", "series-x": "Series X"}
 DEFAULT_REPO = "danik546783/LeonidaNet"
@@ -295,7 +295,7 @@ def preset_script(root, preset):
 def existing_runner_folder(root):
     if root.name.lower() == "bin" and (root / "larp.exe").is_file():
         return root.parent
-    if (root / "bin/larp.exe").is_file() or any((root / name).is_file() for name in DARNER):
+    if (root / "bin/larp.exe").is_file() or any((root / name).is_file() for name in VODKA):
         return root
     return None
 
@@ -315,7 +315,7 @@ def locate(folder, override="", preset="series-s"):
         return Game(root, engine if larp else exe, exe if larp else None)
     if larp:
         return Game(root, engine, preset_script(root, preset), preset)
-    for name in ("darner.exe", *BOOTSTRAPPERS, *DARNER[1:]):
+    for name in ("vodka.exe", *BOOTSTRAPPERS, *VODKA[1:]):
         exe = root / name
         if exe.is_file():
             return Game(root, exe)
@@ -389,8 +389,8 @@ def detect_game(preset="series-s"):
     for base in parents:
         try:
             for child in base.iterdir():
-                if child.is_dir() and any(s in child.name.lower() for s in ("gta", "grand theft", "larp", "darner")):
-                    candidates.extend((child, child / "Larp", child / "Darner", child / "bin"))
+                if child.is_dir() and any(s in child.name.lower() for s in ("gta", "grand theft", "larp", "vodka")):
+                    candidates.extend((child, child / "Larp", child / "Vodka", child / "bin"))
         except OSError:
             continue
     for candidate in dict.fromkeys(candidates):

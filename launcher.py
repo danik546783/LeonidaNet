@@ -7,6 +7,7 @@ import re
 from weakref import WeakKeyDictionary
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 from tkinter import StringVar, TclError, filedialog, ttk
@@ -54,6 +55,7 @@ RU = {
     "Online": "В сети",
     "No ping reply": "Нет ответа",
     "Checking ping…": "Проверка связи…",
+    "Players: {}/15 ({}s)": "Игроки: {}/15 ({} с)",
     "Players: {}/15": "Игроки: {}/15",
     "Cancel": "Отмена",
     "Select": "Выбрать",
@@ -108,7 +110,7 @@ RU = {
     "Build": "Сборка",
     "Install folder": "Папка установки",
     "GTA game data folder": "Папка с данными GTA",
-    "Install Runner (Larp / Darner)": "Установить сборку (Larp / Darner)",
+    "Install Runner (Larp / Vodka)": "Установить сборку (Larp / Vodka)",
     "Install Menyoo DX12 Mod": "Установить мод Menyoo DX12",
     "Install selected components": "Установить выбранные компоненты",
     "Select at least one component to install.": "Выберите хотя бы один компонент для установки.",
@@ -223,6 +225,14 @@ class ModalOptionMenu(ctk.CTkOptionMenu):
         items.focus_set()
 
 
+RELEASE_POLL_MS = 600_000  # Auto-update: GitHub release polling interval for new runner builds.
+
+
+def build_key(build):
+    """Deduplication key for a runner build: version + graphics platform."""
+    return (str(build.get("version", "")).strip(), str(build.get("platform", "")).strip().casefold())
+
+
 class Launcher(ctk.CTk):
     def label(self, parent, text, size=14, color=TEXT, bold=False, **kwargs):
         widget = ctk.CTkLabel(parent, text=text, text_color=color, anchor="w",
@@ -306,6 +316,8 @@ class Launcher(ctk.CTk):
         self.pings = {}
         self.rooms = {}
         self.last_counts = {}
+        self.direct = {}
+        self.poll_id = 0
         self.room_widgets = {}
         self.status_pending = False
         self.servers_live = None
@@ -520,7 +532,7 @@ class Launcher(ctk.CTk):
             self.controls.append(browse)
         self.runner_check = ctk.CTkCheckBox(page, text="", command=self.update_install_target)
         self.mod_check = ctk.CTkCheckBox(page, text="")
-        for row, (check, caption) in enumerate(((self.runner_check, "Install Runner (Larp / Darner)"),
+        for row, (check, caption) in enumerate(((self.runner_check, "Install Runner (Larp / Vodka)"),
                                                (self.mod_check, "Install Menyoo DX12 Mod")), 6):
             self.set_text(check, caption)
             check.select()
@@ -534,11 +546,11 @@ class Launcher(ctk.CTk):
         if manifest.is_file():
             self.set_links(json.loads(manifest.read_text(encoding="utf-8-sig")))
 
-    def choose_runner(self, title):
+    def choose_runner(self, title, keep=None):
         self.builds = {" · ".join(filter(None, (b["version"], b.get("platform")))): b
                        for b in self.runners[title]["builds"]}
         self.build_menu.configure(values=list(self.builds))
-        self.build_menu.set(next(iter(self.builds)))
+        self.build_menu.set(keep if keep in self.builds else next(iter(self.builds)))
         self.update_install_target()
 
     def update_install_target(self, *_):
@@ -628,32 +640,125 @@ class Launcher(ctk.CTk):
         self.operation(f"{message}\n{target}", install, ready)
 
     def start(self):
+        self.poll_direct()
         self.refresh(check_update=True)
         self.after(30000, self.poll_servers)
+        self.after(RELEASE_POLL_MS, self.poll_releases)
         if not self.folder.get():
             preset = self.settings.get("larp_preset", "series-s")
             self.worker(lambda: game.detect_game(preset), self.detected)
         if not game.PREFERENCES.exists():
             self.save()
 
+    def poll_direct(self):
+        self.poll_id += 1
+        seq = self.poll_id
+        for relay in self.relays:
+            self.worker(lambda r=relay: network.direct_status(r, seq),
+                        lambda sample, r=relay: self.direct_result(r, seq, sample))
+            # Also bound DNS delays and ignore results from expired probes.
+            self.after(1900, lambda r=relay: self.direct_result(r, seq, None))
+        self.after(2000, self.poll_direct)
+
+    def direct_result(self, relay, seq, sample):
+        if relay not in self.cards:
+            return
+        last, misses, seen, count, rooms = self.direct.get(relay.address, (0, 0, 0, None, ()))
+        if seq <= last:
+            return
+        if sample is None:
+            misses += 1
+        else:
+            count, rooms = sample
+            misses, seen = 0, time.monotonic()
+        self.direct[relay.address] = seq, misses, seen, count, rooms
+        self.render_room(relay)
+        self.render_ping(relay, self.pings.get(relay))
+
+    def direct_view(self, relay):
+        _, misses, seen, count, rooms = self.direct.get(relay.address, (0, 0, 0, None, ()))
+        age = int(time.monotonic() - seen)
+        if count is None or misses >= 3 or age >= 8:
+            return None, (), ""
+        return count, rooms, f" ({age}s)" if misses else ""
+
     def poll_servers(self):
         self.refresh(reload_manifest=False)
         self.after(30000, self.poll_servers)
+
+    def poll_releases(self):
+        """Auto-update: fetch newly published runner releases from GitHub.
+
+        New builds are added to the runner menus on top; older builds are kept.
+        """
+        def fetch():
+            return {title: network.runner_releases(repo, title)
+                    for title, repo in installer.RUNNER_REPOS.items()}
+
+        self.worker(fetch, self.merge_releases, lambda _: None)
+        self.after(RELEASE_POLL_MS, self.poll_releases)
+
+    def merge_releases(self, feeds):
+        if self.shutdown.is_set():
+            return
+        changed = False
+        for title, builds in (feeds or {}).items():
+            runner = self.runners.get(title)
+            if not runner or not builds:
+                continue
+            known = {build_key(b) for b in runner["builds"]}
+            extra = [b for b in builds if build_key(b) not in known]
+            if extra:
+                runner["builds"] = [*extra, *runner["builds"]]  # newest first
+                changed = True
+        if changed:
+            self.set_links({})
 
     def set_links(self, config):
         if "mod_zip_url" in config:
             self.build_config = config
         self.links.update({key: config[key] for key in game.FOOTER_URLS if key in config})
-        runners = {r["title"]: r for r in config.get("runners", [])
-                   if r.get("title") in ("Larp", "Darner") and r.get("builds")}
-        if runners:
+        incoming = {}
+        for runner in config.get("runners") or ():
+            if not isinstance(runner, dict):
+                continue
+            title = runner.get("title")
+            builds = [build for build in runner.get("builds") or () if isinstance(build, dict)
+                      and installer.runner_url_ok(title, build.get("url", ""))]
+            if title in ("Larp", "Vodka") and builds:
+                incoming[title] = {**runner, "builds": builds}
+        # A stale remote feed must never drop the bundled runners or inject
+        # invalid build URLs. Validated incoming builds merge by version +
+        # platform: known builds refresh their URLs, new builds are added and
+        # existing older builds are kept (auto-update without removals).
+        if incoming:
             self.build_config = config
+            runners = dict(self.runners)
+            for title, runner in incoming.items():
+                current = runners.get(title)
+                if current is None:
+                    runners[title] = runner
+                    continue
+                builds = list(current["builds"])
+                index = {build_key(b): i for i, b in enumerate(builds)}
+                for build in runner["builds"]:
+                    key = build_key(build)
+                    if key in index:
+                        refresh = dict(build)
+                        if not refresh.get("fallback_url") and builds[index[key]].get("fallback_url"):
+                            refresh["fallback_url"] = builds[index[key]]["fallback_url"]
+                        builds[index[key]] = refresh
+                    else:
+                        index[key] = len(builds)
+                        builds.append(build)
+                runners[title] = {**current, "builds": builds}
             self.runners = runners
+        if self.runners:
             title = self.runner_menu.get()
-            title = title if title in runners else next(iter(runners))
-            self.runner_menu.configure(values=list(runners))
+            title = title if title in self.runners else next(iter(self.runners))
+            self.runner_menu.configure(values=list(self.runners))
             self.runner_menu.set(title)
-            self.choose_runner(title)
+            self.choose_runner(title, keep=self.build_menu.get())
 
     def post_result(self, callback, result):
         if self.shutdown.is_set():
@@ -833,6 +938,8 @@ class Launcher(ctk.CTk):
             self.cards[relay] = status
 
     def active_codes(self, relay):
+        if self.poll_id:
+            return self.direct_view(relay)[1]
         codes = self.rooms.get(relay.address, (None, None))[0]
         if codes is None:
             return (relay.room_code,) if relay.room_code else ()
@@ -870,8 +977,9 @@ class Launcher(ctk.CTk):
         self.pings.clear()
         self.status_pending = True
         self.refresh_btn.configure(state="disabled")
-        for card in self.cards.values():
-            self.set_text(card, "●   Checking…\nPlayers: —/15", text_color=MUTED)
+        if not self.poll_id:
+            for card in self.cards.values():
+                self.set_text(card, "●   Checking…\nPlayers: —/15", text_color=MUTED)
         url = self.settings.get("status_url") or self.build_config.get("status_url") or network.STATUS_URL
         self.worker(lambda: network.launch_status(url), self.received_status,
                     lambda _: self.received_status(("", None, {})))
@@ -918,6 +1026,10 @@ class Launcher(ctk.CTk):
         ms = result[0] if result is not None else None
         observed = None if self.status_pending else self.rooms.get(port.address, (None, None))[1]
         count = observed if observed is not None else (result[1] if result else None)
+        age = ""
+        if self.poll_id:
+            observed, _, age = self.direct_view(port)
+            count = observed
         if count is None:
             count = "—"
         if not self.status_pending:
@@ -935,7 +1047,7 @@ class Launcher(ctk.CTk):
         else:
             text = self.tr("Online") + " · " + self.tr(f"●   {ms:.1f} ms").removeprefix("●   ")
             color = RED if ms > 150 else (YELLOW if ms >= 80 else GREEN)
-        self.set_text(self.cards[port], f"●   {text}\nPlayers: {count}/15", text_color=color)
+        self.set_text(self.cards[port], f"●   {text}\nPlayers: {count}/15{age}", text_color=color)
 
     def finish_refresh_if_ready(self):
         if not self.status_pending and len(self.pings) == len(self.cards):

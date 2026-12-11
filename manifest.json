@@ -10,24 +10,24 @@
   "mod_zip_url": "https://github.com/joeplenty/menyoo-dx12/releases/download/v3.6.0/Menyoo-DX12-v3.6.0-Windows-x64.zip",
   "mod_size": 84969068,
   "mod_sha256": "DE4FC0A990809E92D1479A8E40FD90F5ED7CEB440DD4FA3E60097F0B4755F8C8",
-  "game_build_version": "larp-v1.2.4",
-  "game_build_url": "https://github.com/larpcity/larp/releases/download/v1.2.4/larp-v1.2.4-windows-FULL.zip",
+  "game_build_version": "larp-v1.3.0",
+  "game_build_url": "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-windows-FULL.zip",
   "game_build_platform": "Windows · NVIDIA",
   "runners": [
     {
       "title": "Larp",
       "compatibility": "Recommended Windows runner. Choose the full package for your graphics card.",
       "builds": [
-        {"version": "v1.3.0", "platform": "NVIDIA", "url": "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-windows-FULL.zip"},
-        {"version": "v1.3.0", "platform": "AMD", "url": "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-amd-windows-amd-FULL.zip"},
-        {"version": "v1.2.4", "platform": "NVIDIA", "url": "https://github.com/larpcity/larp/releases/download/v1.2.4/larp-v1.2.4-windows-FULL.zip"},
-        {"version": "v1.2.4", "platform": "AMD", "url": "https://github.com/larpcity/larp/releases/download/v1.2.4-amd/larp-v1.2.4-amd-windows-amd-FULL.zip"}
+        {"version": "v1.3.0", "platform": "NVIDIA", "url": "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-windows-FULL.zip", "fallback_url": "https://git.larpcity.xyz/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-windows-FULL.zip"},
+        {"version": "v1.3.0", "platform": "AMD", "url": "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-amd-windows-amd-FULL.zip", "fallback_url": "https://git.larpcity.xyz/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-amd-windows-amd-FULL.zip"},
+        {"version": "v1.2.4", "platform": "NVIDIA", "url": "https://github.com/larpcity/larp/releases/download/v1.2.4/larp-v1.2.4-windows-FULL.zip", "fallback_url": "https://git.larpcity.xyz/larpcity/larp/releases/download/v1.2.4/larp-v1.2.4-windows-FULL.zip"},
+        {"version": "v1.2.4", "platform": "AMD", "url": "https://github.com/larpcity/larp/releases/download/v1.2.4-amd/larp-v1.2.4-amd-windows-amd-FULL.zip", "fallback_url": "https://git.larpcity.xyz/larpcity/larp/releases/download/v1.2.4-amd/larp-v1.2.4-amd-windows-amd-FULL.zip"}
       ]
     },
     {
-      "title": "Darner",
-      "compatibility": "Alternative Windows runner. Linux users can run the Windows executable through Proton.",
-      "builds": [{"version": "v2026.12.08.01", "url": "https://git.gtahub.st/TrustNo1/Darner/releases/download/v2026.12.08.01/darner.exe"}]
+      "title": "Vodka",
+      "compatibility": "Alternative Windows runner with DX12 shader replacement. Downloaded from GitHub releases (GTAHub mirror as fallback).",
+      "builds": [{"version": "v0.5.5", "url": "https://github.com/skuza-oss/vodka/releases/download/v0.5.5/vodka-win64.zip", "fallback_url": "https://git.gtahub.st/skuza/vodka/releases/download/v0.5.5/vodka-win64.zip"}]
     },
     {
       "title": "CNF",

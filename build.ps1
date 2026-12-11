@@ -3,8 +3,12 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ("LeonidaNet-build-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $scratch | Out-Null
+# PyInstaller writes progress to stderr; keep PowerShell from treating it as a terminating error.
+$ErrorActionPreference = 'Continue'
 & $Python -m PyInstaller --clean --noconfirm --distpath $root --workpath $scratch (Join-Path $root 'LeonidaNet.spec')
-if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed ($LASTEXITCODE). Build files: $scratch" }
+$pyinstallerExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($pyinstallerExit -ne 0) { throw "PyInstaller failed ($pyinstallerExit). Build files: $scratch" }
 $check = Start-Process -FilePath (Join-Path $root 'LeonidaNet.exe') -ArgumentList '--self-test' -WorkingDirectory $scratch -WindowStyle Hidden -PassThru -Wait
 if ($check.ExitCode -ne 0) { throw "Packaged launcher self-test failed ($($check.ExitCode))." }
 Write-Host "Packaged launcher self-test passed."

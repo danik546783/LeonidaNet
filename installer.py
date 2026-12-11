@@ -18,10 +18,30 @@ import game
 
 
 ASSET = "LeonidaNet.exe"
-RUNNER_ORIGINS = {"Larp": ("github.com", "/larpcity/larp/releases/download/"),
-                  "Darner": ("git.gtahub.st", "/TrustNo1/Darner/releases/download/")}
+RUNNER_ORIGINS = {"Larp": (("github.com", "/larpcity/larp/releases/download/"),
+                           ("git.larpcity.xyz", "/larpcity/larp/releases/download/"),
+                           ("git.gtahub.st", "/larpcity/larp/releases/download/")),
+                  "Vodka": (("github.com", "/skuza-oss/vodka/releases/download/"),
+                             ("git.gtahub.st", "/skuza/vodka/releases/download/"),)}
+# GitHub repositories polled for newly published runner builds (auto-update).
+RUNNER_REPOS = {"Larp": "larpcity/larp", "Vodka": "skuza-oss/vodka"}
 MOD_BINARIES = ("dinput8.dll", "Menyoo.asi", "dxgi.dll")
 BOTH_DLL = Path("bins/both/dxgi.dll")
+
+
+def runner_url_ok(title, source):
+    """True only for HTTPS release ZIPs on a runner's approved download hosts."""
+    origins = RUNNER_ORIGINS.get(title)
+    if not origins or not isinstance(source, str):
+        return False
+    try:
+        parts = urlsplit(source)
+    except ValueError:
+        return False
+    return (parts.scheme == "https"
+            and any(parts.netloc == host and parts.path.startswith(prefix)
+                    for host, prefix in origins)
+            and parts.path.lower().endswith(".zip"))
 
 
 def build_folder(destination, title, *, install_runner=True):
@@ -55,12 +75,12 @@ def install_build(title, build, destination, data, player, port, preset, config,
         if fast_spawn and mod_dir != root:
             game.seed_jason_save(game.Game(root, mod_dir / "larp.exe"))
         return root
-    url = build["url"]
-    parts = urlsplit(url)
-    host, prefix = RUNNER_ORIGINS[title]
-    standalone = title == "Darner" and parts.path.endswith("/darner.exe")
-    if (parts.scheme != "https" or parts.netloc != host or not parts.path.startswith(prefix)
-            or not (standalone or parts.path.lower().endswith(".zip"))):
+    sources = [build["url"]]
+    fallback = build.get("fallback_url", "")
+    if fallback and fallback != sources[0] and runner_url_ok(title, fallback):
+        sources.append(fallback)
+    sources = [source for source in sources if runner_url_ok(title, source)]
+    if not sources:
         raise ValueError("Invalid runner release URL.")
     if not (Path(data) / "game_scarlett_master.exe").is_file():
         raise ValueError("Choose the GTA data folder containing game_scarlett_master.exe.")
@@ -68,40 +88,48 @@ def install_build(title, build, destination, data, player, port, preset, config,
     with tempfile.TemporaryDirectory(dir=root, prefix=".leonidanet-") as tmp:
         stage = Path(tmp) / "runner"
         stage.mkdir()
-        target = stage / "darner.exe" if standalone else Path(tmp) / "build.zip"
-        with urllib.request.urlopen(url, timeout=60) as response, target.open("xb") as out:
-            if urlsplit(response.geturl()).scheme != "https":
-                raise ValueError("Runner download requires HTTPS.")
-            size = int(response.headers.get("Content-Length") or 0)
-            count = 0
-            while block := response.read(1024**2):
-                out.write(block)
-                count += len(block)
-                report(f"Downloading {title} · {count / 1024**2:.1f} MiB",
-                       min(.45, .45 * count / size) if size else 0)
-            if not count or (size and count != size):
-                raise ValueError("Runner download was incomplete.")
-        if not standalone:
-            report(f"Extracting {title}…", .46)
-            with zipfile.ZipFile(target) as archive:
-                for item in archive.infolist():
-                    pieces = item.filename.rstrip("/").split("/")
-                    if any(not p or p in (".", "..") or p.endswith((".", " ")) or os.path.isreserved(p)
-                           or "\\" in p or ":" in p for p in pieces):
-                        raise ValueError("Invalid path in runner archive.")
-                    path = stage.joinpath(*pieces)
-                    if item.is_dir():
-                        path.mkdir(parents=True, exist_ok=True)
-                    else:
-                        path.parent.mkdir(parents=True, exist_ok=True)
-                        with archive.open(item) as src, path.open("xb") as dst:
-                            shutil.copyfileobj(src, dst)
-            markers = ("bin/larp.exe",) if title == "Larp" else game.DARNER
-            roots = {p.parents[len(Path(marker).parts)-1] for marker in markers
-                     for p in stage.rglob(marker) if p.is_file()}
-            if len(roots) != 1:
-                raise ValueError(f"Expected one {title} installation in the archive.")
-            stage = roots.pop()
+        target = Path(tmp) / "build.zip"
+        failure = None
+        for source in sources:
+            try:
+                with urllib.request.urlopen(source, timeout=60) as response, target.open("wb") as out:
+                    if urlsplit(response.geturl()).scheme != "https":
+                        raise ValueError("Runner download requires HTTPS.")
+                    size = int(response.headers.get("Content-Length") or 0)
+                    count = 0
+                    while block := response.read(1024**2):
+                        out.write(block)
+                        count += len(block)
+                        report(f"Downloading {title} · {count / 1024**2:.1f} MiB",
+                               min(.45, .45 * count / size) if size else 0)
+                    if not count or (size and count != size):
+                        raise ValueError("Runner download was incomplete.")
+                failure = None
+                break
+            except (urllib.error.URLError, OSError, ValueError) as error:
+                failure = error
+        if failure is not None:
+            raise failure
+        report(f"Extracting {title}…", .46)
+        with zipfile.ZipFile(target) as archive:
+            for item in archive.infolist():
+                pieces = item.filename.rstrip("/").split("/")
+                if any(not p or p in (".", "..") or p.endswith((".", " ")) or os.path.isreserved(p)
+                       or "\\" in p or ":" in p for p in pieces):
+                    raise ValueError("Invalid path in runner archive.")
+                path = stage.joinpath(*pieces)
+                if item.is_dir():
+                    path.mkdir(parents=True, exist_ok=True)
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(item) as src, path.open("xb") as dst:
+                        shutil.copyfileobj(src, dst)
+        markers = ("bin/larp.exe",) if title == "Larp" else game.VODKA
+        roots = {p.parents[len(Path(marker).parts)-1] for marker in markers
+                 for p in stage.rglob(marker) if p.is_file()}
+        if len(roots) != 1:
+            raise ValueError(f"Expected one {title} installation in the archive.")
+        stage = roots.pop()
         selected = game.locate(stage, preset=preset)
         if fast_spawn and title == "Larp":
             game.seed_jason_save(selected)

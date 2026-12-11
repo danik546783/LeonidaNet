@@ -17,7 +17,8 @@ from urllib.parse import quote, urljoin, urlsplit
 from packaging.version import Version, InvalidVersion
 
 from game import DEFAULT_RELAYS, atomic_write, room_code
-from installer import ASSET
+from relay_monitor import STATUS_MAGIC, STATUS_QUERY
+from installer import ASSET, runner_url_ok
 
 
 VERSION = "3.1.0"
@@ -36,6 +37,43 @@ def manifest():
     return data
 
 
+def runner_releases(repo, title):
+    """Published (non-draft, non-prerelease) release ZIPs of a runner repository.
+
+    Auto-update feed for the launcher: newly published builds surface next to
+    the bundled ones without removing older versions. Failures degrade silently
+    to the bundled manifest.
+    """
+    if not re.fullmatch(r"[a-zA-Z0-9][\w.-]*/[a-zA-Z0-9][\w.-]*", repo):
+        return []
+    try:
+        with request(f"https://api.github.com/repos/{repo}/releases?per_page=30") as stream:
+            payload = json.loads(stream.read(2_000_000))
+    except (OSError, ValueError):  # URLError/HTTPError are OSError subclasses
+        return []
+    if not isinstance(payload, list):
+        return []
+    builds = []
+    for release in payload:
+        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            continue
+        tag = release.get("tag_name")
+        if not isinstance(tag, str) or not tag.strip():
+            continue
+        for asset in release.get("assets") or ():
+            if not isinstance(asset, dict):
+                continue
+            name, url = asset.get("name", ""), asset.get("browser_download_url", "")
+            if not name.lower().endswith(".zip") or not runner_url_ok(title, url):
+                continue
+            lowered = name.casefold()
+            if "linux" in lowered or "update" in lowered:
+                continue  # Windows-only launcher; UPDATE assets are delta patches
+            platform = "AMD" if "amd" in lowered else ("NVIDIA" if "nvidia" in lowered or "windows" in lowered else "")
+            builds.append({"version": tag.strip(), "platform": platform, "url": url})
+    return builds
+
+
 # v3.3.7 has no ping opcode. A registration with reserved peer ID zero returns
 # a validation reply before creating any room or peer. Confirmed on the bundled relay.
 _BODY = struct.pack("<IBBH", 0, 0, 3, 0) + b"RTT"
@@ -47,6 +85,29 @@ def relay_reply(data):
         return False
     magic, version, kind, size = struct.unpack_from("<4sBBH", data)
     return (magic, version, kind, size) == (b"MYRL", 1, 9, len(data) - 8) and data[9] == size - 2
+
+
+def direct_status(relay, request_id):
+    packet = STATUS_QUERY.pack(STATUS_MAGIC, request_id)
+    deadline = time.monotonic() + 1.8
+    try:
+        for family, _, _, _, address in socket.getaddrinfo(relay.host, relay.port, type=socket.SOCK_DGRAM):
+            with socket.socket(family, socket.SOCK_DGRAM) as sock:
+                sock.connect(address)
+                sock.send(packet)
+                while (remaining := deadline - time.monotonic()) > 0:
+                    sock.settimeout(remaining)
+                    data = json.loads(sock.recv(16384))
+                    if not isinstance(data, dict) or type(data.get("request_id")) is not int or data["request_id"] != request_id:
+                        continue
+                    count, rooms = data.get("players"), data.get("rooms")
+                    if (type(count) is int and count >= 0 and data.get("max_players") == 15
+                            and isinstance(rooms, list) and len(rooms) <= count
+                            and all(isinstance(code, str) and re.fullmatch("[A-Z0-9]{6}", code) for code in rooms)):
+                        return count, tuple(dict.fromkeys(rooms))
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def ping(port, addresses, deadline):

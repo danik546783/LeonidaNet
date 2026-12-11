@@ -4,11 +4,11 @@
 
 [![Latest Release v2.0.0](https://img.shields.io/github/v/release/danik546783/LeonidaNet?label=Latest%20Release&color=2563eb)](https://github.com/danik546783/LeonidaNet/releases/latest) [![Platform Windows DX12](https://img.shields.io/badge/Platform-Windows%20DX12-0078d4)](https://danik546783.github.io/LeonidaNet/) [![Telegram @nok01101](https://img.shields.io/badge/Telegram-%40nok01101-229ed9)](https://t.me/nok01101) [![Portal](https://img.shields.io/badge/LeonidaNet-Portal-6554c0)](https://danik546783.github.io/LeonidaNet/)
 
-Установите Larp или Darner вместе с Menyoo DX12 v3.6.0 (трейнер и кооперативный режим) и подключитесь к серверу для совместной игры в GTA VI. [Скачать LeonidaNet.exe](https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe) · [Открыть портал](https://danik546783.github.io/LeonidaNet/)
+Установите Larp или Vodka вместе с Menyoo DX12 v3.6.0 (трейнер и кооперативный режим) и подключитесь к серверу для совместной игры в GTA VI. [Скачать LeonidaNet.exe](https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe) · [Открыть портал](https://danik546783.github.io/LeonidaNet/)
 
 ## Быстрый старт
 
-1. Скачайте и запустите **LeonidaNet.exe**. На вкладке **Установка сборки** выберите **Larp** или **Darner**. Укажите подходящую сборку, папку установки и папку с игровыми данными GTA VI.
+1. Скачайте и запустите **LeonidaNet.exe**. На вкладке **Установка сборки** выберите **Larp** или **Vodka**. Укажите подходящую сборку, папку установки и папку с игровыми данными GTA VI.
 2. Отметьте установку раннера и мода **Menyoo DX12**, затем нажмите кнопку установки выбранных компонентов. Если раннер уже настроен, выберите только Menyoo. Мод также можно установить из локального ZIP-архива или распакованной папки.
 3. На вкладке игры проверьте путь к раннеру или игре и введите никнейм. Для Larp выберите профиль **Series S** или **Series X**.
 4. Нажмите **Играть** на карточке сервера. Перед запуском лаунчер запишет никнейм и адрес выбранного сервера в формате `хост:порт` в файл `menyooStuff/menyooConfig.ini`. В игре откройте **F7 → Online** и оставьте **Proximity Traffic & NPC Sync** выключенным.
