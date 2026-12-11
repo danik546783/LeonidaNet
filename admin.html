@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0d0b14">
+<link rel="icon" type="image/png" href="assets/logo.png">
 <meta name="robots" content="noindex, nofollow">
 <title>LeonidaNet — Админка</title>
 <style>
 :root{color-scheme:dark;--bg:#0d0b14;--ink:#fff8fd;--pink:#ff2a85;--mint:#2de2a6;--muted:#c0b7c9;--line:#403544}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.6 "Segoe UI",system-ui,sans-serif}
 header,main{width:min(1100px,94%);margin:auto}header{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:1.2em 0;border-bottom:1px solid var(--line)}
-h1,h2,h3,p{margin:0}h1{font-size:1.4em;letter-spacing:-.04em}h1 i{color:var(--pink)}h2{font-size:1.2em;letter-spacing:-.02em;margin:1.6em 0 .7em}
+h1,h2,h3,p{margin:0}h1{font-size:1.4em;letter-spacing:-.04em}h1 i{color:var(--pink)}.logo{width:1.2em;height:1.2em;border-radius:6px;vertical-align:-0.22em;margin-right:.4em}h2{font-size:1.2em;letter-spacing:-.02em;margin:1.6em 0 .7em}
 .muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.8em;margin-top:.8em}
 article{border:1px solid var(--line);border-radius:12px;background:#17131f;padding:1em}article small{color:var(--mint);font:600 .8rem/1.8 monospace}article strong{display:block;font-size:1.6em}
 input,select,button{font:inherit;border-radius:8px}
@@ -32,7 +33,7 @@ table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{text-align:left;
 <input id="key" type="password" placeholder="Секретный ключ создателя" aria-label="Ключ создателя">
 <button id="enter" class="ok">Войти</button><p class="muted" id="login-error" role="alert"></p></div>
 <main id="panel" class="hidden">
-<header><h1>Leonida<i>Net</i> · статистика</h1><button id="logout">Выйти</button></header>
+<header><h1><img class="logo" src="assets/logo.png" alt="LeonidaNet">Leonida<i>Net</i> · статистика</h1><button id="logout">Выйти</button></header>
 <h2>Онлайн прямо сейчас</h2><div class="grid" id="servers"></div>
 <div class="grid" id="totals"></div>
 <h2>Реестр игроков</h2>

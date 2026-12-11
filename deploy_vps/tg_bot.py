@@ -1,8 +1,16 @@
-"""Lightweight LeonidaNet Telegram bot — standard library only.
+"""LeonidaNet Telegram bot — standard library only, Phase 7 interactive UI.
 
-Player commands (everyone): /start /help /status /room /me /buy.
+Player commands (everyone): /start /help /status /room /me /buy /shop /guide.
 Creator commands (strictly str(chat_id) == str(TELEGRAM_CHAT_ID)):
     /admin /grant /revoke /ban /unban.
+
+Inline menus: callback queries (menu:*, tier:*, room:create) drive a clean
+2-column keyboard; sub-screens are edited in place (editMessageText) with a
+sendMessage fallback, and every callback is answered immediately so the
+client-side loading spinner stops at once. On startup the bot publishes the
+native / command list via setMyCommands and can greet /start with the project
+logo (sendPhoto) when BOT_LOGO_URL is set or a logo file sits next to the
+relays (/opt/leonidanet), gracefully falling back to the text card.
 
 Configuration: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID come from the process
 environment or /etc/leonidanet-notify.env (the legacy TG_BOT_TOKEN / TG_CHAT_ID
@@ -42,31 +50,120 @@ TIER_LABELS = {"creator": "Создатель", "moderator": "Модератор
                "private": "Приват (комнаты 3–5)", "beta": "Бета-тестер"}
 CREATOR_COMMANDS = frozenset({"admin", "grant", "revoke", "ban", "unban"})
 IP_HASH_RE = re.compile(r"[0-9a-f]{64}")
-WELCOME = (
-    "Добро пожаловать в LeonidaNet! 🎮\n"
-    "Четыре живых ко-оп сервера GTA VI: PvP, Сюжетка, Песочница и приватные комнаты.\n\n"
+SUPPORT_HANDLE = "@nok01101"
+SUPPORT_URL = "https://t.me/nok01101"
+BOT_COMMANDS = [
+    {"command": "start", "description": "Главное меню"},
+    {"command": "status", "description": "Онлайн серверов"},
+    {"command": "room", "description": "Создать комнату"},
+    {"command": "shop", "description": "Тарифы и цены"},
+    {"command": "me", "description": "Мой статус"},
+    {"command": "guide", "description": "Как подключиться"},
+]
+MAIN_MENU_TEXT = (
+    "🎮 LeonidaNet — главное меню\n\n"
+    "Четыре живых ко-оп сервера GTA VI: PvP, Сюжетка, Песочница и приватные "
+    "комнаты (2–5 игроков).\n\n"
     f"Портал: {PORTAL_URL}\n\n"
-    "Команды:\n"
-    "/status — онлайн на всех четырёх серверах\n"
-    "/room [2–5] — бесплатная комната на 2 игроков (порт 27022)\n"
-    "/me <ник или LN-код> — ваш тариф и срок действия\n"
-    "/buy — цены и оплата (DonationAlerts)"
+    "Выберите раздел:"
 )
-WELCOME_MARKUP = json.dumps({"inline_keyboard": [
-    [{"text": "🌐 Открыть портал", "url": PORTAL_URL}],
-    [{"text": "📊 Онлайн", "callback_data": "status"},
-     {"text": "🚪 Комната", "callback_data": "room"},
-     {"text": "💎 Тарифы", "callback_data": "buy"}],
-]})
-BUY_TEXT = (
-    "💎 Тарифы LeonidaNet — сниженные цены:\n"
-    "• Комната 3–5 игроков — 10 ₽\n"
-    "• VIP — 49 ₽/мес\n"
-    "• Модератор — 99 ₽/мес\n\n"
-    f"Оплата: {DONATION_URL}\n"
-    "Вопросы и выдача: @nok01101\n"
-    "Тариф «Создатель» бесценен и не продаётся."
+GUIDE_TEXT = (
+    "📖 Как подключиться за 3 шага:\n"
+    "1. Установите Menyoo DX12 v4.0.1+ — архив и runner на портале (кнопка «🌐 Открыть портал»).\n"
+    "2. Скачайте конфиг нужного сервера и положите menyooConfig.ini в папку "
+    "menyooStuff\\ рядом с dxgi.dll.\n"
+    "3. Запустите игру, нажмите F7 → Online: сервер подхватится автоматически "
+    "(relay_addr), укажите Nickname.\n\n"
+    f"Приватная комната: F7 → Online, адрес {HOST}:{PRIVATE_PORT} и код комнаты."
 )
+ME_MENU_TEXT = (
+    "👤 Мой статус\n\n"
+    "Отправьте команду /me <ник или LN-код> — бот покажет ваш тариф, бейдж, "
+    "срок действия и бета-слоты."
+)
+ROOM_MENU_TEXT = (
+    "🔒 Приватные комнаты (порт 27022):\n"
+    "• 2 игрока — бесплатно (не больше одной комнаты на пользователя, 24 часа).\n"
+    "• 3–5 игроков — 10 ₽ или привилегия VIP/Модератор/Бета/Создатель.\n\n"
+    "Создайте комнату кнопкой ниже или командой /room [2–5]."
+)
+TIER_CARD_TITLES = {"private": "🔑 Комната 3–5 игроков", "vip": "⭐ VIP",
+                    "moderator": "🛡 Модератор"}
+TIER_PRICES = {"private": "10 ₽", "vip": "49 ₽/мес", "moderator": "99 ₽/мес"}
+TIER_PAY_SHORT = {"private": "10 ₽", "vip": "49 ₽", "moderator": "99 ₽"}
+TIER_PERKS = {
+    "private": ("• Приватные комнаты на 3–5 игроков (порт 27022)\n"
+                "• 2 игрока — бесплатно, 3–5 игроков — 10 ₽\n"
+                "• Комната живёт 24 часа"),
+    "vip": ("• Всё, что даёт «Комната 3–5 игроков»\n"
+            "• Tag [VIP] в лобби и на портале\n"
+            "• Приоритетная поддержка"),
+    "moderator": ("• Всё, что даёт VIP\n"
+                  "• Права кик/бан в админ-панели\n"
+                  "• Защищённый staff-ник"),
+}
+
+
+def _button(text, data=None, url=None):
+    button = {"text": text}
+    if url:
+        button["url"] = url
+    else:
+        button["callback_data"] = data
+    return button
+
+
+def _markup(rows):
+    return json.dumps({"inline_keyboard": rows})
+
+
+BACK_BUTTON = _button("« Назад в меню", data="menu:main")
+
+
+def main_menu_markup(creator=False):
+    """Clean 2-column main menu; the admin row is reserved for the creator."""
+    rows = [
+        [_button("📊 Онлайн серверов", data="menu:status"),
+         _button("🔒 Создать комнату", data="menu:room")],
+        [_button("💎 Привилегии и цены", data="menu:shop"),
+         _button("👤 Мой статус", data="menu:me")],
+        [_button("📖 Как подключиться", data="menu:guide"),
+         _button("🌐 Открыть портал", url=PORTAL_URL)],
+    ]
+    if creator:
+        rows.append([_button("🛠 Админ-панель", data="menu:admin")])
+    return _markup(rows)
+
+
+def shop_markup(beta_left):
+    return _markup([
+        [_button(f"🧪 Бета-тестер — Бесплатно (осталось {beta_left}/{BETA_LIMIT})",
+                 data="tier:beta")],
+        [_button("🔑 Комната 3–5 игроков — 10 ₽", data="tier:private")],
+        [_button("⭐ VIP — 49 ₽/мес", data="tier:vip")],
+        [_button("🛡 Модератор — 99 ₽/мес", data="tier:moderator")],
+        [dict(BACK_BUTTON)],
+    ])
+
+
+def tier_markup(tier):
+    """Direct payment & support buttons for a paid tariff card."""
+    return _markup([
+        [_button(f"💳 Оплатить {TIER_PAY_SHORT[tier]} (DonationAlerts)", url=DONATION_URL)],
+        [_button(f"💬 Купить через {SUPPORT_HANDLE}", url=SUPPORT_URL)],
+        [_button("« Все тарифы", data="menu:shop"), dict(BACK_BUTTON)],
+    ])
+
+
+def tier_card(tier):
+    """Detailed tariff card: perks, price and automatic-activation instructions."""
+    return (f"{TIER_CARD_TITLES[tier]} — {TIER_PRICES[tier]}\n\n"
+            f"{TIER_PERKS[tier]}\n\n"
+            "Как оплатить и получить тариф:\n"
+            f"1. Нажмите «💳 Оплатить» → DonationAlerts ({DONATION_URL}).\n"
+            f"2. В комментарии к донату укажите ваш никнейм или код LN-XXXXXX.\n"
+            "3. Тариф активируется автоматически.\n\n"
+            f"Вопросы и ручная выдача: {SUPPORT_HANDLE}")
 
 
 def load_settings(env_path=None):
@@ -110,6 +207,52 @@ def send_message(token, chat_id, text, reply_markup=None):
     return api_call(token, "sendMessage", payload)
 
 
+def edit_message(token, chat_id, message_id, text, reply_markup=None):
+    """Edit an existing bot message in place so the chat stays clean."""
+    payload = {"chat_id": chat_id, "message_id": message_id, "text": text}
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    return api_call(token, "editMessageText", payload)
+
+
+def send_photo(token, chat_id, photo, caption=None, reply_markup=None, timeout=60):
+    """sendPhoto for the /start logo banner: a URL or a local file (multipart)."""
+    if str(photo).startswith(("http://", "https://")):
+        payload = {"chat_id": chat_id, "photo": photo}
+        if caption:
+            payload["caption"] = caption
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        return api_call(token, "sendPhoto", payload, timeout=timeout)
+    path = Path(photo)
+    fields = {"chat_id": str(chat_id)}
+    if caption:
+        fields["caption"] = caption
+    if reply_markup:
+        fields["reply_markup"] = reply_markup
+    boundary = f"----LeonidaNet{secrets.token_hex(8)}"
+    body = bytearray()
+    for key, value in fields.items():
+        body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n"
+                 f"{value}\r\n").encode()
+    body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; "
+             f"filename=\"{path.name}\"\r\nContent-Type: image/png\r\n\r\n").encode()
+    body += path.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    request = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/sendPhoto", data=bytes(body),
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        result = json.load(response)
+    if not result.get("ok"):
+        raise RuntimeError(result.get("description", "Telegram API error"))
+    return result.get("result")
+
+
+def set_my_commands(token):
+    """Publish the native / command menu on bot startup."""
+    return api_call(token, "setMyCommands", {"commands": json.dumps(BOT_COMMANDS)})
+
+
 class Bot:
     """Pure command logic; database, relay snapshots and clock are injectable."""
 
@@ -136,6 +279,37 @@ class Bot:
 
     def beta_slots(self, db):
         return db.execute("SELECT COUNT(*) FROM beta_claims").fetchone()[0]
+
+    def beta_left(self):
+        """Free beta seats still available (BETA_LIMIT - claimed)."""
+        with closing(sqlite3.connect(self.database)) as db:
+            self.ensure_beta_claims(db)
+            return max(0, BETA_LIMIT - self.beta_slots(db))
+
+    def shop_text(self):
+        """Interactive tariff picker text with the live beta counter."""
+        left = self.beta_left()
+        beta_line = (f"🧪 Бета-тестер — Бесплатно (осталось {left}/{BETA_LIMIT})" if left
+                     else f"🧪 Бета-тестер — Набор закрыт ({BETA_LIMIT}/{BETA_LIMIT})")
+        return ("💎 Тарифы LeonidaNet — сниженные цены:\n"
+                f"• {beta_line}\n"
+                "• 🔑 Комната 3–5 игроков — 10 ₽\n"
+                "• ⭐ VIP — 49 ₽/мес\n"
+                "• 🛡 Модератор — 99 ₽/мес\n\n"
+                f"Оплата: {DONATION_URL}\n"
+                f"Вопросы и выдача: {SUPPORT_HANDLE}\n"
+                "Тариф «Создатель» бесценен и не продаётся.")
+
+    def photo_source(self):
+        """Logo for the /start banner: BOT_LOGO_URL, a local file, or None."""
+        url = os.environ.get("BOT_LOGO_URL", "").strip()
+        if url:
+            return url
+        for name in ("logo.png", "logo.jpg"):
+            candidate = self.relay_dir / name
+            if candidate.is_file():
+                return str(candidate)
+        return None
 
     def claim_beta(self, db, player_key, now):
         """Auto-grant the free cosmetic beta tier to the next slot (<= BETA_LIMIT), once per player."""
@@ -173,7 +347,7 @@ class Bot:
         return counts
 
     def welcome(self):
-        return WELCOME
+        return MAIN_MENU_TEXT
 
     def status_text(self):
         counts = self.online()
@@ -364,8 +538,10 @@ def dispatch(text, chat_id, bot):
             return bot.welcome()
         if name == "status":
             return bot.status_text()
-        if name == "buy":
-            return BUY_TEXT
+        if name in ("buy", "shop"):
+            return bot.shop_text()
+        if name == "guide":
+            return GUIDE_TEXT
         if name == "room":
             size = 2
             if args:
@@ -412,16 +588,81 @@ def dispatch(text, chat_id, bot):
         return "Некорректные аргументы команды. Список команд — /help"
 
 
+LEGACY_CALLBACKS = {"status": "menu:status", "room": "menu:room", "buy": "menu:shop"}
+
+
+def callback_response(data, chat_id, bot):
+    """(text, markup) for one inline-button payload, or None when unknown.
+
+    Covers menu:main/status/room/shop/me/guide/admin, room:create and the
+    tier:* tariff cards (with legacy unprefixed aliases status/room/buy).
+    """
+    if data in LEGACY_CALLBACKS:
+        data = LEGACY_CALLBACKS[data]
+    if data.startswith("menu:"):
+        key = data[5:]
+        if key == "main":
+            return MAIN_MENU_TEXT, main_menu_markup(bot.is_creator(chat_id))
+        if key == "status":
+            return bot.status_text(), _markup([[dict(BACK_BUTTON)]])
+        if key == "shop":
+            return bot.shop_text(), shop_markup(bot.beta_left())
+        if key == "room":
+            return ROOM_MENU_TEXT, _markup([
+                [_button("🚪 Создать бесплатную комнату (2)", data="room:create"),
+                 _button("💎 3–5 игроков — 10 ₽", data="tier:private")],
+                [dict(BACK_BUTTON)]])
+        if key == "me":
+            return ME_MENU_TEXT, _markup([[dict(BACK_BUTTON)]])
+        if key == "guide":
+            return GUIDE_TEXT, _markup([[dict(BACK_BUTTON)]])
+        if key == "admin":
+            if not bot.is_creator(chat_id):
+                return ("Эта команда доступна только создателю проекта "
+                        "(TELEGRAM_CHAT_ID).", _markup([[dict(BACK_BUTTON)]]))
+            return bot.admin(), _markup([[dict(BACK_BUTTON)]])
+        return None
+    if data == "room:create":
+        return bot.room(chat_id, 2), _markup([[dict(BACK_BUTTON)]])
+    if data == "tier:beta":
+        left = bot.beta_left()
+        tail = (f"осталось {left} из {BETA_LIMIT}" if left
+                else f"набор закрыт ({BETA_LIMIT}/{BETA_LIMIT})")
+        return (f"🧪 Бета-тестер — бесплатно ({tail}).\n\n"
+                "Что даёт: значок [БЕТА-ТЕСТЕР] и бесплатные приватные комнаты "
+                f"на 3–5 игроков (порт {PRIVATE_PORT}).\n\n"
+                "Как получить автоматически:\n"
+                "отправьте /me <ник или LN-код> — слот забронируется сразу."), \
+            _markup([[_button("« Все тарифы", data="menu:shop"), dict(BACK_BUTTON)]])
+    if data.startswith("tier:"):
+        tier = data[5:]
+        if tier in TIER_CARD_TITLES:
+            return tier_card(tier), tier_markup(tier)
+    return None
+
+
 def handle_update(update, bot):
-    """Extract (chat_id, reply, reply_markup) from a Telegram update, or None."""
+    """Extract (chat_id, reply, reply_markup[, meta]) from a Telegram update, or None.
+
+    meta carries {"message_id": ...} for callback queries (edit in place) and
+    {"photo": True} for /start when a project logo is available.
+    """
     if "message" in update:
         source = update["message"]
         text = (source.get("text") or "").strip()
         chat_id = (source.get("chat") or {}).get("id")
     elif "callback_query" in update:
         query = update["callback_query"]
-        text = "/" + (query.get("data") or "").lstrip("/")
+        data = (query.get("data") or "").strip()
         chat_id = (query.get("message") or {}).get("chat", {}).get("id")
+        if chat_id is None or not data:
+            return None
+        response = callback_response(data, chat_id, bot)
+        if response is None:
+            return None
+        reply, markup = response
+        meta = {"message_id": (query.get("message") or {}).get("message_id")}
+        return chat_id, reply, markup, meta
     else:
         return None
     if chat_id is None:
@@ -430,13 +671,27 @@ def handle_update(update, bot):
     if reply is None:
         return None
     parsed = parse_command(text)
-    markup = WELCOME_MARKUP if parsed and parsed[0] in ("start", "help") else None
-    return chat_id, reply, markup
+    name = parsed[0] if parsed else ""
+    meta = {}
+    if name in ("start", "help"):
+        markup = main_menu_markup(bot.is_creator(chat_id))
+        if name == "start" and bot.photo_source():
+            meta["photo"] = True
+    elif name in ("buy", "shop"):
+        markup = shop_markup(bot.beta_left())
+    else:
+        markup = None
+    return chat_id, reply, markup, meta
 
 
-def poll_forever(token, bot, get_updates=None, send=None, answer=None, sleep=time.sleep,
-                 stop_event=None, max_backoff=60):
-    """Long-polling (getUpdates timeout=25) with exponential backoff on errors."""
+def poll_forever(token, bot, get_updates=None, send=None, answer=None, edit=None,
+                 photo=None, sleep=time.sleep, stop_event=None, max_backoff=60):
+    """Long-polling (getUpdates timeout=25) with exponential backoff on errors.
+
+    Callbacks are answered first (spinner stops immediately); sub-screens are
+    edited in place when possible, falling back to a fresh sendMessage. /start
+    may carry the logo banner via sendPhoto, falling back to the text card.
+    """
     get_updates = get_updates or (lambda offset, timeout=25:
                                   api_call(token, "getUpdates", {"offset": offset, "timeout": timeout},
                                            timeout + 10))
@@ -444,6 +699,10 @@ def poll_forever(token, bot, get_updates=None, send=None, answer=None, sleep=tim
                     send_message(token, chat_id, text, markup))
     answer = answer or (lambda query_id: api_call(token, "answerCallbackQuery",
                                                   {"callback_query_id": query_id}))
+    edit = edit or (lambda chat_id, message_id, text, markup=None:
+                    edit_message(token, chat_id, message_id, text, markup))
+    photo = photo or (lambda chat_id, source, text, markup=None:
+                      send_photo(token, chat_id, source, caption=text, reply_markup=markup))
     offset = 0
     backoff = 1
     while stop_event is None or not stop_event.is_set():
@@ -452,14 +711,33 @@ def poll_forever(token, bot, get_updates=None, send=None, answer=None, sleep=tim
             backoff = 1
             for update in updates or []:
                 offset = max(offset, int(update.get("update_id", 0)) + 1)
-                result = handle_update(update, bot)
                 if "callback_query" in update:
+                    # Answer immediately: the client-side loading spinner must stop.
                     try:
                         answer(update["callback_query"].get("id", ""))
                     except Exception:
                         pass
-                if result is not None:
-                    send(*result)
+                result = handle_update(update, bot)
+                if result is None:
+                    continue
+                chat_id, text, markup = result[0], result[1], result[2]
+                meta = result[3] if len(result) > 3 else {}
+                message_id = meta.get("message_id")
+                if message_id is not None:
+                    try:
+                        edit(chat_id, message_id, text, markup)
+                        continue
+                    except Exception:
+                        pass  # stale or unmodified message: fall back to a new send
+                if meta.get("photo"):
+                    source = bot.photo_source()
+                    if source:
+                        try:
+                            photo(chat_id, source, text, markup)
+                            continue
+                        except Exception:
+                            pass  # logo delivery failed: branded text card fallback
+                send(chat_id, text, markup)
         except (OSError, urllib.error.URLError, ValueError, RuntimeError, sqlite3.Error):
             sleep(backoff)
             backoff = min(backoff * 2, max_backoff)
@@ -470,6 +748,10 @@ def main():
     if not token:
         print("TELEGRAM_BOT_TOKEN пуст — Telegram-бот отключён.", file=sys.stderr)
         return 0
+    try:
+        set_my_commands(token)  # native / menu: /start /status /room /shop /me /guide
+    except (OSError, urllib.error.URLError, ValueError, RuntimeError):
+        traceback.print_exc()  # the bot still runs without the published command list
     print(f"LeonidaNet Telegram bot запущен (создатель настроен: {'да' if creator_id else 'нет'}).",
           file=sys.stderr)
     poll_forever(token, Bot(creator_id=creator_id))

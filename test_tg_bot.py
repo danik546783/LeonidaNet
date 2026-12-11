@@ -1,4 +1,5 @@
-"""Phase 5/6: Telegram bot tests — commands, strict creator gate, beta auto-claim, polling."""
+"""Phase 5/6/7: Telegram bot tests — commands, strict creator gate, beta auto-claim,
+polling, inline menu navigation, direct payment buttons, logo banner, setMyCommands."""
 import json
 import os
 import secrets
@@ -11,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from deploy_vps import tg_bot
-from deploy_vps.tg_bot import BUY_TEXT, CREATOR_DAYS, dispatch, handle_update, load_settings, poll_forever
+from deploy_vps.tg_bot import CREATOR_DAYS, dispatch, handle_update, load_settings, poll_forever
 
 
 class BotTests(unittest.TestCase):
@@ -60,9 +61,13 @@ class BotTests(unittest.TestCase):
         self.assertIn("PvP (27019): 1", status)
         self.assertIn("Приватные комнаты (2–5 игроков) (27022): 0", status)
         buy = dispatch("/buy", 42, self.bot)
-        self.assertEqual(buy, BUY_TEXT)
         self.assertIn("10 ₽", buy)
+        self.assertIn("49 ₽/мес", buy)
+        self.assertIn("99 ₽/мес", buy)
+        self.assertIn("осталось 50/50", buy)
         self.assertIn("https://www.donationalerts.com/r/djkidxd", buy)
+        self.assertEqual(dispatch("/shop", 42, self.bot), buy)
+        self.assertIn("F7", dispatch("/guide", 42, self.bot))
         self.assertIsNone(dispatch("просто текст", 42, self.bot))
         self.assertIn("Неизвестная команда", dispatch("/nosuch", 42, self.bot))
 
@@ -177,18 +182,25 @@ class BotTests(unittest.TestCase):
 
     def test_handle_update_shapes_and_markup(self):
         message = {"message": {"text": "/status", "chat": {"id": 42}}}
-        chat_id, reply, markup = handle_update(message, self.bot)
+        chat_id, reply, markup, meta = handle_update(message, self.bot)
         self.assertEqual(chat_id, 42)
         self.assertIn("онлайн", reply)
         self.assertIsNone(markup)
+        self.assertEqual(meta, {})
         start = handle_update({"message": {"text": "/start", "chat": {"id": 42}}}, self.bot)
         self.assertIsNotNone(start[2])
         self.assertIn("inline_keyboard", start[2])
+        self.assertNotIn("photo", start[3])  # no logo on disk: text-card fallback
         callback = handle_update({"callback_query": {"id": "q1", "data": "buy",
-                                                     "message": {"chat": {"id": 42}}}}, self.bot)
+                                                     "message": {"chat": {"id": 42},
+                                                                 "message_id": 9}}}, self.bot)
         self.assertIn("10 ₽", callback[1])
+        self.assertEqual(callback[3]["message_id"], 9)
         self.assertIsNone(handle_update({"message": {"text": "hello", "chat": {}}}, self.bot))
         self.assertIsNone(handle_update({"edited_message": {}}, self.bot))
+        self.assertIsNone(handle_update({"callback_query": {"id": "q2", "data": "nope",
+                                                            "message": {"chat": {"id": 42}}}},
+                                        self.bot))
 
     def test_poll_backoff_and_offsets(self):
         stop = threading.Event()
@@ -207,7 +219,158 @@ class BotTests(unittest.TestCase):
                      send=lambda chat_id, text, markup=None: sent.append((chat_id, text)),
                      answer=lambda query_id: None, sleep=sleeps.append, stop_event=stop)
         self.assertEqual(sleeps, [1, 2])  # exponential backoff, then reset on success
-        self.assertEqual(sent, [(42, BUY_TEXT)])
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][0], 42)
+        self.assertIn("10 ₽", sent[0][1])
+
+    def test_main_menu_markup_two_columns_and_creator_admin_row(self):
+        text, markup = tg_bot.callback_response("menu:main", 42, self.bot)
+        self.assertIn("главное меню", text)
+        rows = json.loads(markup)["inline_keyboard"]
+        self.assertEqual([[b["text"] for b in row] for row in rows[:3]], [
+            ["📊 Онлайн серверов", "🔒 Создать комнату"],
+            ["💎 Привилегии и цены", "👤 Мой статус"],
+            ["📖 Как подключиться", "🌐 Открыть портал"]])
+        self.assertEqual(rows[2][1]["url"], tg_bot.PORTAL_URL)
+        self.assertFalse(any(b.get("callback_data") == "menu:admin"
+                             for row in rows for b in row))
+        creator_rows = json.loads(tg_bot.callback_response("menu:main", 777, self.bot)[1])
+        self.assertEqual(creator_rows["inline_keyboard"][-1],
+                         [{"text": "🛠 Админ-панель", "callback_data": "menu:admin"}])
+
+    def test_callback_navigation_status_room_me_guide_admin(self):
+        self.metrics(27019, {1: ["ABC123", self.now - 1]})
+        text, markup = tg_bot.callback_response("menu:status", 42, self.bot)
+        self.assertIn("PvP (27019): 1", text)
+        self.assertEqual(json.loads(markup)["inline_keyboard"], [[tg_bot.BACK_BUTTON]])
+        text, markup = tg_bot.callback_response("menu:room", 42, self.bot)
+        self.assertIn("27022", text)
+        data = [b["callback_data"] for row in json.loads(markup)["inline_keyboard"]
+                for b in row]
+        self.assertEqual(data, ["room:create", "tier:private", "menu:main"])
+        text, _ = tg_bot.callback_response("room:create", 42, self.bot)
+        self.assertIn("169.40.37.158:27022", text)
+        self.assertIn("/me", tg_bot.callback_response("menu:me", 42, self.bot)[0])
+        self.assertIn("F7", tg_bot.callback_response("menu:guide", 42, self.bot)[0])
+        self.assertIn("только создателю", tg_bot.callback_response("menu:admin", 500, self.bot)[0])
+        self.assertIn("Сводка за 24 часа", tg_bot.callback_response("menu:admin", 777, self.bot)[0])
+
+
+    def test_shop_screen_and_beta_card(self):
+        text, markup = tg_bot.callback_response("menu:shop", 42, self.bot)
+        buttons = {b["callback_data"]: b["text"]
+                   for row in json.loads(markup)["inline_keyboard"] for b in row
+                   if "callback_data" in b}
+        self.assertEqual(buttons["tier:beta"], "🧪 Бета-тестер — Бесплатно (осталось 50/50)")
+        self.assertEqual(buttons["tier:private"], "🔑 Комната 3–5 игроков — 10 ₽")
+        self.assertEqual(buttons["tier:vip"], "⭐ VIP — 49 ₽/мес")
+        self.assertEqual(buttons["tier:moderator"], "🛡 Модератор — 99 ₽/мес")
+        self.assertIn("menu:main", buttons)
+        text, markup = tg_bot.callback_response("tier:beta", 42, self.bot)
+        self.assertIn("осталось 50 из 50", text)
+        self.assertIn("/me", text)
+        data = [b["callback_data"] for row in json.loads(markup)["inline_keyboard"]
+                for b in row]
+        self.assertEqual(data, ["menu:shop", "menu:main"])
+
+    def test_tier_cards_direct_payment_buttons(self):
+        cards = (("private", "10 ₽", "💳 Оплатить 10 ₽ (DonationAlerts)"),
+                 ("vip", "49 ₽/мес", "💳 Оплатить 49 ₽ (DonationAlerts)"),
+                 ("moderator", "99 ₽/мес", "💳 Оплатить 99 ₽ (DonationAlerts)"))
+        for tier, price, pay_text in cards:
+            text, markup = tg_bot.callback_response(f"tier:{tier}", 42, self.bot)
+            self.assertIn(price, text)
+            self.assertIn("LN-XXXXXX", text)
+            self.assertIn(tg_bot.DONATION_URL, text)
+            urls = {b["url"]: b["text"] for row in json.loads(markup)["inline_keyboard"]
+                    for b in row if "url" in b}
+            self.assertEqual(urls[tg_bot.DONATION_URL], pay_text)
+            self.assertEqual(urls[tg_bot.SUPPORT_URL], "💬 Купить через @nok01101")
+            data = [b["callback_data"] for row in json.loads(markup)["inline_keyboard"]
+                    for b in row if "callback_data" in b]
+            self.assertEqual(data, ["menu:shop", "menu:main"])
+
+    def test_set_my_commands_payload(self):
+        calls = []
+        with patch.object(tg_bot, "api_call",
+                          lambda token, method, payload=None, timeout=30:
+                          calls.append((method, payload)) or {}):
+            tg_bot.set_my_commands("token")
+        method, payload = calls[0]
+        self.assertEqual(method, "setMyCommands")
+        self.assertEqual([c["command"] for c in json.loads(payload["commands"])],
+                         ["start", "status", "room", "shop", "me", "guide"])
+
+    def test_send_photo_url_payload(self):
+        calls = []
+        with patch.object(tg_bot, "api_call",
+                          lambda token, method, payload=None, timeout=30:
+                          calls.append((method, payload)) or {}):
+            tg_bot.send_photo("t", 42, "https://example.com/logo.png", caption="hi")
+        self.assertEqual(calls[0][0], "sendPhoto")
+        self.assertEqual(calls[0][1]["photo"], "https://example.com/logo.png")
+        self.assertEqual(calls[0][1]["caption"], "hi")
+
+
+    def test_poll_answers_callback_edits_and_falls_back(self):
+        stop = threading.Event()
+        answered, edited, sent = [], [], []
+
+        def fake_get_updates(offset, timeout=25):
+            stop.set()
+            return [{"update_id": 1, "callback_query": {"id": "cq", "data": "menu:main",
+                     "message": {"chat": {"id": 42}, "message_id": 5}}}]
+
+        poll_forever("token", self.bot, get_updates=fake_get_updates,
+                     send=lambda chat_id, text, markup=None: sent.append((chat_id, text)),
+                     answer=answered.append,
+                     edit=lambda chat_id, message_id, text, markup=None:
+                          edited.append((chat_id, message_id)),
+                     sleep=lambda seconds: None, stop_event=stop)
+        self.assertEqual(answered, ["cq"])  # spinner stops immediately
+        self.assertEqual(edited, [(42, 5)])  # in-place edit keeps the chat clean
+        self.assertEqual(sent, [])
+
+        # A failing edit (stale message) must fall back to a fresh sendMessage.
+        stop.clear()
+        sent.clear()
+
+        def broken_edit(chat_id, message_id, text, markup=None):
+            raise RuntimeError("message is not modified")
+
+        poll_forever("token", self.bot, get_updates=fake_get_updates,
+                     send=lambda chat_id, text, markup=None: sent.append((chat_id, text)),
+                     answer=lambda query_id: None, edit=broken_edit,
+                     sleep=lambda seconds: None, stop_event=stop)
+        self.assertEqual(len(sent), 1)
+
+    def test_start_logo_photo_and_text_fallback(self):
+        stop = threading.Event()
+        photos, sent = [], []
+
+        def fake_get_updates(offset, timeout=25):
+            stop.set()
+            return [{"update_id": 2, "message": {"text": "/start", "chat": {"id": 42}}}]
+
+        def run_poll(photo=None):
+            poll_forever("token", self.bot, get_updates=fake_get_updates,
+                         send=lambda chat_id, text, markup=None: sent.append((chat_id, text)),
+                         answer=lambda query_id: None, photo=photo,
+                         sleep=lambda seconds: None, stop_event=stop)
+
+        run_poll()  # no logo file anywhere: clean branded text card
+        self.assertEqual(len(sent), 1)
+        self.assertIsNone(self.bot.photo_source())
+        (self.relays / "logo.png").write_bytes(b"\x89PNG fake")
+        self.assertTrue(self.bot.photo_source().endswith("logo.png"))
+        stop.clear()
+        run_poll(photo=lambda chat_id, source, text, markup=None:
+                 photos.append((chat_id, source, text)))
+        self.assertEqual(len(photos), 1)
+        self.assertEqual(photos[0][0], 42)
+        self.assertIn("LeonidaNet", photos[0][2])  # branded welcome caption on the logo
+        with patch.dict(os.environ, {"BOT_LOGO_URL": "https://example.com/logo.png"}):
+            self.assertEqual(self.bot.photo_source(), "https://example.com/logo.png")
 
 
 if __name__ == "__main__":
