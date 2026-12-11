@@ -31,6 +31,7 @@ def create_packet(peer=7, name=b"QA"):
 
 def join_packet(code, peer=7):
     """op3 JOIN_ROOM: code @8:14, peer u32 @16:20, extra length @15; total 24 bytes."""
+    code = code.encode("ascii") if isinstance(code, str) else code
     return header(3, code + b"\x00\x00" + struct.pack("<I", peer) + b"\x00" * 4)
 
 
@@ -282,7 +283,7 @@ class PrivateRoomTests(unittest.TestCase):
         self.assertEqual(private_verdict(cache, members, join_packet("AAAAAA")), ROOM_NOT_FOUND_REPLY)
         self.assertIsNone(private_verdict(cache, members, create_packet()))  # op1 carries no code
         for peer in (7, 8, 9):
-            members.peers[peer] = ("OPEN12", ("127.0.0.1", peer), time.time())
+            members.peers[peer] = (b"OPEN12", ("127.0.0.1", peer), time.time())
         self.assertEqual(private_verdict(cache, members, join_packet("OPEN12", peer=10)), ROOM_FULL_REPLY)
         members.peers.pop(9)
         self.assertIsNone(private_verdict(cache, members, join_packet("OPEN12", peer=10)))
@@ -334,7 +335,7 @@ class ServePrivateRoomEnforcement(unittest.TestCase):
         return replies
 
     def test_unknown_room_and_full_room_get_op9(self):
-        replies = dict(replies)
+        replies = dict(self.run_serve())
         self.assertEqual(replies["notfound"], ROOM_NOT_FOUND_REPLY)
         self.assertEqual(replies["full"], ROOM_FULL_REPLY)
         forwarded = self.log.read_bytes()

@@ -12,6 +12,7 @@ import sqlite3
 import ssl
 import threading
 import time
+import urllib.request
 from contextlib import closing
 from urllib.parse import parse_qs, urlparse
 
@@ -26,8 +27,14 @@ TIERS = ("vip", "moderator", "private")
 ROOM_TIERS = ("private", "vip", "moderator")
 PRIVATE_PORT = 27022
 ROOM_TTL = 86400
-FREE_ROOM_LIMIT = 2
+FREE_ROOM_LIMIT = 1  # one free 2-player room per IP at a time (anti-spam)
 ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+DONATION_POLL_SECONDS = 20
+DONATION_TTL_DAYS = 30
+DONATIONALERTS_URL = "https://www.donationalerts.com/api/v1/alerts/donations"
+DONATION_TIERS = ((99, "moderator"), (49, "vip"), (10, "private"))
+LN_CODE_RE = re.compile(r"LN-[A-Z0-9]{6}", re.IGNORECASE)
+NICKNAME_RE = re.compile(r"[a-zA-Z0-9_\[\]-]{1,24}")
 CREATOR_LIMIT = 60
 CREATOR_WINDOW = 60
 BAN_DEFAULT_SECONDS = 86400
@@ -84,6 +91,9 @@ class Social:
                     code TEXT PRIMARY KEY, owner_id TEXT DEFAULT '', creator_ip_hash TEXT NOT NULL,
                     max_players INTEGER NOT NULL CHECK(max_players BETWEEN 2 AND 5),
                     created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS processed_donations (
+                    donation_id TEXT PRIMARY KEY, player_id TEXT, tier TEXT, amount REAL, processed_at INTEGER
                 );
             """)
             db.execute("BEGIN IMMEDIATE")
@@ -354,8 +364,9 @@ class Social:
 
     def api_status(self):
         now = int(self.clock())
+        # The private port is listed too: player count without room codes.
         return {"host": HOST, "updated_at": now,
-                "servers": [self.live(port, now) for port in PUBLIC_PORTS]}
+                "servers": [self.live(port, now) for port in MODES]}
 
     def overview(self, db, now):
         relay_seconds = unique_24h = unique_total = peak = 0
@@ -520,14 +531,158 @@ class Social:
                     "days_left": days}
 
 
+def donation_tier(amount):
+    """Map a RUB donation to a tier: >=99 moderator, >=49 vip, >=10 private rooms."""
+    for threshold, tier in DONATION_TIERS:
+        if amount >= threshold:
+            return tier
+    return None
+
+
+def parse_donation_player(donation):
+    """LN-code or nickname from the donation message/username; None when absent."""
+    for field in ("message", "username"):
+        value = donation.get(field)
+        if not isinstance(value, str):
+            continue
+        code = LN_CODE_RE.search(value)
+        if code:
+            return code.group(0).upper()
+        value = value.strip()
+        if value and NICKNAME_RE.fullmatch(value):
+            return value
+    return None
+
+
+def fetch_donations(token, url=DONATIONALERTS_URL, timeout=10):
+    """One DonationAlerts donations page (Bearer auth); tolerates {data:[...]} envelopes."""
+    request = urllib.request.Request(url, headers={"Authorization": "Bearer " + token,
+                                                   "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        payload = json.load(response)
+    if isinstance(payload, dict):
+        payload = payload.get("data", [])
+    return [item for item in payload if isinstance(item, dict)] if isinstance(payload, list) else []
+
+
+def donation_notify(message):
+    """Best-effort creator alert through the shared Telegram notifier."""
+    try:
+        import tg_notify
+        settings = dict(line.split("=", 1) for line in
+                        Path(os.environ.get("LEONIDA_NOTIFY_ENV",
+                                            "/etc/leonidanet-notify.env")).read_text().splitlines()
+                        if "=" in line and not line.startswith("#"))
+        token = settings.get("TG_BOT_TOKEN", "").strip()
+        chat = settings.get("TG_CHAT_ID", "").strip()
+        if token and chat:
+            tg_notify.send_message(token, chat, message)
+    except Exception:
+        pass
+
+
+def process_donation(social, donation, notify=None):
+    """Grant the mapped tier for one DonationAlerts donation exactly once.
+
+    Deduplicates on donation_id in processed_donations; the 30-day grant
+    extends an active entitlement (Social.grant keeps MAX(expires_at)).
+    Returns a summary dict, or None for duplicate/invalid donations.
+    """
+    donation_id = str(donation.get("id", "")).strip()
+    if not donation_id:
+        return None
+    try:
+        amount = float(donation.get("amount", 0))
+    except (TypeError, ValueError):
+        amount = 0.0
+    tier = donation_tier(amount)
+    player = parse_donation_player(donation)
+    now = int(social.clock())
+    with closing(sqlite3.connect(social.database, timeout=5)) as db, db:
+        db.row_factory = sqlite3.Row
+        if db.execute("SELECT 1 FROM processed_donations WHERE donation_id=?", (donation_id,)).fetchone():
+            return None
+        player_id, granted = "", None
+        if tier and player:
+            row = social.find_player(db, player)
+            if row is not None:
+                player_id = row["friend_code"]
+                granted = social.grant(db, {"player": player, "tier": tier, "days": DONATION_TTL_DAYS}, now)
+        db.execute("INSERT INTO processed_donations(donation_id, player_id, tier, amount, processed_at) "
+                   "VALUES (?,?,?,?,?) ON CONFLICT(donation_id) DO NOTHING",
+                   (donation_id, player_id, tier, amount, now))
+    if granted and notify:
+        notify(f"DonationAlerts: {amount:g} ₽ → тариф {tier} для {granted['nickname']} "
+               f"({granted['player']}) до {time.strftime('%d.%m.%Y', time.localtime(granted['expires_at']))}")
+    return {"donation_id": donation_id, "player_id": player_id, "tier": tier, "amount": amount}
+
+
+def donationalerts_token():
+    """DONATIONALERTS_TOKEN from the environment, the notify env file or systemd credentials."""
+    token = os.environ.get("DONATIONALERTS_TOKEN", "").strip()
+    if token:
+        return token
+    candidates = [Path(os.environ.get("LEONIDA_NOTIFY_ENV", "/etc/leonidanet-notify.env"))]
+    credentials = os.environ.get("CREDENTIALS_DIRECTORY")
+    if credentials:
+        candidates.append(Path(credentials) / "leonidanet-notify.env")
+    for path in candidates:
+        try:
+            for line in path.read_text().splitlines():
+                if line.startswith("DONATIONALERTS_TOKEN="):
+                    return line.split("=", 1)[1].strip()
+        except OSError:
+            continue
+    return ""
+
+
+def donation_worker(social, token, *, interval=DONATION_POLL_SECONDS, stop_event=None,
+                    fetch=None, notify=None):
+    """Poll DonationAlerts every interval seconds until the stop event is set."""
+    fetch = fetch or (lambda: fetch_donations(token))
+    notify = donation_notify if notify is None else notify
+    while stop_event is None or not stop_event.is_set():
+        try:
+            for donation in fetch():
+                try:
+                    process_donation(social, donation, notify=notify)
+                except (APIError, sqlite3.Error, ValueError):
+                    continue
+        except Exception:
+            pass  # network hiccups must never kill the polling thread
+        if stop_event is None:
+            time.sleep(interval)
+        else:
+            stop_event.wait(interval)
+
+
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(8)
 
+    def cors_enabled(self):
+        """GitHub Pages (https://danik546783.github.io) calls the API cross-origin."""
+        path = urlparse(self.path).path
+        return path.startswith("/api/") or path.startswith("/creator/")
+
+    def do_OPTIONS(self):
+        if not self.cors_enabled():
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Creator-Key")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         parsed = urlparse(self.path)
-        cors = parsed.path.startswith("/api/")
+        cors = self.cors_enabled()
         try:
             if parsed.path == "/api/status":
                 status, result = 200, self.server.social.api_status()
@@ -581,7 +736,7 @@ class Handler(BaseHTTPRequestHandler):
             status, result = 400, {"error": "Invalid JSON"}
         except sqlite3.Error:
             status, result = 503, {"error": "Database unavailable"}
-        self.respond(status, result)
+        self.respond(status, result, cors=self.cors_enabled())
 
 
 if __name__ == "__main__":
@@ -600,4 +755,8 @@ if __name__ == "__main__":
                 pass
     with Server(("0.0.0.0", 27025), Handler) as httpd:
         httpd.social = service
+        token = donationalerts_token()
+        if token:
+            threading.Thread(target=donation_worker, args=(service, token),
+                             name="donationalerts", daemon=True).start()
         httpd.serve_forever()

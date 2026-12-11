@@ -45,8 +45,10 @@ install_social() {
   systemctl is-active --quiet leonidanet-social.service
   install -d -m 700 /var/backups/leonidanet
   if [[ ! -e /etc/leonidanet-notify.env ]]; then
-    (umask 077; printf 'TG_BOT_TOKEN=\nTG_CHAT_ID=\n' > /etc/leonidanet-notify.env)
+    (umask 077; printf 'TG_BOT_TOKEN=\nTG_CHAT_ID=\nDONATIONALERTS_TOKEN=\n' > /etc/leonidanet-notify.env)
   fi
+  grep -q '^DONATIONALERTS_TOKEN=' /etc/leonidanet-notify.env || \
+    printf 'DONATIONALERTS_TOKEN=\n' >> /etc/leonidanet-notify.env
   chmod 600 /etc/leonidanet-notify.env
   install -m 644 leonidanet-{notify,backup}.{service,timer} /etc/systemd/system/
   systemctl daemon-reload

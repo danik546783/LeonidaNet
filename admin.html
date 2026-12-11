@@ -18,6 +18,8 @@ input,select{background:#17131f;border:1px solid var(--line);color:var(--ink);pa
 button{border:1px solid var(--line);background:#221a2c;color:var(--ink);padding:.45em .8em;font-size:.85rem;cursor:pointer}
 button:hover{border-color:var(--pink)}button.ok{border-color:var(--mint)}button.danger{border-color:var(--pink);color:var(--pink)}
 table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{text-align:left;padding:.45em .6em;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:600}
+#players tbody tr{cursor:pointer}#players tbody tr:hover{background:#221a2c}#players tbody tr.selected{background:#12352b;box-shadow:inset 0 0 0 1px var(--mint)}
+.copyable{cursor:pointer}.copyable:hover{background:#221a2c}
 .row{display:flex;gap:.5em;flex-wrap:wrap;align-items:center;margin:.6em 0}
 .hidden{display:none}#login{max-width:26em;margin:14vh auto;text-align:center}#login input{width:100%;margin:1em 0}
 @media(max-width:700px){table{display:block;overflow-x:auto}}
@@ -51,7 +53,8 @@ table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{text-align:left;
 <p class="muted" id="result" role="status"></p>
 </main>
 <script>
-const API = "https://169.40.37.158:27025";
+const DEFAULT_API = "https://169.40.37.158:27025";
+const API = window.location.origin === DEFAULT_API ? window.location.origin : DEFAULT_API;
 const byId = id => document.getElementById(id);
 let key = sessionStorage.getItem("creator_key") || "";
 async function call(path, body) {
@@ -64,6 +67,22 @@ async function call(path, body) {
   return data;
 }
 function say(text) { byId("result").textContent = text; }
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+  const area = document.createElement("textarea");
+  area.value = text; document.body.append(area); area.select();
+  document.execCommand("copy"); area.remove();
+  return Promise.resolve();
+}
+function selectPlayer(player, row) {
+  byId("search").value = player.friend_code;
+  for (const node of byId("players").tBodies[0].rows) node.classList.remove("selected");
+  row.classList.add("selected");
+  row.scrollIntoView({block: "center", behavior: "smooth"});
+  byId("search").scrollIntoView({block: "center", behavior: "smooth"});
+  byId("search").focus();
+  say("Выбран игрок: " + player.nickname + " (" + player.friend_code + ")");
+}
 function tile(label, value) {
   const node = document.createElement("article");
   node.append(Object.assign(document.createElement("small"), {textContent: label}),
@@ -87,13 +106,18 @@ async function refresh() {
                    player.hours_played, (player.tier || "—").toUpperCase() + " до " + expiry];
     for (const text of cells) row.append(Object.assign(document.createElement("td"), {textContent: text}));
     const actions = document.createElement("td");
+    row.addEventListener("click", () => selectPlayer(player, row));
+    const pick = document.createElement("button");
+    pick.textContent = "Выбрать";
+    pick.addEventListener("click", event => { event.stopPropagation(); selectPlayer(player, row); });
     const revoke = document.createElement("button");
     revoke.className = "danger"; revoke.textContent = "Снять тариф";
-    revoke.addEventListener("click", async () => {
+    revoke.addEventListener("click", async event => {
+      event.stopPropagation();
       await call("/creator/vip/revoke", {player: player.friend_code});
       say("Тариф снят: " + player.nickname); refresh();
     });
-    actions.append(revoke);
+    actions.append(pick, revoke);
     row.append(actions);
     return row;
   });
@@ -104,6 +128,11 @@ async function refresh() {
                    new Date(peer.first_seen * 1000).toLocaleDateString("ru-RU"),
                    new Date(peer.last_seen * 1000).toLocaleDateString("ru-RU"), peer.ports];
     for (const text of cells) row.append(Object.assign(document.createElement("td"), {textContent: text}));
+    row.className = "copyable";
+    row.title = "Копировать peer hash";
+    row.addEventListener("click", () => copyText(peer.ip_hash)
+      .then(() => say("Скопирован peer hash: " + peer.ip_hash))
+      .catch(() => say("Не удалось скопировать peer hash.")));
     return row;
   });
   byId("peers").tBodies[0].replaceChildren(...peers);
@@ -113,6 +142,11 @@ async function refresh() {
     const cells = [room.code, room.owner_id || "—", (room.current ?? 0) + " / " + room.max_players,
                    new Date(room.expires_at * 1000).toLocaleString("ru-RU")];
     for (const text of cells) row.append(Object.assign(document.createElement("td"), {textContent: text}));
+    row.className = "copyable";
+    row.title = "Копировать код комнаты";
+    row.addEventListener("click", () => copyText(room.code)
+      .then(() => say("Скопирован код комнаты: " + room.code))
+      .catch(() => say("Не удалось скопировать код комнаты.")));
     return row;
   });
   byId("rooms").tBodies[0].replaceChildren(...roomRows);

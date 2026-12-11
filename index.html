@@ -67,9 +67,10 @@ section#downloads{padding:2.7em 0}h2{letter-spacing:-.035em;font-size:2em}.cards
 </main><footer><strong>LeonidaNet</strong><nav aria-label="Community" id="links"><a href="https://t.me/nok01101">Telegram</a></nav></footer>
 <script>
 const byId = id => document.getElementById(id);
-const API = "https://169.40.37.158:27025";
-async function json(url) {
-  const response = await fetch(url, {cache:"no-cache"});
+const DEFAULT_API = "https://169.40.37.158:27025";
+const API = window.location.origin === DEFAULT_API ? window.location.origin : DEFAULT_API;
+async function json(url, options) {
+  const response = await fetch(url, Object.assign({cache:"no-cache"}, options));
   if (!response.ok) throw Error(response.status);
   return response.json();
 }

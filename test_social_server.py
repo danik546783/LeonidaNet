@@ -16,7 +16,8 @@ import game
 import launcher
 import social_client as client
 from deploy_vps.social_server import (APIError, CREATOR_LIMIT, Handler, Social, TTL,
-                                      ThreadingHTTPServer, digest)
+                                      ThreadingHTTPServer, digest, donation_tier,
+                                      donation_worker, parse_donation_player, process_donation)
 
 
 class SocialTests(unittest.TestCase):
@@ -270,7 +271,8 @@ class PortalApiTests(unittest.TestCase):
         self.seed_telemetry(rooms=[(27019, "ABC123", "Arena 24/7", 8, self.now - 10, self.now - 1)])
         result = self.api.api_status()
         self.assertEqual(result["host"], "169.40.37.158")
-        self.assertEqual([s["mode"] for s in result["servers"]], ["PvP", "Сюжетка", "Песочница"])
+        self.assertEqual([s["mode"] for s in result["servers"]],
+                         ["PvP", "Сюжетка", "Песочница", "Приватные комнаты (2–5 игроков)"])
         pvp = result["servers"][0]
         self.assertEqual((pvp["players"], pvp["max_players"]), (2, 15))
         self.assertEqual(pvp["rooms"], [{"code": "ABC123", "name": "Arena 24/7", "players": 2, "max_players": 8}])
@@ -431,6 +433,104 @@ class PortalApiTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+
+    def test_cors_preflight_and_cross_origin_headers(self):
+        """GitHub Pages calls the API cross-origin: OPTIONS preflight + real responses carry CORS."""
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            server.social = self.api
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                base = f"http://127.0.0.1:{server.server_port}"
+                for path in ("/api/status", "/creator/overview"):
+                    with urllib.request.urlopen(urllib.request.Request(base + path, method="OPTIONS")) as response:
+                        self.assertEqual(response.status, 204)
+                        self.assertEqual(response.headers["Access-Control-Allow-Origin"], "*")
+                        self.assertEqual(response.headers["Access-Control-Allow-Headers"],
+                                             "Content-Type, X-Creator-Key")
+                request = urllib.request.Request(base + "/creator/overview", data=json.dumps({}).encode(),
+                                                 headers={"X-Creator-Key": self.key})
+                with urllib.request.urlopen(request) as response:
+                    self.assertEqual(json.loads(response.read())["active_entitlements"], 0)
+                    self.assertEqual(response.headers["Access-Control-Allow-Origin"], "*")
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+class DonationAlertsTests(unittest.TestCase):
+    """Phase 4: DonationAlerts auto-grant worker — tier mapping, parsing, dedup."""
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.now = 1_000_000
+        self.key = secrets.token_hex(32)
+        self.api = Social(self.root / "db", digest(self.key), lambda: self.now, salt=b"unit-salt",
+                          telemetry_db=self.root / "telemetry.sqlite3", relay_dir=self.root)
+
+    def enroll(self, name):
+        return self.api.request("/register", {"nickname": name, "enrollment": secrets.token_hex(32)})
+
+    def test_tier_mapping_rub_thresholds(self):
+        self.assertEqual((donation_tier(9), donation_tier(10)), (None, "private"))
+        self.assertEqual((donation_tier(48), donation_tier(49)), ("private", "vip"))
+        self.assertEqual((donation_tier(98), donation_tier(99)), ("vip", "moderator"))
+        self.assertEqual(donation_tier(500), "moderator")
+
+    def test_player_parsing_from_message_and_username(self):
+        self.assertEqual(parse_donation_player({"message": "мой код ln-ab23cd спасибо"}), "LN-AB23CD")
+        self.assertEqual(parse_donation_player({"message": "привет", "username": "Alpha"}), "Alpha")
+        self.assertEqual(parse_donation_player({"username": "LN-K2M9ZP"}), "LN-K2M9ZP")
+        self.assertIsNone(parse_donation_player({"message": "просто донат!"}))
+        self.assertIsNone(parse_donation_player({}))
+
+    def test_grant_extend_and_deduplication(self):
+        code = self.enroll("Alpha")["friend_code"]
+        sent = []
+        first = {"id": 101, "amount": "49.00", "message": code}
+        result = process_donation(self.api, first, notify=sent.append)
+        self.assertEqual((result["tier"], result["player_id"]), ("vip", code))
+        self.assertEqual(len(sent), 1)
+        self.assertIsNone(process_donation(self.api, first, notify=sent.append))  # duplicate id
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(self.api.api_entitlement({"player": [code]})["tier"], "vip")
+        # A later donation extends the active entitlement (the grant keeps MAX(expires_at)).
+        self.now += 10 * 86400
+        second = {"id": 102, "amount": 99, "username": "Alpha"}
+        result = process_donation(self.api, second, notify=sent.append)
+        self.assertEqual((result["tier"], result["player_id"]), ("moderator", code))
+        entitlement = self.api.api_entitlement({"player": [code]})
+        self.assertEqual((entitlement["tier"], entitlement["expires_at"]), ("moderator", self.now + 30 * 86400))
+        self.assertEqual(len(sent), 2)
+        # Below 10 ₽ grants nothing but is still recorded exactly once.
+        small = {"id": 103, "amount": 5, "message": "спасибо"}
+        self.assertEqual(process_donation(self.api, small, notify=sent.append)["tier"], None)
+        self.assertIsNone(process_donation(self.api, small, notify=sent.append))
+        self.assertEqual(len(sent), 2)
+        with closing(sqlite3.connect(self.api.database)) as db:
+            rows = db.execute("SELECT donation_id, player_id, tier FROM processed_donations "
+                              "ORDER BY donation_id").fetchall()
+        self.assertEqual(rows, [("101", code, "vip"), ("102", code, "moderator"), ("103", "", None)])
+
+    def test_unknown_player_and_worker_loop(self):
+        self.enroll("Alpha")
+        stop = threading.Event()
+        polls = []
+
+        def fetch():
+            polls.append(len(polls) + 1)
+            if len(polls) >= 2:
+                stop.set()
+            return [{"id": 7, "amount": 10, "message": "LN-NOBODY"}]
+
+        donation_worker(self.api, "token", interval=0, stop_event=stop, fetch=fetch,
+                        notify=lambda message: None)
+        self.assertEqual(len(polls), 2)  # loop ran twice, then observed the stop event
+        with closing(sqlite3.connect(self.api.database)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM processed_donations").fetchone()[0], 1)
+        self.assertFalse(self.api.api_entitlement({"player": ["LN-NOBODY"]})["found"])
 
 
 if __name__ == "__main__":

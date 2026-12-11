@@ -13,6 +13,8 @@ LoadCredential=creator.sha256:/etc/leonidanet/creator.sha256
 LoadCredential=fullchain.pem:/etc/letsencrypt/live/leonidanet-social/fullchain.pem
 LoadCredential=privkey.pem:/etc/letsencrypt/live/leonidanet-social/privkey.pem
 Environment=LEONIDA_SALT_FILE=/etc/leonidanet-telemetry.env
+# DONATIONALERTS_TOKEN / TG_* for the DonationAlerts auto-grant worker.
+EnvironmentFile=-/etc/leonidanet-notify.env
 # Telemetry database, ban source and live relay snapshots (read-only).
 BindReadOnlyPaths=/var/lib/leonidanet-telemetry
 BindReadOnlyPaths=/opt/leonidanet
