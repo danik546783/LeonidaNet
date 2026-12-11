@@ -4,12 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0d0b14">
-<title>LeonidaNet — GTA VI Co-Op Launcher</title>
+<title>LeonidaNet — GTA VI Co-Op серверы</title>
 <style>
 :root{color-scheme:dark;--bg:#0d0b14;--ink:#fff8fd;--pink:#ff2a85;--mint:#2de2a6;--muted:#c0b7c9;--line:#403544}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.6 "Segoe UI",system-ui,sans-serif}
 header,main,footer{width:min(1100px,90%);margin:auto}header,footer{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:1.2em 0;border-bottom:1px solid var(--line)}header strong{font-size:1.2em;letter-spacing:-.04em}strong i{color:var(--pink)}a{color:var(--mint);text-underline-offset:.3em}a:focus-visible{outline:3px solid white;outline-offset:5px}
 .status{border-left:3px solid var(--mint);padding:.55em .9em;background:#17171e;color:#d3eee3;font-size:.9em;margin-top:1.5em}
+.muted{color:var(--muted)}.steps{color:var(--muted);padding-left:1.35em}.steps li+li{margin-top:.45em}kbd{border:1px solid var(--line);border-radius:4px;padding:.05em .45em;background:#17131f;font:inherit}code{background:#17131f;border-radius:4px;padding:.05em .4em;font-size:.9em}
+.actions{display:flex;flex-wrap:wrap;gap:.5em;align-items:center;width:100%;margin-top:.9em}
+.actions button{border:1px solid var(--line);background:#221a2c;color:var(--ink);border-radius:8px;padding:.45em .8em;font:inherit;font-size:.85rem;cursor:pointer}
+.actions button:hover{border-color:var(--pink)}
+.actions input{background:#17131f;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:.45em .7em;font:inherit;font-size:.85rem;min-width:8em}
+#lookup{display:flex;gap:.6em;flex-wrap:wrap;margin:.8em 0}#lookup input{flex:1;min-width:14em;background:#17131f;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:.6em .8em;font:inherit}
+#lookup button,.tiers a{display:inline-block;background:var(--pink);color:#130b12;border:0;border-radius:8px;padding:.6em 1.1em;font:inherit;font-weight:700;cursor:pointer;text-decoration:none}
+.tiers .alt{background:#221a2c;color:var(--ink);border:1px solid var(--line);font-weight:600}
+.perks{color:var(--muted);padding-left:1.2em;margin:.4em 0 .9em}.perks li{margin-top:.2em}
+section{padding:2.2em 0}
 .hero{position:relative;isolation:isolate;overflow:hidden;padding:clamp(3em,9vw,7em) 0;border-bottom:1px solid var(--line)}
 .sun{position:absolute;right:3%;top:12%;width:min(35vw,310px);aspect-ratio:1;border-radius:50%;z-index:-2;background:linear-gradient(#ffc590,var(--pink) 62%,#7a265e);mask-image:linear-gradient(to bottom,#000 0 45%,transparent 45% 47%,#000 47% 54%,transparent 54% 57%,#000 57% 63%,transparent 63% 67%,#000 67% 72%,transparent 72% 77%,#000 77% 81%,transparent 81% 88%,#000 88% 91%,transparent 91%);opacity:.85}
 .water{position:absolute;right:0;bottom:8%;width:47%;height:17%;opacity:.55;z-index:-1;background:repeating-linear-gradient(178deg,transparent 0 9px,#754269 10px,transparent 12px);clip-path:polygon(20% 0,100% 0,100% 100%,0 100%)}
@@ -21,15 +31,33 @@ section#downloads{padding:2.7em 0}h2{letter-spacing:-.035em;font-size:2em}.cards
 <body>
 <header><strong>Leonida<i>Net</i></strong><nav aria-label="Downloads"><a href="downloads.html">All Builds &amp; Runners</a></nav></header>
 <main>
-<div class="status" id="status" role="status">These are test servers — ping will improve in the future • @nok01101</div>
+<div class="status" id="status" role="status">Онлайн обновляется каждые 5 секунд • вопросы и покупка привилегий — @nok01101</div>
 <section class="hero"><div class="sun" aria-hidden="true"></div><div class="water" aria-hidden="true"></div>
-<h1>LeonidaNet</h1><p>A Windows launcher for GTA VI co-op. Install Menyoo, pick a relay, and play with friends.</p>
-<a class="download" id="launcher" href="https://github.com/danik546783/LeonidaNet/releases/latest/download/LeonidaNet.exe">Download LeonidaNet Launcher</a>
-<span class="note" id="release">Windows x64 · Standalone EXE</span></section>
-<section id="downloads"><h2>Runner &amp; mod</h2><div class="cards" id="cards" aria-live="polite">Loading downloads…</div></section>
+<h1>LeonidaNet</h1><p>Четыре живых ко-оп сервера GTA VI: PvP, сюжетка, песочница и приватный сервер. Заходите через сайт — без установки лаунчера.</p>
+<a class="download" href="#servers">Выбрать сервер ↓</a>
+<span class="note">Нужен только Menyoo DX12 v4.0.1+ — скачайте ниже</span></section>
+<section id="downloads"><h2>Мод и runner</h2><div class="cards" id="cards" aria-live="polite">Загружаем скачивания…</div></section>
+<section id="servers"><h2>Живые серверы</h2><div class="cards" id="live" aria-live="polite">Загружаем статус серверов…</div></section>
+<section id="guide"><h2>Как подключиться за 3 шага</h2><ol class="steps">
+<li><b>Установите Menyoo DX12 v4.0.1+</b> — архив и runner скачайте в разделе «Мод и runner».</li>
+<li><b>Скачайте готовый конфиг</b> нужного сервера (кнопка «Конфиг» на карточке) и положите <code>menyooConfig.ini</code> в папку <code>menyooStuff\</code> рядом с <code>dxgi.dll</code>.</li>
+<li><b>Запустите игру</b>, нажмите <kbd>F7</kbd> → <b>Online</b>: сервер подхватится автоматически (<code>relay_addr</code>), укажите Nickname и создайте или войдите в комнату по коду.</li></ol></section>
+<section id="status-lookup"><h2>Мой статус</h2>
+<p class="muted">Введите игровой ник или friend-код <code>LN-XXXXXX</code>, чтобы проверить подписку VIP/Модератор.</p>
+<form id="lookup"><input id="lookup-value" type="text" placeholder="Ник или LN-код" aria-label="Ник или friend-код" required>
+<button type="submit">Проверить</button></form><p id="lookup-result" class="muted" role="status"></p></section>
+<section id="tiers"><h2>Привилегии</h2><div class="cards tiers" aria-label="Тарифы">
+<article><small>150 ₽/мес</small><h3>VIP</h3><ul class="perks"><li>Закрытые VIP-комнаты</li><li>Тег [VIP] в лобби</li><li>Приоритет в поддержке</li></ul>
+<a href="https://t.me/nok01101">Купить в Telegram</a> <a class="alt" href="https://www.donationalerts.com/r/djkidxd">DonationAlerts</a></article>
+<article><small>350 ₽/мес</small><h3>Модератор</h3><ul class="perks"><li>Всё из VIP</li><li>Кик/бан в админке</li><li>Защищённый staff-ник</li></ul>
+<a href="https://t.me/nok01101">Купить в Telegram</a> <a class="alt" href="https://www.donationalerts.com/r/djkidxd">DonationAlerts</a></article>
+<article><small>800 ₽/мес</small><h3>Приватный сервер</h3><ul class="perks"><li>Свой порт 27022</li><li>Приоритет и тег [ADMIN]</li><li>Лобби только для своих</li></ul>
+<a href="https://t.me/nok01101">Купить в Telegram</a> <a class="alt" href="https://www.donationalerts.com/r/djkidxd">DonationAlerts</a></article>
+</div></section>
 </main><footer><strong>LeonidaNet</strong><nav aria-label="Community" id="links"><a href="https://t.me/nok01101">Telegram</a></nav></footer>
 <script>
 const byId = id => document.getElementById(id);
+const API = "https://169.40.37.158:27025";
 async function json(url) {
   const response = await fetch(url, {cache:"no-cache"});
   if (!response.ok) throw Error(response.status);
@@ -45,33 +73,90 @@ function element(tag, text) {
 function link(text, url) {
   const node = element("a", text); node.href = url; return node;
 }
+async function copy(text, button) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const area = document.createElement("textarea"); area.value = text; document.body.append(area); area.select(); document.execCommand("copy"); area.remove(); }
+  const original = button.textContent;
+  button.textContent = "Скопировано ✓";
+  setTimeout(() => button.textContent = original, 1500);
+}
+function downloadConfig(name, host, port) {
+  const body = "[coop]\nrelay_addr = " + host + ":" + port + "\nplayer_name = " + name + "\n";
+  const blob = new Blob([body], {type: "text/plain"});
+  const anchor = document.createElement("a");
+  anchor.href = URL.createObjectURL(blob); anchor.download = "menyooConfig.ini";
+  document.body.append(anchor); anchor.click(); anchor.remove();
+  URL.revokeObjectURL(anchor.href);
+}
 function card(name, version, url, steps, action) {
-  const node = element("article",""), list = element("ol","");
-  for (const step of steps) list.append(element("li",step));
-  node.append(element("small",version),element("h3",name),list,https(url) ? link(action,https(url)) : element("span","Download unavailable"));
+  const node = element("article", ""), list = element("ol", "");
+  for (const step of steps) list.append(element("li", step));
+  node.append(element("small", version), element("h3", name), list,
+    url ? link(action, url) : element("span", "Ссылка недоступна"));
   return node;
 }
-json("manifest.json").then(m => {
-  byId("cards").replaceChildren(
-    card("Larp runner", m.game_build_version + " · " + m.game_build_platform, m.game_build_url,
-      ["Extract the full ZIP, then run configure.cmd to select your game data.","Choose the Larp folder in LeonidaNet. Click Install / Update Mod, then Play.","Open F7 → Online and set Proximity Traffic & NPC Sync = OFF."], "Download runner ZIP ↓"),
-    card("Menyoo DX12", "v" + m.mod_version, m.mod_zip_url,
-      ["Use Install / Update Mod for automatic setup, or choose the downloaded ZIP under Use local ZIP or folder.","Enter a nickname and click Play on a relay.","Press F7 → Online. Set Proximity Traffic & NPC Sync = OFF, then join or create a room."], "Download mod ZIP ↓"));
-  byId("links").replaceChildren();
-  for (const [name,key] of [["Telegram","telegram_url"],["Discord","discord_url"],["Donate","donate_url"]]) {
-    if (https(m[key])) byId("links").append(link(name,https(m[key])));
+function serverCard(server, host) {
+  const node = element("article", "");
+  const count = element("h3", "");
+  count.append(document.createTextNode(server.players + "/15 · "), element("span", server.mode));
+  const rooms = element("p", "");
+  rooms.className = "muted";
+  rooms.textContent = server.rooms.length
+    ? server.rooms.map(room => room.code + (room.name ? " «" + room.name + "»" : "") + " (" + room.players + ")").join(", ")
+    : "Пока нет активных лобби — создайте своё в игре (F7 → Online).";
+  const buttons = element("p", ""); buttons.className = "actions";
+  const address = host + ":" + server.port;
+  const copyIp = element("button", "Копировать " + address);
+  copyIp.addEventListener("click", () => copy(address, copyIp));
+  buttons.append(copyIp);
+  for (const room of server.rooms) {
+    const button = element("button", "Код " + room.code);
+    button.addEventListener("click", () => copy(host + ":" + server.port + " " + room.code, button));
+    buttons.append(button);
   }
-}).catch(() => byId("cards").textContent = "Downloads could not be loaded. Refresh to try again.");
-const russian = navigator.language.startsWith("ru");
-if (russian) byId("status").textContent = "Это тестовые серверы — в будущем пинг будет лучше • @nok01101";
-json("status.json").then(s => {
-  const banner = russian ? s.banner_ru || s.banner : s.banner;
-  if (banner) byId("status").textContent = banner;
-}).catch(() => {});
-json("https://api.github.com/repos/danik546783/LeonidaNet/releases/latest").then(r => {
-  const asset = r.assets.find(a => a.name === "LeonidaNet.exe" && https(a.browser_download_url));
-  if (!asset) throw Error("Missing EXE");
-  byId("launcher").href = asset.browser_download_url;
-  byId("release").textContent = r.tag_name + " · Windows x64 · Standalone EXE";
-}).catch(() => { byId("release").textContent = "Windows x64 · GitHub latest release download"; });
+  const config = element("button", "Скачать menyooConfig.ini");
+  const name = element("input", ""); name.type = "text"; name.placeholder = "Ваш ник"; name.maxLength = 23;
+  config.addEventListener("click", () => downloadConfig(name.value.trim() || "Player", host, server.port));
+  buttons.append(config, name);
+  node.append(element("small", server.mode), count, rooms, buttons);
+  return node;
+}
+async function refresh() {
+  try {
+    const status = await json(API + "/api/status");
+    byId("live").replaceChildren(...status.servers.map(server => serverCard(server, status.host)));
+  } catch {
+    byId("live").textContent = "Статус серверов недоступен. Обновите страницу позже.";
+  }
+}
+refresh();
+setInterval(refresh, 5000);
+byId("lookup").addEventListener("submit", async event => {
+  event.preventDefault();
+  const value = byId("lookup-value").value.trim();
+  if (!value) return;
+  byId("lookup-result").textContent = "Проверяем…";
+  try {
+    const result = await json(API + "/api/entitlement?player=" + encodeURIComponent(value));
+    byId("lookup-result").textContent = !result.found
+      ? "Игрок «" + value + "» не найден. Зарегистрируйтесь, скачав конфиг, или проверьте ник."
+      : result.tier
+        ? "Ник " + result.nickname + " (" + result.friend_code + "): " + result.tier.toUpperCase()
+          + " активен ещё " + result.days_left + " дн. (до " + new Date(result.expires_at * 1000).toLocaleDateString("ru-RU") + ")."
+        : "Ник " + result.nickname + " (" + result.friend_code + "): без привилегий. VIP — 150 ₽/мес.";
+  } catch {
+    byId("lookup-result").textContent = "Сервис статуса недоступен. Попробуйте позже.";
+  }
+});
+json("manifest.json").then(m => {
+  const runner = https(m.game_build_url), mod = https(m.mod_zip_url);
+  byId("cards").replaceChildren(
+    card("Menyoo DX12", "v" + m.mod_version, mod,
+      ["Скачайте ZIP и распакуйте в папку с игрой (dxgi.dll + Install-Menyoo.cmd).", "Скачайте конфиг нужного сервера выше и положите его в menyooStuff\\.", "Нажмите F7 → Online и подключайтесь."], "Скачать мод ↓"),
+    card("Larp runner", m.game_build_version + " · " + m.game_build_platform, runner,
+      ["Распакуйте ZIP и запустите configure.cmd.", "Выберите папку с игрой в LeonidaNet.", "Игра запускается с включённым модом автоматически."], "Скачать runner ↓"));
+  for (const [name, key] of [["Telegram", "telegram_url"], ["Discord", "discord_url"]]) {
+    if (https(m[key])) byId("links").append(link(name, https(m[key])));
+  }
+}).catch(() => byId("cards").textContent = "Ссылки на скачивание не загрузились. Обновите страницу позже.");
 </script></body></html>

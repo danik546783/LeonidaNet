@@ -1,5 +1,9 @@
+import hashlib
+import json
 import secrets
 import sqlite3
+import urllib.error
+import urllib.request
 from contextlib import closing
 import tempfile
 import threading
@@ -11,7 +15,8 @@ from unittest.mock import Mock, patch
 import game
 import launcher
 import social_client as client
-from deploy_vps.social_server import APIError, Handler, Social, TTL, ThreadingHTTPServer, digest
+from deploy_vps.social_server import (APIError, CREATOR_LIMIT, Handler, Social, TTL,
+                                      ThreadingHTTPServer, digest)
 
 
 class SocialTests(unittest.TestCase):
@@ -220,3 +225,167 @@ class SocialTests(unittest.TestCase):
                 self.assertEqual(app.active_page, "friends")
             finally:
                 app.close()
+
+class PortalApiTests(unittest.TestCase):
+    """Stage 2: public portal API, creator dashboard endpoints, entitlements and bans."""
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.now = 1_000_000
+        self.key = secrets.token_hex(32)
+        self.relay_dir = self.root / "relays"
+        self.relay_dir.mkdir()
+        self.telemetry_db = self.root / "telemetry.sqlite3"
+        self.api = Social(self.root / "db", digest(self.key), lambda: self.now, salt=b"unit-salt",
+                          telemetry_db=self.telemetry_db, relay_dir=self.relay_dir)
+
+    def enroll(self, name):
+        return self.api.request("/register", {"nickname": name, "enrollment": secrets.token_hex(32)})
+
+    def metrics(self, port, peers):
+        (self.relay_dir / f"relay-{port}.metrics").write_text(json.dumps(peers))
+
+    def seed_telemetry(self, sessions=(), rooms=(), peaks=()):
+        with closing(sqlite3.connect(self.telemetry_db)) as db, db:
+            db.executescript("""
+                CREATE TABLE sessions(id INTEGER PRIMARY KEY, peer_id INTEGER NOT NULL, ip_hash TEXT NOT NULL,
+                    port INTEGER NOT NULL, room TEXT NOT NULL, started_at REAL NOT NULL, ended_at REAL);
+                CREATE TABLE rooms(port INTEGER NOT NULL, code TEXT NOT NULL, name TEXT DEFAULT '',
+                    host_name TEXT DEFAULT '', flags INTEGER DEFAULT 0, max_players INTEGER DEFAULT 0,
+                    peak_players INTEGER DEFAULT 0, first_seen REAL, last_seen REAL, PRIMARY KEY(port, code));
+                CREATE TABLE daily_stats(day INTEGER NOT NULL, port INTEGER NOT NULL, peak_online INTEGER DEFAULT 0,
+                    unique_peers INTEGER DEFAULT 0, PRIMARY KEY(day, port));
+            """)
+            db.executemany("INSERT INTO sessions(peer_id,ip_hash,port,room,started_at,ended_at) VALUES (?,?,?,?,?,?)",
+                           sessions)
+            db.executemany("INSERT INTO rooms(port,code,name,max_players,first_seen,last_seen) VALUES (?,?,?,?,?,?)",
+                           rooms)
+            db.executemany("INSERT INTO daily_stats(day,port,peak_online,unique_peers) VALUES (?,?,?,?)", peaks)
+
+    def test_api_status_modes_rooms_and_expiry(self):
+        self.metrics(27019, {1: ["ABC123", self.now - 1], 2: ["ABC123", self.now - 2],
+                             3: ["OLD999", self.now - 30]})
+        self.seed_telemetry(rooms=[(27019, "ABC123", "Arena 24/7", 8, self.now - 10, self.now - 1)])
+        result = self.api.api_status()
+        self.assertEqual(result["host"], "169.40.37.158")
+        self.assertEqual([s["mode"] for s in result["servers"]], ["PvP", "Сюжетка", "Песочница"])
+        pvp = result["servers"][0]
+        self.assertEqual((pvp["players"], pvp["max_players"]), (2, 15))
+        self.assertEqual(pvp["rooms"], [{"code": "ABC123", "name": "Arena 24/7", "players": 2, "max_players": 8}])
+        self.assertEqual(result["servers"][1]["rooms"], [])
+
+    def test_api_entitlement_lookup_and_expiry(self):
+        account = self.enroll("Alpha")
+        grant = self.api.request("/creator/vip/grant", {"player": "Alpha", "tier": "vip", "days": 30},
+                                 key=self.key, ip="127.0.0.1")
+        self.assertEqual((grant["tier"], grant["expires_at"]), ("vip", self.now + 30 * 86400))
+        by_nick = self.api.api_entitlement({"player": ["Alpha"]})
+        self.assertEqual((by_nick["found"], by_nick["tier"], by_nick["days_left"]), (True, "vip", 30))
+        self.assertEqual(self.api.api_entitlement({"player": [account["friend_code"]]}), by_nick)
+        self.assertEqual(self.api.api_entitlement({"player": ["ghost"]}), {"found": False})
+        self.now += 31 * 86400
+        expired = self.api.api_entitlement({"player": ["Alpha"]})
+        self.assertEqual((expired["found"], expired["tier"], expired["days_left"]), (True, None, 0))
+        self.api.request("/creator/vip/revoke", {"player": "Alpha"}, key=self.key, ip="127.0.0.1")
+        self.assertEqual(self.api.api_entitlement({"player": ["Alpha"]})["tier"], None)
+
+    def test_private_tier_binds_port_27022_and_validation(self):
+        self.enroll("Alpha")
+        grant = self.api.request("/creator/vip/grant", {"player": "Alpha", "tier": "private"},
+                                 key=self.key, ip="127.0.0.1")
+        with closing(sqlite3.connect(self.api.database)) as db:
+            row = db.execute("SELECT tier, port FROM entitlements WHERE player_key=?",
+                             (grant["player"],)).fetchone()
+        self.assertEqual(row, ("private", 27022))
+        for bad in ({"player": "Alpha", "tier": "admin"}, {"player": "Alpha", "tier": "vip", "days": 0},
+                    {"player": "ghost", "tier": "vip"}, {"player": 5, "tier": "vip"}):
+            with self.assertRaises(APIError):
+                self.api.request("/creator/vip/grant", bad, key=self.key, ip="127.0.0.1")
+        with self.assertRaises(APIError) as missing:
+            self.api.request("/creator/vip/revoke", {"player": "ghost"}, key=self.key, ip="127.0.0.1")
+        self.assertEqual(missing.exception.status, 404)
+
+    def test_creator_overview_and_registry(self):
+        self.enroll("Alpha")
+        self.enroll("Bravo")
+        self.seed_telemetry(
+            sessions=[(1, "hash-a", 27019, "ABC123", self.now - 3600, self.now),
+                      (2, "hash-b", 27020, "DEF456", self.now - 7200, None),
+                      (3, "hash-a", 27021, "GHI789", self.now - 90000, self.now - 80000)],
+            peaks=[(self.now // 86400, 27019, 7, 2)])
+        overview = self.api.request("/creator/overview", {}, key=self.key, ip="127.0.0.1")
+        self.assertEqual((overview["unique_24h"], overview["unique_total"], overview["peak_online"]), (2, 2, 7))
+        self.assertAlmostEqual(overview["playtime_hours"], (3600 + 7200 + 10000) / 3600, places=2)
+        registry = self.api.request("/creator/players", {"search": "alp"}, key=self.key, ip="127.0.0.1")
+        self.assertEqual([p["nickname"] for p in registry["players"]], ["Alpha"])
+        self.assertEqual(registry["relay_peers"], [])
+        full = self.api.request("/creator/players", {}, key=self.key, ip="127.0.0.1")
+        self.assertEqual(full["total"], 2)
+        self.assertEqual([p["label"] for p in full["relay_peers"]], ["peer#hash-a", "peer#hash-b"])
+        self.assertEqual(full["relay_peers"][0]["sessions"], 2)
+        self.assertEqual(full["relay_peers"][0]["hours_played"], round(13600 / 3600, 2))
+    def test_ban_add_remove_stores_salted_hash_only(self):
+        result = self.api.request("/creator/ban/add", {"ip": "8.8.8.8", "reason": "grief"},
+                                  key=self.key, ip="127.0.0.1")
+        self.assertEqual(result["expires_at"], self.now + 86400)
+        with closing(sqlite3.connect(self.api.database)) as db:
+            rows = db.execute("SELECT ip_hash, reason, expires_at FROM bans").fetchall()
+        self.assertEqual(rows[0][0], hashlib.sha256(b"unit-salt" + b"8.8.8.8").hexdigest())
+        self.assertNotIn("8.8.8.8", str(rows))
+        for bad in ({"ip": "not-an-ip"}, {"ip": "8.8.8.8", "hours": 0}):
+            with self.assertRaises(APIError):
+                self.api.request("/creator/ban/add", bad, key=self.key, ip="127.0.0.1")
+        self.assertTrue(self.api.request("/creator/ban/remove", {"ip": "8.8.8.8"},
+                                         key=self.key, ip="127.0.0.1")["removed"])
+        with self.assertRaises(APIError) as gone:
+            self.api.request("/creator/ban/remove", {"ip": "8.8.8.8"}, key=self.key, ip="127.0.0.1")
+        self.assertEqual(gone.exception.status, 404)
+
+    def test_creator_routes_need_key_and_are_rate_limited(self):
+        for route in ("/creator/overview", "/creator/players", "/creator/vip/grant",
+                      "/creator/vip/revoke", "/creator/ban/add", "/creator/ban/remove"):
+            with self.assertRaises(APIError) as err:
+                self.api.request(route, {}, ip="127.0.0.1")
+            self.assertEqual(err.exception.status, 403)
+        for _ in range(CREATOR_LIMIT):
+            self.api.request("/creator/overview", {}, key=self.key, ip="9.9.9.9")
+        with self.assertRaises(APIError) as err:
+            self.api.request("/creator/overview", {}, key=self.key, ip="9.9.9.9")
+        self.assertEqual(err.exception.status, 429)
+    def test_http_portal_round_trip_with_cors(self):
+        self.metrics(27019, {1: ["ABC123", self.now - 1]})
+        self.enroll("Alpha")
+        self.api.request("/creator/vip/grant", {"player": "Alpha", "tier": "moderator"},
+                         key=self.key, ip="127.0.0.1")
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            server.social = self.api
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                base = f"http://127.0.0.1:{server.server_port}"
+                with urllib.request.urlopen(base + "/api/status") as response:
+                    self.assertEqual(response.headers["Access-Control-Allow-Origin"], "*")
+                    status = json.loads(response.read())
+                self.assertEqual(status["servers"][0]["players"], 1)
+                with urllib.request.urlopen(base + "/api/entitlement?player=Alpha") as response:
+                    self.assertEqual(json.loads(response.read())["tier"], "moderator")
+                request = urllib.request.Request(base + "/creator/overview", data=json.dumps({}).encode(),
+                                                 headers={"X-Creator-Key": self.key})
+                with urllib.request.urlopen(request) as response:
+                    self.assertEqual(json.loads(response.read())["active_entitlements"], 1)
+                try:
+                    urllib.request.urlopen(urllib.request.Request(
+                        base + "/creator/overview", data=json.dumps({}).encode(),
+                        headers={"X-Creator-Key": "wrong"}))
+                    self.fail("creator route must reject a wrong key")
+                except urllib.error.HTTPError as err:
+                    self.assertEqual(err.code, 403)
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,9 +20,14 @@ ssh $target 'install -d -m 755 /opt/leonidanet'
 if ($LASTEXITCODE) { throw 'Could not prepare destination.' }
 $bundle = 'social_server.py', 'tg_notify.py', 'backup_social.py', 'setup.sh',
           'leonidanet-social.service', 'leonidanet-notify.service', 'leonidanet-notify.timer',
-          'leonidanet-backup.service', 'leonidanet-backup.timer'
+          'leonidanet-backup.service', 'leonidanet-backup.timer', 'relay_monitor.py',
+          'leonidanet-relay@.service'
 $files = $bundle | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$portal = (Get-Item $PSScriptRoot).Parent.FullName
+$portalFiles = (Join-Path $portal 'index.html'), (Join-Path $portal 'admin.html')
+scp @portalFiles "${target}:/opt/leonidanet/"
+if ($LASTEXITCODE) { throw 'Portal upload failed.' }
 scp @files "${target}:/opt/leonidanet/"
 if ($LASTEXITCODE) { throw 'Social bundle upload failed.' }
-ssh $target "cd /opt/leonidanet && sed -i 's/\r$//' setup.sh leonidanet-social.service && bash setup.sh --social-only $digest"
+ssh $target "cd /opt/leonidanet && sed -i 's/\r$//' setup.sh leonidanet-social.service leonidanet-relay@.service && bash setup.sh --social-only $digest"
 if ($LASTEXITCODE) { throw 'Social service setup failed.' }

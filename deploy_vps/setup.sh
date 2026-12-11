@@ -111,6 +111,14 @@ net.core.netdev_max_backlog = 16384
 EOF
 sysctl --system >/dev/null
 
+# 4c. Shared telemetry salt (pseudonymises IPs; world-readable on purpose so the
+# sandboxed social service can hash ban targets) and the telemetry database dir.
+if [[ ! -s /etc/leonidanet-telemetry.env ]]; then
+  printf 'LEONIDA_SALT=%s\n' "$(openssl rand -hex 32)" > /etc/leonidanet-telemetry.env
+fi
+chmod 644 /etc/leonidanet-telemetry.env
+install -d -m 755 /var/lib/leonidanet-telemetry
+
 # 5. Install the templated systemd unit and start every instance.
 install -m 644 'leonidanet-relay@.service' /etc/systemd/system/'leonidanet-relay@.service'
 systemctl daemon-reload

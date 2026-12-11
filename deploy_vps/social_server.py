@@ -7,14 +7,28 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import sqlite3
 import ssl
+import threading
 import time
 from contextlib import closing
+from urllib.parse import parse_qs, urlparse
 
 TTL = 75
 RENAME_INTERVAL = 86400
 STAFF = {"creator", "admin", "owner", "moderator", "mod", "dev", "staff", "system", "leonidanet"}
+HOST = "169.40.37.158"
+MODES = {27019: "PvP", 27020: "Сюжетка", 27021: "Песочница", 27022: "Приватный"}
+PUBLIC_PORTS = (27019, 27020, 27021)
+TIERS = ("vip", "moderator", "private")
+PRIVATE_PORT = 27022
+CREATOR_LIMIT = 60
+CREATOR_WINDOW = 60
+BAN_DEFAULT_SECONDS = 86400
+PEER_TIMEOUT = 25
+CREATOR_ROUTES = frozenset({"/creator/overview", "/creator/players", "/creator/vip/grant",
+                            "/creator/vip/revoke", "/creator/ban/add", "/creator/ban/remove"})
 
 
 class APIError(Exception):
@@ -29,10 +43,16 @@ def digest(secret):
 
 
 class Social:
-    def __init__(self, database, creator_hash, clock=time.time):
+    def __init__(self, database, creator_hash, clock=time.time, *, salt=None,
+                 telemetry_db=None, relay_dir=None):
         self.database = database
         self.creator_hash = creator_hash
         self.clock = clock
+        self.salt = self.resolve_salt(salt)
+        self.telemetry_db = Path(telemetry_db or "/var/lib/leonidanet-telemetry/telemetry.sqlite3")
+        self.relay_dir = Path(relay_dir or "/opt/leonidanet")
+        self.rate_lock = threading.Lock()
+        self.rate_hits = {}
         with closing(sqlite3.connect(database)) as db, db:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
@@ -45,6 +65,15 @@ class Social:
                 CREATE TABLE IF NOT EXISTS links (
                     a TEXT NOT NULL, b TEXT NOT NULL, sender TEXT NOT NULL, accepted INTEGER DEFAULT 0,
                     PRIMARY KEY (a,b), CHECK(a<b)
+                );
+                CREATE TABLE IF NOT EXISTS entitlements (
+                    player_key TEXT PRIMARY KEY, tier TEXT NOT NULL CHECK(tier IN ('vip','moderator','private')),
+                    port INTEGER, granted_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+                    granted_by TEXT DEFAULT 'creator'
+                );
+                CREATE TABLE IF NOT EXISTS bans (
+                    ip_hash TEXT PRIMARY KEY, reason TEXT DEFAULT '', created_at REAL NOT NULL,
+                    expires_at REAL NOT NULL, banned_by TEXT DEFAULT 'creator'
                 );
             """)
             db.execute("BEGIN IMMEDIATE")
@@ -67,6 +96,56 @@ class Social:
 
     def creator(self, key):
         return bool(key and self.creator_hash and hmac.compare_digest(self.creator_hash, digest(key)))
+
+    @staticmethod
+    def resolve_salt(value=None):
+        """LEONIDA_SALT env override first, then the shared KEY=VALUE file."""
+        if isinstance(value, str):
+            value = value.encode("ascii", "ignore")
+        if isinstance(value, bytes) and value:
+            return bytes(value)
+        text = os.environ.get("LEONIDA_SALT", "").strip()
+        if not text:
+            try:
+                for line in Path(os.environ.get("LEONIDA_SALT_FILE",
+                                                "/etc/leonidanet-telemetry.env")).read_text().splitlines():
+                    if line.startswith("LEONIDA_SALT="):
+                        text = line.split("=", 1)[1].strip()
+                        break
+            except OSError:
+                pass
+        return text.encode("ascii", "ignore") or None
+
+    def throttle(self, ip):
+        """Per-IP sliding window for creator endpoints; brute force must stay cheap to stop."""
+        now = self.clock()
+        with self.rate_lock:
+            if len(self.rate_hits) > 4096:
+                self.rate_hits = {key: hits for key, hits in self.rate_hits.items()
+                                  if hits and now - hits[-1] < CREATOR_WINDOW}
+            hits = [stamp for stamp in self.rate_hits.get(ip, ()) if now - stamp < CREATOR_WINDOW]
+            if len(hits) >= CREATOR_LIMIT:
+                raise APIError(429, "Too many requests")
+            hits.append(now)
+            self.rate_hits[ip] = hits
+
+    def ip_hash(self, ip):
+        if self.salt is None:
+            raise APIError(500, "LEONIDA_SALT is not configured")
+        return hashlib.sha256(self.salt + ip.encode("ascii")).hexdigest()
+
+    def creator_action(self, route, db, data, now):
+        if route == "/creator/overview":
+            return self.overview(db, now)
+        if route == "/creator/players":
+            return self.registry(db, now, data)
+        if route == "/creator/vip/grant":
+            return self.grant(db, data, now)
+        if route == "/creator/vip/revoke":
+            return self.revoke(db, data)
+        if route == "/creator/ban/add":
+            return self.ban_add(db, data, now)
+        return self.ban_remove(db, data)
 
     def nickname(self, value, creator):
         if not isinstance(value, str) or not 1 <= len(value) <= 23:
@@ -92,7 +171,7 @@ class Social:
         db.execute("UPDATE players SET nickname=?,last_nickname_change_at=? WHERE friend_code=?",
                    (name, now, me["friend_code"]))
 
-    def request(self, route, data, token="", key=""):
+    def request(self, route, data, token="", key="", ip=""):
         with closing(sqlite3.connect(self.database, timeout=5)) as db, db:
             db.row_factory = sqlite3.Row
             db.execute("BEGIN IMMEDIATE")
@@ -101,6 +180,11 @@ class Social:
                 if not self.creator(key):
                     raise APIError(403, "Creator key required")
                 return {"authorized": True} if route == "/creator/verify" else self.stats(db, now, data)
+            if route in CREATOR_ROUTES:
+                self.throttle(ip)
+                if not self.creator(key):
+                    raise APIError(403, "Creator key required")
+                return self.creator_action(route, db, data, now)
             if route == "/register":
                 # A persistent random enrollment nonce makes response loss safe to retry.
                 seed = data.get("enrollment")
@@ -201,11 +285,207 @@ class Social:
         summary["hours_played"] = summary["played_seconds"] / 3600
         return {"summary": summary, "players": players}
 
+    def telemetry_connect(self):
+        """Read-only telemetry access; a missing database simply yields no relay data."""
+        if not self.telemetry_db.exists():
+            return None
+        try:
+            return sqlite3.connect(self.telemetry_db.as_uri() + "?mode=ro", uri=True, timeout=2)
+        except sqlite3.Error:
+            return None
+
+    def live(self, port, now):
+        """Online count and public rooms for one relay port from its 2 s snapshot."""
+        counts = {}
+        try:
+            peers = json.loads((self.relay_dir / f"relay-{port}.metrics").read_text())
+        except (OSError, ValueError):
+            peers = {}
+        for code, seen in peers.values():
+            if isinstance(code, str) and 0 <= now - seen < PEER_TIMEOUT:
+                counts[code] = counts.get(code, 0) + 1
+        meta = {}
+        tele = self.telemetry_connect()
+        if tele is not None:
+            with closing(tele):
+                for code, name, max_players in tele.execute(
+                        "SELECT code, name, max_players FROM rooms WHERE port=?", (port,)):
+                    meta[code] = (name, max_players)
+        rooms = [{"code": code, "name": meta.get(code, ("", 0))[0], "players": count,
+                  "max_players": meta.get(code, ("", 0))[1]}
+                 for code, count in sorted(counts.items())]
+        return {"port": port, "mode": MODES[port], "players": sum(counts.values()),
+                "max_players": 15, "rooms": rooms}
+
+    def api_status(self):
+        now = int(self.clock())
+        return {"host": HOST, "updated_at": now,
+                "servers": [self.live(port, now) for port in PUBLIC_PORTS]}
+
+    def overview(self, db, now):
+        relay_seconds = unique_24h = unique_total = peak = 0
+        tele = self.telemetry_connect()
+        if tele is not None:
+            with closing(tele):
+                relay_seconds, = tele.execute(
+                    "SELECT COALESCE(SUM(COALESCE(ended_at, ?) - started_at), 0) FROM sessions",
+                    (now,)).fetchone()
+                unique_24h, = tele.execute("SELECT COUNT(DISTINCT ip_hash) FROM sessions WHERE started_at>=?",
+                                           (now - BAN_DEFAULT_SECONDS,)).fetchone()
+                unique_total, = tele.execute("SELECT COUNT(DISTINCT ip_hash) FROM sessions").fetchone()
+                peak = tele.execute("SELECT COALESCE(MAX(peak_online), 0) FROM daily_stats").fetchone()[0]
+        legacy_seconds, = db.execute("SELECT COALESCE(SUM(played_seconds), 0) FROM players").fetchone()
+        return {"servers": [self.live(port, now) for port in MODES],
+                "unique_24h": unique_24h, "unique_total": unique_total, "peak_online": peak,
+                "playtime_hours": round((relay_seconds + legacy_seconds) / 3600, 2),
+                "active_bans": db.execute("SELECT COUNT(*) FROM bans WHERE expires_at>?", (now,)).fetchone()[0],
+                "active_entitlements": db.execute(
+                    "SELECT COUNT(*) FROM entitlements WHERE expires_at>?", (now,)).fetchone()[0]}
+
+    def registry(self, db, now, data):
+        query = data.get("search", "")
+        if not isinstance(query, str):
+            raise APIError(400, "Invalid search")
+        players = []
+        for row in db.execute("SELECT * FROM players ORDER BY nickname COLLATE NOCASE"):
+            ent = db.execute("SELECT tier, expires_at FROM entitlements WHERE player_key=? AND expires_at>?",
+                             (row["friend_code"], now)).fetchone()
+            entry = self.presence(row, now)
+            entry.update(registered_at=row["registered_at"], last_seen=row["last_seen"],
+                         hours_played=round(row["played_seconds"] / 3600, 2),
+                         tier=ent["tier"] if ent else None, expires_at=ent["expires_at"] if ent else None)
+            if not query or query.casefold() in (entry["nickname"] + " " + entry["friend_code"]).casefold():
+                players.append(entry)
+        peers = []
+        tele = self.telemetry_connect()
+        if tele is not None:
+            with closing(tele):
+                rows = tele.execute(
+                    "SELECT ip_hash, COUNT(*), COALESCE(SUM(COALESCE(ended_at, ?) - started_at), 0), "
+                    "MIN(started_at), MAX(COALESCE(ended_at, ?)), "
+                    "GROUP_CONCAT(DISTINCT port) FROM sessions GROUP BY ip_hash ORDER BY 3 DESC", (now, now))
+                for ip_hash, sessions, seconds, first, last, ports in rows:
+                    label = "peer#" + ip_hash[:8]
+                    if not query or query.casefold() in label.casefold():
+                        peers.append({"ip_hash": ip_hash, "label": label, "sessions": sessions,
+                                      "hours_played": round(seconds / 3600, 2), "first_seen": first,
+                                      "last_seen": last, "ports": ports or ""})
+        return {"players": players, "relay_peers": peers, "total": len(players)}
+
+    def find_player(self, db, value):
+        if not isinstance(value, str) or not 1 <= len(value) <= 24:
+            raise APIError(400, "Invalid player")
+        return db.execute("SELECT friend_code, nickname FROM players WHERE friend_code=? COLLATE NOCASE "
+                          "OR LOWER(nickname)=LOWER(?)", (value, value)).fetchone()
+
+    def grant(self, db, data, now):
+        tier, days = data.get("tier"), data.get("days", 30)
+        if tier not in TIERS or not isinstance(days, int) or not 1 <= days <= 365:
+            raise APIError(400, "Invalid grant")
+        row = self.find_player(db, data.get("player"))
+        if row is None:
+            raise APIError(404, "Player not found")
+        expires = now + days * BAN_DEFAULT_SECONDS
+        db.execute("INSERT INTO entitlements(player_key, tier, port, granted_at, expires_at) VALUES (?,?,?,?,?) "
+                   "ON CONFLICT(player_key) DO UPDATE SET tier=excluded.tier, port=excluded.port, "
+                   "expires_at=MAX(entitlements.expires_at, excluded.expires_at)",
+                   (row["friend_code"], tier, PRIVATE_PORT if tier == "private" else None, now, expires))
+        return {"player": row["friend_code"], "nickname": row["nickname"], "tier": tier, "expires_at": expires}
+
+    def revoke(self, db, data):
+        row = self.find_player(db, data.get("player"))
+        if row is None:
+            raise APIError(404, "Player not found")
+        if not db.execute("DELETE FROM entitlements WHERE player_key=?", (row["friend_code"],)).rowcount:
+            raise APIError(404, "No entitlement")
+        return {"player": row["friend_code"], "revoked": True}
+
+    def check_ip(self, data):
+        ip = data.get("ip")
+        if not isinstance(ip, str):
+            raise APIError(400, "Invalid IP address")
+        try:
+            socket.inet_aton(ip)
+        except OSError:
+            raise APIError(400, "Invalid IP address")
+        return ip
+
+    def ban_add(self, db, data, now):
+        ip = self.check_ip(data)
+        hours = data.get("hours", BAN_DEFAULT_SECONDS // 3600)
+        reason = data.get("reason", "")
+        if not isinstance(hours, int) or not 1 <= hours <= 8760 or not isinstance(reason, str):
+            raise APIError(400, "Invalid ban")
+        expires = now + hours * 3600
+        db.execute("INSERT INTO bans(ip_hash, reason, created_at, expires_at) VALUES (?,?,?,?) "
+                   "ON CONFLICT(ip_hash) DO UPDATE SET "
+                   "expires_at=MAX(bans.expires_at, excluded.expires_at), reason=excluded.reason",
+                   (self.ip_hash(ip), reason[:200], now, expires))
+        return {"ip": ip, "expires_at": expires}
+
+    def ban_remove(self, db, data):
+        ip = self.check_ip(data)
+        if not db.execute("DELETE FROM bans WHERE ip_hash=?", (self.ip_hash(ip),)).rowcount:
+            raise APIError(404, "No ban for this IP")
+        return {"ip": ip, "removed": True}
+
+    def api_entitlement(self, query):
+        player = (query.get("player") or [""])[0]
+        with closing(sqlite3.connect(self.database, timeout=5)) as db, db:
+            db.row_factory = sqlite3.Row
+            row = self.find_player(db, player)
+            if row is None:
+                return {"found": False}
+            now = int(self.clock())
+            ent = db.execute("SELECT tier, expires_at FROM entitlements WHERE player_key=? AND expires_at>?",
+                             (row["friend_code"], now)).fetchone()
+            days = -(-(ent["expires_at"] - now) // BAN_DEFAULT_SECONDS) if ent else 0
+            return {"found": True, "nickname": row["nickname"], "friend_code": row["friend_code"],
+                    "tier": ent["tier"] if ent else None, "expires_at": ent["expires_at"] if ent else None,
+                    "days_left": days}
+
 
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(8)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        cors = parsed.path.startswith("/api/")
+        try:
+            if parsed.path == "/api/status":
+                status, result = 200, self.server.social.api_status()
+            elif parsed.path == "/api/entitlement":
+                status, result = 200, self.server.social.api_entitlement(parse_qs(parsed.query))
+            elif parsed.path in ("/", "/index.html"):
+                status, result = self.static("index.html")
+            elif parsed.path in ("/admin", "/admin.html"):
+                status, result = self.static("admin.html")
+            else:
+                status, result = 404, {"error": "Unknown endpoint"}
+        except APIError as exc:
+            status, result = exc.status, {"error": str(exc), **exc.details}
+        self.respond(status, result, cors)
+
+    @staticmethod
+    def static(name):
+        try:
+            return 200, (Path(__file__).resolve().parent / name).read_bytes()
+        except OSError:
+            return 404, {"error": "Not found"}
+
+    def respond(self, status, result, cors=False):
+        body = result if isinstance(result, bytes) else json.dumps(result).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8" if isinstance(result, bytes)
+                         else "application/json")
+        self.send_header("Cache-Control", "no-store")
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         try:
@@ -217,7 +497,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise APIError(400, "Expected JSON object")
             auth = self.headers.get("Authorization", "")
             token = auth[7:] if auth.startswith("Bearer ") else ""
-            result = self.server.social.request(self.path, data, token, self.headers.get("X-Creator-Key", ""))
+            result = self.server.social.request(self.path, data, token, self.headers.get("X-Creator-Key", ""),
+                                                ip=self.client_address[0])
             status = 200
         except APIError as exc:
             status, result = exc.status, {"error": str(exc), **exc.details}
@@ -225,13 +506,7 @@ class Handler(BaseHTTPRequestHandler):
             status, result = 400, {"error": "Invalid JSON"}
         except sqlite3.Error:
             status, result = 503, {"error": "Database unavailable"}
-        body = json.dumps(result).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self.respond(status, result)
 
 
 if __name__ == "__main__":

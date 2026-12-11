@@ -10,6 +10,9 @@ the Windows monitor used in dist/LeonidaNet-Control:
   or refresh peers.
 * Counts strictly confirmed peers only, removes clean-leave packets and
   expires peers after 25 s of inactivity (PEER_TIMEOUT).
+* Logs salted-IP sessions, public room names (op11/op12) and daily peaks
+  into the shared telemetry database, and answers banned peers with
+  MYRL_ERR_BANNED without ever touching the backend relay.
 
 Run one instance per port, e.g. under systemd::
 
@@ -18,16 +21,19 @@ Run one instance per port, e.g. under systemd::
 """
 
 import argparse
+import hashlib
 import json
 import os
 import selectors
 import shlex
 import socket
+import sqlite3
 import struct
 import subprocess
+import sys
 import tempfile
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +42,9 @@ PEER_TIMEOUT = 25
 STATUS_MAGIC = b'LNET_STAT'
 STATUS_QUERY = struct.Struct('!9sQ')
 WINDOWS = os.name == 'nt'
+DAY = 86400
+BANNED_ERROR = 8  # MYRL_ERR_BANNED from the official MYRL v1 header
+BANNED_MESSAGE = b"Banned by LeonidaNet. Appeal: t.me/nok01101"
 
 
 def kind(data):
@@ -97,6 +106,7 @@ class Membership:
             return
         if peer:
             self.peers[peer] = (code, channel.address, now)
+
     def snapshot(self, now):
         self.peers = {peer: record for peer, record in self.peers.items()
                       if 0 <= now - record[2] < PEER_TIMEOUT}
@@ -126,7 +136,216 @@ def public_endpoints(data, clients):
     return result
 
 
-def serve(relay_command, port, publish, *, bind="0.0.0.0", backend_port=None):
+def room_error(message=BANNED_MESSAGE, code=BANNED_ERROR):
+    """Build MYRL_MSG_ROOM_ERROR (op9): header | err u8 | msg_len u8 | msg (<= 96 B)."""
+    body = bytes([code & 0xFF, len(message)]) + message
+    return b"MYRL\x01" + bytes([9]) + struct.pack("<H", len(body)) + body
+
+
+BANNED_REPLY = room_error()
+
+
+def parse_public_rooms(data):
+    """Decode MYRL_MSG_PUBLIC_ROOMS (op11): code | players | max | flags | nlen | hlen | name | host."""
+    if kind(data) != 11 or len(data) < 9:
+        return []
+    rooms, pos, end = [], 9, len(data)
+    for _ in range(data[8]):
+        if pos + 11 > end:
+            break
+        code = data[pos:pos + 6]
+        players, max_players, flags = data[pos + 6], data[pos + 7], data[pos + 8]
+        nlen, hlen = data[pos + 9], data[pos + 10]
+        pos += 11
+        if len(code) != 6 or not code.isalnum() or pos + nlen + hlen > end:
+            break
+        name = data[pos:pos + nlen].decode("utf-8", "replace")
+        host = data[pos + nlen:pos + nlen + hlen].decode("utf-8", "replace")
+        pos += nlen + hlen
+        rooms.append({"code": code.decode("ascii").upper(), "players": players, "max_players": max_players,
+                      "flags": flags, "name": name, "host_name": host})
+    return rooms
+
+
+def parse_room_meta(data):
+    """Decode MYRL_MSG_SET_ROOM_META (op12): code | flags | max_players | peer_id | nlen | name."""
+    if kind(data) != 12 or len(data) < 21:
+        return None
+    code = data[8:14]
+    if len(code) != 6 or not code.isalnum():
+        return None
+    nlen = data[20]
+    if 21 + nlen > len(data):
+        return None
+    return {"code": code.decode("ascii").upper(), "flags": data[14], "max_players": data[15],
+            "name": data[21:21 + nlen].decode("utf-8", "replace")}
+
+
+def load_salt(path):
+    """Read LEONIDA_SALT from the environment override or a KEY=VALUE file."""
+    value = os.environ.get("LEONIDA_SALT", "").strip()
+    if not value:
+        try:
+            for line in Path(path).read_text().splitlines():
+                if line.startswith("LEONIDA_SALT="):
+                    value = line.split("=", 1)[1].strip()
+                    break
+        except OSError:
+            pass
+    return value.encode("ascii", "ignore") or None
+
+
+class Telemetry:
+    """Diff membership snapshots into SQLite sessions, rooms and daily peaks.
+
+    Only salted SHA-256 IP hashes ever touch disk. The database uses the
+    DELETE journal mode so the social service (a different user) can read it
+    read-only, and writers use busy_timeout because four instances share it.
+    """
+
+    def __init__(self, database, salt, port, clock=time.time):
+        self.database = Path(database)
+        self.salt = bytes(salt)
+        self.port = port
+        self.clock = clock
+        self.active = {}
+        self.today = None
+        self.seen_today = set()
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self.connect()) as db, db:
+            db.executescript("""
+                PRAGMA journal_mode=DELETE;
+                CREATE TABLE IF NOT EXISTS sessions(
+                    id INTEGER PRIMARY KEY, peer_id INTEGER NOT NULL, ip_hash TEXT NOT NULL,
+                    port INTEGER NOT NULL, room TEXT NOT NULL,
+                    started_at REAL NOT NULL, ended_at REAL);
+                CREATE INDEX IF NOT EXISTS sessions_ended ON sessions(ended_at);
+                CREATE TABLE IF NOT EXISTS rooms(
+                    port INTEGER NOT NULL, code TEXT NOT NULL, name TEXT DEFAULT '',
+                    host_name TEXT DEFAULT '', flags INTEGER DEFAULT 0, max_players INTEGER DEFAULT 0,
+                    peak_players INTEGER DEFAULT 0, first_seen REAL, last_seen REAL,
+                    PRIMARY KEY(port, code));
+                CREATE TABLE IF NOT EXISTS daily_stats(
+                    day INTEGER NOT NULL, port INTEGER NOT NULL, peak_online INTEGER DEFAULT 0,
+                    unique_peers INTEGER DEFAULT 0, PRIMARY KEY(day, port));
+            """)
+            # A crash or restart must not leave sessions open forever.
+            db.execute("UPDATE sessions SET ended_at=? WHERE ended_at IS NULL", (self.clock(),))
+        # The social service (a different user) reads this database read-only.
+        if not WINDOWS:
+            for target, mode in ((self.database.parent, 0o755), (self.database, 0o644)):
+                try:
+                    os.chmod(target, mode)
+                except OSError:
+                    pass
+
+    def connect(self):
+        return sqlite3.connect(self.database, timeout=5)
+
+    def ip_hash(self, address):
+        return hashlib.sha256(self.salt + address[0].encode("ascii")).hexdigest()
+
+    def tick(self, peers, now=None):
+        """Open/close sessions and refresh room and daily aggregates from live membership.
+
+        ``peers`` is the internal membership format ``{peer_id: (room_bytes, address, seen_at)}``,
+        so real client IPs feed the salted uniqueness hash; snapshots carry no address.
+        """
+        now = self.clock() if now is None else now
+        day = int(now // DAY)
+        if day != self.today:
+            self.today, self.seen_today = day, set()
+        changed = False
+        with closing(self.connect()) as db, db:
+            db.execute("PRAGMA busy_timeout=5000")
+            for peer in list(self.active):
+                if peer in peers:
+                    continue
+                rowid = self.active.pop(peer)[2]
+                db.execute("UPDATE sessions SET ended_at=? WHERE id=? AND ended_at IS NULL", (now, rowid))
+                changed = True
+            for peer, (code, address, seen) in peers.items():
+                self.seen_today.add((peer, self.ip_hash(address)))
+                if peer not in self.active:
+                    cursor = db.execute("INSERT INTO sessions(peer_id, ip_hash, port, room, started_at) "
+                                        "VALUES (?,?,?,?,?)",
+                                        (peer, self.ip_hash(address), self.port,
+                                         code.decode("ascii", "replace").upper(), now))
+                    self.active[peer] = (code, seen, cursor.lastrowid)
+                    changed = True
+            if not changed and not peers:
+                return
+            counts = {}
+            for code, _address, _seen in peers.values():
+                room = code.decode("ascii", "replace").upper()
+                counts[room] = counts.get(room, 0) + 1
+            for room, count in counts.items():
+                db.execute("INSERT INTO rooms(port, code, peak_players, first_seen, last_seen) VALUES (?,?,?,?,?) "
+                           "ON CONFLICT(port, code) DO UPDATE SET "
+                           "peak_players=max(peak_players, excluded.peak_players), last_seen=excluded.last_seen",
+                           (self.port, room, count, now, now))
+            db.execute("INSERT INTO daily_stats(day, port, peak_online, unique_peers) VALUES (?,?,?,?) "
+                       "ON CONFLICT(day, port) DO UPDATE SET "
+                       "peak_online=max(peak_online, excluded.peak_online), unique_peers=excluded.unique_peers",
+                       (day, self.port, len(peers), len(self.seen_today)))
+
+    def note_frontend(self, data):
+        """Client-to-relay packets: op12 SET_ROOM_META carries host-chosen lobby names."""
+        meta = parse_room_meta(data)
+        if meta:
+            self._upsert_room(meta["code"], meta["name"], "", meta["flags"], meta["max_players"])
+
+    def note_backend(self, data):
+        """Relay-to-client packets: op11 PUBLIC_ROOMS lists every public lobby."""
+        for room in parse_public_rooms(data):
+            self._upsert_room(room["code"], room["name"], room["host_name"], room["flags"], room["max_players"])
+
+    def _upsert_room(self, code, name, host, flags, max_players):
+        now = self.clock()
+        with closing(self.connect()) as db, db:
+            db.execute("PRAGMA busy_timeout=5000")
+            db.execute("INSERT INTO rooms(port, code, name, host_name, flags, max_players, peak_players, first_seen, last_seen) "
+                       "VALUES (?,?,?,?,?,?,0,?,?) ON CONFLICT(port, code) DO UPDATE SET "
+                       "name=CASE WHEN excluded.name<>'' THEN excluded.name ELSE rooms.name END, "
+                       "host_name=CASE WHEN excluded.host_name<>'' THEN excluded.host_name ELSE rooms.host_name END, "
+                       "flags=excluded.flags, "
+                       "max_players=CASE WHEN excluded.max_players>0 THEN excluded.max_players ELSE rooms.max_players END, "
+                       "last_seen=excluded.last_seen",
+                       (self.port, code, name, host, flags, max_players, now, now))
+
+
+class BanCache:
+    """Cached active-ban lookups. social_server writes the bans table; relays only read it.
+
+    Fails open: a missing or locked social database must never take a relay down.
+    """
+
+    def __init__(self, database, salt, clock=time.time, interval=5):
+        self.database = Path(database)
+        self.salt = bytes(salt)
+        self.clock = clock
+        self.interval = interval
+        self.checked_at = -1.0
+        self.active = frozenset()
+
+    def banned(self, ip):
+        now = self.clock()
+        if now - self.checked_at >= self.interval:
+            self.checked_at = now
+            try:
+                uri = self.database.as_uri() + "?mode=ro"
+                with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
+                    self.active = frozenset(row[0] for row in
+                                            db.execute("SELECT ip_hash FROM bans WHERE expires_at > ?", (now,)))
+            except sqlite3.Error:
+                pass
+        return self.ip_hash(ip) in self.active
+
+    def ip_hash(self, ip):
+        return hashlib.sha256(self.salt + ip.encode("ascii")).hexdigest()
+
+
+def serve(relay_command, port, publish, *, bind="0.0.0.0", backend_port=None, telemetry=None, bans=None):
     backend = ("127.0.0.1", backend_port or port + 10000)
     channels, clients = {}, {}
     members = Membership()
@@ -158,6 +377,8 @@ def serve(relay_command, port, publish, *, bind="0.0.0.0", backend_port=None):
                 now = time.monotonic()
                 if now >= next_sample:
                     publish(members.snapshot(time.time()))
+                    if telemetry is not None:
+                        telemetry.tick(members.peers)
                     for address, channel in list(channels.items()):
                         if now - channel.last_seen >= PEER_TIMEOUT + 5:
                             clients.pop(channel.sock.getsockname()[1])
@@ -178,6 +399,10 @@ def serve(relay_command, port, publish, *, bind="0.0.0.0", backend_port=None):
                                                     rooms=sorted({code for code, _ in peers.values()}))
                                     front.sendto(json.dumps(response, separators=(",", ":")).encode(), address)
                                 continue
+                            if bans is not None and bans.banned(address[0]):
+                                # Active ban: answer MYRL ERR_BANNED without touching the backend relay.
+                                front.sendto(BANNED_REPLY, address)
+                                continue
                             channel = channels.get(address)
                             if channel is None:
                                 # Windows select() has a 512-socket limit.
@@ -195,11 +420,15 @@ def serve(relay_command, port, publish, *, bind="0.0.0.0", backend_port=None):
                                 clients[sock.getsockname()[1]] = address
                             channel.last_seen = time.monotonic()
                             members.request(channel, data)
+                            if telemetry is not None:
+                                telemetry.note_frontend(data)
                             channel.sock.send(data)
                         else:
                             channel = key.data
                             data = channel.sock.recv(65535)
                             members.reply(channel, data, time.time())
+                            if telemetry is not None:
+                                telemetry.note_backend(data)
                             front.sendto(public_endpoints(data, clients), channel.address)
                     except ConnectionResetError:
                         # Windows reports an ICMP port-unreachable on the next UDP read.
@@ -217,6 +446,8 @@ def replace(path, data):
         temp = Path(out.name)
     try:
         temp.write_bytes(data)
+        if not WINDOWS:
+            os.chmod(temp, 0o644)  # the social service reads snapshots as another user
         os.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
@@ -230,6 +461,14 @@ if __name__ == "__main__":
     parser.add_argument("--bind", default="0.0.0.0", help="Front-end bind address (default: 0.0.0.0).")
     parser.add_argument("--relay-cmd", default=None,
                         help="Backend relay command; defaults to menyoo-relay-linux-x86_64 beside this script.")
+    parser.add_argument("--telemetry-db", default="/var/lib/leonidanet-telemetry/telemetry.sqlite3",
+                        help="SQLite telemetry database (sessions, rooms, daily peaks).")
+    parser.add_argument("--salt-file", default="/etc/leonidanet-telemetry.env",
+                        help="KEY=VALUE file holding LEONIDA_SALT for salted IP hashes.")
+    parser.add_argument("--bans-db", default="/var/lib/leonidanet-social/social.sqlite3",
+                        help="Social database whose bans table is enforced on this port.")
+    parser.add_argument("--no-telemetry", action="store_true",
+                        help="Run without session logging and ban enforcement.")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     relay_command = (shlex.split(args.relay_cmd) if args.relay_cmd
@@ -239,4 +478,11 @@ if __name__ == "__main__":
     def publish(peers):
         replace(snapshot, json.dumps(peers).encode())
 
-    serve(relay_command, args.serve, publish, bind=args.bind)
+    salt = None if args.no_telemetry else load_salt(args.salt_file)
+    telemetry = bans = None
+    if salt:
+        telemetry = Telemetry(args.telemetry_db, salt, args.serve)
+        bans = BanCache(args.bans_db, salt)
+    else:
+        print("warning: LEONIDA_SALT missing; telemetry and ban enforcement disabled", file=sys.stderr)
+    serve(relay_command, args.serve, publish, bind=args.bind, telemetry=telemetry, bans=bans)
