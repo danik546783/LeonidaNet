@@ -109,7 +109,7 @@ def verify(launcher):
             window.switch_language("RU")
             assert window.tabs.get() == "Настройки"
             window.switch_language("EN")
-            window.tabs.set("Play")
+            window.tabs.set("Game & Servers")
             with Path(sys.executable).open("rb") as binary:
                 installer.validate_launcher(binary)
             tag = "v99.0.0"

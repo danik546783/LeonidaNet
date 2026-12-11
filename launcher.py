@@ -22,10 +22,11 @@ import network
 from modals import Modal, selection_list
 
 
-BG, SURFACE, CARD, LINE = "#0d0b14", "#14101F", "#171224", "#3B2667"
-TEXT, MUTED, ACCENT = "#FFF8FD", "#C5B7D5", "#FF2A85"
-PURPLE, CYAN = "#9D4EDD", "#2de2a6"
-GREEN, YELLOW, RED = "#58E893", "#FFCE67", "#FF807D"
+BG, SURFACE, CARD, LINE = "#0D0E14", "#151823", "#181D2B", "#262C40"
+TEXT, MUTED, ACCENT = "#F2F4FB", "#8A93B2", "#FF2E93"
+PURPLE, CYAN = "#9D4EDD", "#00F0FF"
+GREEN, YELLOW, RED = "#35E08A", "#FFC24B", "#FF4D6D"
+HOVER, TRAY = "#FF5CAE", "#1D2230"  # Vice Neon Night: pink hover & recessed control tray
 INVITE = "Play GTA 6 Multiplayer with LeonidaNet Launcher! Download & updates: https://t.me/nok01101"
 
 
@@ -41,6 +42,7 @@ VPN_HINT = "Best speed: download with a VPN enabled."
 TEST_BANNER = "These are test servers — ping will improve in the future • @nok01101"
 RU = {
     "Settings": "Настройки",
+    "Game & Servers": "Игра и Серверы",
     "Fast spawn at Jason’s house": "Быстрый спавн дома у Джейсона",
     "On first use, existing saves are backed up before the bundled slots are installed.": "При первом запуске лаунчер сохранит резервную копию профиля и установит готовые слоты.",
     "Sound when the selected server gains its first player": "Звук при появлении первого игрока на выбранном сервере",
@@ -239,6 +241,7 @@ def build_key(build):
 
 class Launcher(ctk.CTk):
     def label(self, parent, text, size=14, color=TEXT, bold=False, **kwargs):
+        kwargs.setdefault("fg_color", "transparent")
         widget = ctk.CTkLabel(parent, text=text, text_color=color, anchor="w",
                             font=("Roboto", size, "bold" if bold else "normal"), **kwargs)
         self.set_text(widget, text)
@@ -246,10 +249,13 @@ class Launcher(ctk.CTk):
 
 
     def button(self, parent, text, command, primary=False, **kwargs):
-        widget = ctk.CTkButton(parent, text=text, command=command, height=37, corner_radius=8,
-                             fg_color=ACCENT if primary else "#271C39",
-                             hover_color="#FF559F" if primary else LINE,
-                             text_color=BG if primary else TEXT, font=("Roboto", 14, "bold"), **kwargs)
+        kwargs.setdefault("height", 37)
+        kwargs.setdefault("corner_radius", 8)
+        kwargs.setdefault("font", ("Roboto", 14, "bold"))
+        kwargs.setdefault("fg_color", ACCENT if primary else TRAY)
+        kwargs.setdefault("hover_color", HOVER if primary else "#2A3148")
+        kwargs.setdefault("text_color", BG if primary else TEXT)
+        widget = ctk.CTkButton(parent, text=text, command=command, **kwargs)
         self.set_text(widget, text)
         return widget
 
@@ -288,7 +294,7 @@ class Launcher(ctk.CTk):
         old = self.language
         active = self.tabs.get()
         self.language = self.settings["language"] = value.lower()
-        for key in ("Play", "Install Build", "Settings"):
+        for key in ("Game & Servers", "Install Build", "Settings"):
             previous = RU[key] if old == "ru" else key
             current = self.tr(key)
             if previous != current:
@@ -330,6 +336,8 @@ class Launcher(ctk.CTk):
         self.asset = None
         self.controls = []
         self.cards = {}
+        self.panels = {}
+        self.room_flash = None
         self.nickname = StringVar(self, value=settings["nickname"])
         self.folder = StringVar(self, value=settings["game_folder"])
         self.grid_columnconfigure(0, weight=1)
@@ -339,39 +347,65 @@ class Launcher(ctk.CTk):
         scroll.grid(row=0, column=0, sticky="nsew")
         scroll.grid_columnconfigure(0, weight=1)
         content = ctk.CTkFrame(scroll, fg_color=BG)
-        content.grid(row=0, column=0, padx=(30, 20), pady=(18, 12), sticky="ew")
+        content.grid(row=0, column=0, padx=(26, 22), pady=(16, 10), sticky="ew")
         content.grid_columnconfigure(0, weight=1)
 
-        mast = ctk.CTkFrame(content, fg_color=BG)
-        mast.grid(row=0, column=0, sticky="ew", pady=(0, 16))
-        mast.grid_columnconfigure(0, weight=1)
-        self.label(mast, "LeonidaNet", 38, bold=True).grid(row=0, column=0, sticky="w")
-        self.label(mast, "GTA VI Co-Op Launcher", 16, CYAN).grid(row=1, column=0, sticky="w")
+        mast = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=14, border_width=1, border_color=LINE)
+        mast.grid(row=0, column=0, sticky="ew")
+        mast.grid_columnconfigure(1, weight=1)
         self.header_art = ctk.CTkLabel(mast, text="", image=header_logo(), fg_color="transparent")
-        self.header_art.grid(row=0, column=1, rowspan=2, sticky="e", padx=8)
+        self.header_art.grid(row=0, column=0, rowspan=3, padx=(16, 12), pady=14)
+        self.label(mast, "LeonidaNet", 34, bold=True).grid(row=0, column=1, sticky="sw", padx=(2, 0), pady=(14, 2))
+        self.label(mast, "GTA VI Co-Op Launcher", 15, CYAN).grid(row=1, column=1, sticky="nw", padx=2)
+        # Version badge: recessed chip, restyled by checked_update() during auto-update.
+        self.version = self.label(mast, f"v{network.VERSION}  ·  Checking for updates…", 12, CYAN, bold=True,
+                                  fg_color=TRAY, corner_radius=10, height=24)
+        self.version.grid(row=2, column=1, sticky="w", padx=2, pady=(4, 12))
+        self.update_btn = self.button(mast, "Update", self.update_launcher, primary=True)
+        self.update_btn.grid(row=2, column=2, sticky="e", padx=(8, 16), pady=(0, 12))
+        self.update_btn.grid_remove()
         self.language_button = ctk.CTkSegmentedButton(mast, values=["EN", "RU"], command=self.switch_language,
-                                                      width=76, height=26, dynamic_resizing=False)
-        self.language_button.grid(row=0, column=2, sticky="ne", padx=(8, 0))
-        self.banner = ctk.CTkFrame(mast, fg_color="#25182F", border_color=LINE, border_width=1, corner_radius=8)
+                                                      width=76, height=26, dynamic_resizing=False,
+                                                      fg_color="#10131C", selected_color=ACCENT,
+                                                      selected_hover_color=HOVER, unselected_color=TRAY,
+                                                      unselected_hover_color="#2A3148")
+        self.language_button.grid(row=0, column=2, rowspan=2, sticky="ne", padx=(8, 16), pady=14)
+
+        self.banner = ctk.CTkFrame(content, fg_color="#161226", border_color=LINE, border_width=1, corner_radius=10)
         self.banner.grid_columnconfigure(1, weight=1)
         ctk.CTkFrame(self.banner, width=3, height=1, fg_color=ACCENT, corner_radius=1).grid(
             row=0, column=0, sticky="ns", padx=(11, 0), pady=8)
-        self.banner_text = self.label(self.banner, "", 14, TEXT, wraplength=660, justify="left")
-        self.banner_text.grid(row=0, column=1, sticky="ew", padx=12, pady=6)
+        self.banner_text = self.label(self.banner, "", 13, TEXT, wraplength=690, justify="left")
+        self.banner_text.grid(row=0, column=1, sticky="ew", padx=12, pady=7)
 
         shell = content
-        self.tabs = ctk.CTkTabview(shell, fg_color=BG, anchor="w")
-        self.tabs.grid(row=1, column=0, sticky="ew")
-        content = self.tabs.add(self.tr("Play"))
+        self.tabs = ctk.CTkTabview(shell, fg_color=BG, anchor="w", corner_radius=12,
+                                   segmented_button_fg_color="#10131C",
+                                   segmented_button_selected_color=ACCENT,
+                                   segmented_button_selected_hover_color=HOVER,
+                                   segmented_button_unselected_color=TRAY,
+                                   segmented_button_unselected_hover_color="#2A3148",
+                                   text_color=TEXT, text_color_disabled=MUTED)
+        self.tabs.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        content = self.tabs.add(self.tr("Game & Servers"))
         content.grid_columnconfigure(0, weight=1)
         self.build_page(self.tabs.add(self.tr("Install Build")))
         self.settings_page(self.tabs.add(self.tr("Settings")))
-        profile = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12)
+        profile = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12, border_width=1, border_color=LINE)
         profile.grid(row=1, column=0, sticky="ew")
         profile.grid_columnconfigure(1, weight=1)
-        self.label(profile, "Player nickname", 13, MUTED, True).grid(row=0, column=0, sticky="w", padx=16, pady=(11, 0))
+        nick_head = ctk.CTkFrame(profile, fg_color="transparent")
+        nick_head.grid(row=0, column=0, sticky="w", padx=16, pady=(11, 0))
+        self.label(nick_head, "Player nickname", 13, MUTED, True).pack(side="left")
+        # Creator badge: visible only when the local creator key unlocks staff nicknames.
+        self.creator_badge = ctk.CTkLabel(nick_head, text="Creator", fg_color=ACCENT, text_color=BG,
+                                          corner_radius=8, height=20, font=("Roboto", 11, "bold"),
+                                          padx=8, cursor="hand2")
+        self.creator_badge.pack(side="left", padx=(8, 0))
+        if not game.PREFERENCES.with_name("creator.key").is_file():
+            self.creator_badge.pack_forget()
         self.label(profile, "Game folder", 13, MUTED, True).grid(row=0, column=1, sticky="w", padx=4, pady=(11, 0))
-        opts = dict(height=36, fg_color=BG, border_color=LINE, text_color=TEXT, corner_radius=7)
+        opts = dict(height=36, fg_color=BG, border_color=LINE, text_color=TEXT, corner_radius=8)
         self.name_input = ctk.CTkEntry(profile, textvariable=self.nickname, width=154, **opts)
         self.name_input.grid(row=1, column=0, padx=(16, 10), pady=(2, 14), sticky="ew")
         self.name_input.bind("<FocusOut>", lambda _: self.save(sync=True) if self.pending_save else None)
@@ -409,7 +443,7 @@ class Launcher(ctk.CTk):
                   row=4, column=0, sticky="w", pady=(7, 0))
 
         self.label(content, "Tools", 22, bold=True).grid(row=5, column=0, sticky="w", pady=(14, 6))
-        tools = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12)
+        tools = ctk.CTkFrame(content, fg_color=SURFACE, corner_radius=12, border_width=1, border_color=LINE)
         tools.grid(row=6, column=0, sticky="ew")
         for i, (name, action, hint) in enumerate((("Play Offline (With Mod)", self.play, None),
                 ("Force Close GTA", self.force_close, None), ("NVIDIA VRAM Fix", self.nvidia_fix, NVIDIA_HINT),
@@ -427,10 +461,12 @@ class Launcher(ctk.CTk):
         bar_row = ctk.CTkFrame(shell, fg_color="transparent")
         bar_row.grid(row=8, column=0, sticky="ew", pady=(6, 0))
         bar_row.grid_columnconfigure(0, weight=1)
-        self.progress = ctk.CTkProgressBar(bar_row, height=5, progress_color=CYAN)
+        self.progress = ctk.CTkProgressBar(bar_row, height=6, fg_color=TRAY, corner_radius=3,
+                                           progress_color=CYAN)
         self.progress.grid(row=0, column=0, sticky="ew", padx=(0, 10))
         self.progress.set(0)
-        self.cancel_btn = self.button(bar_row, "Stop", self.stop_download, width=150)
+        self.cancel_btn = self.button(bar_row, "Stop", self.stop_download, width=150,
+                                      fg_color=RED, hover_color="#FF7A90", text_color=BG)
         self.cancel_btn.grid(row=0, column=1)
         self.cancel_btn.grid_remove()
         self.vpn_hint = self.label(shell, VPN_HINT, 12, MUTED)
@@ -442,20 +478,17 @@ class Launcher(ctk.CTk):
         archive_btn.grid(row=7, column=0, sticky="e", pady=(8, 0))
         self.controls.append(archive_btn)
 
-        footer = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=0)
+        footer = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=0, border_width=1, border_color=LINE)
         footer.grid(row=1, column=0, sticky="ew")
         footer.grid_columnconfigure(0, weight=1)
-        self.version = self.label(footer, f"v{network.VERSION}  ·  Checking for updates…", 13, MUTED)
-        self.version.grid(row=0, column=0, sticky="w", padx=(28, 4), pady=11)
-        self.update_btn = self.button(footer, "Update", self.update_launcher, primary=True)
         self.invite_btn = self.button(footer, "Copy Invite", self.copy_invite, width=96)
-        self.invite_btn.grid(row=0, column=2, padx=4, pady=8)
+        self.invite_btn.grid(row=0, column=0, sticky="w", padx=(28, 4), pady=8)
         for i, title in enumerate(("Telegram", "Discord", "Donate")):
             key = title.lower() + "_url"
             action = self.support_popup if title == "Donate" else lambda k=key: self.open_link(k)
             self.button(footer, title, action, width=104,
                    image=footer_icon(key), compound="left").grid(
-                       row=0, column=i+3, padx=(4, 18 if title == "Donate" else 4), pady=8)
+                       row=0, column=i+1, padx=(4, 18 if title == "Donate" else 4), pady=8)
         self.apply_language()
         self.nickname.trace_add("write", self.name_changed)
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -477,6 +510,8 @@ class Launcher(ctk.CTk):
                            ("notify_players", "Sound when the selected server gains its first player")):
             var = StringVar(self, value="on" if self.settings.get(key) is True else "off")
             switch = ctk.CTkSwitch(page, variable=var, onvalue="on", offvalue="off",
+                                   fg_color=TRAY, progress_color=ACCENT, button_color=TEXT,
+                                   text_color=TEXT,
                                    command=lambda k=key, v=var: persist(k, v.get() == "on"))
             self.set_text(switch, label)
             switch.pack(anchor="w", padx=12, pady=8)
@@ -486,7 +521,8 @@ class Launcher(ctk.CTk):
         self.label(page, "After launch", bold=True).pack(anchor="w", padx=12, pady=(16, 4))
         mode = StringVar(self, value=self.settings.get("after_launch", "keep"))
         for key, label in (("keep", "Keep open"), ("minimize", "Minimize"), ("close", "Close")):
-            radio = ctk.CTkRadioButton(page, variable=mode, value=key,
+            radio = ctk.CTkRadioButton(page, variable=mode, value=key, fg_color=ACCENT,
+                                       border_color=LINE, hover_color="#2A3148", text_color=TEXT,
                                        command=lambda: persist("after_launch", mode.get()))
             self.set_text(radio, label)
             radio.pack(anchor="w", padx=12, pady=4)
@@ -516,7 +552,7 @@ class Launcher(ctk.CTk):
             self.open_link("donate_url")
 
         ctk.CTkButton(body, text=self.tr(DONATE_CAPTION), command=donate, height=37, fg_color=ACCENT,
-                      hover_color="#FF559F", text_color=BG, font=("Roboto", 14, "bold")).pack(padx=24, pady=(0, 20))
+                      hover_color=HOVER, text_color=BG, font=("Roboto", 14, "bold")).pack(padx=24, pady=(0, 20))
         popup.show()
 
     def build_page(self, page):
@@ -524,8 +560,12 @@ class Launcher(ctk.CTk):
         self.build_config = {}
         self.runners = {}
         self.builds = {}
-        self.runner_menu = ModalOptionMenu(page, "Runner", values=["Loading…"], command=self.choose_runner)
-        self.build_menu = ModalOptionMenu(page, "Build", values=["Loading…"])
+        self.runner_menu = ModalOptionMenu(page, "Runner", values=["Loading…"], command=self.choose_runner,
+                                           fg_color=TRAY, button_color="#2A3148", button_hover_color="#343C58",
+                                           text_color=TEXT, dropdown_fg_color=CARD)
+        self.build_menu = ModalOptionMenu(page, "Build", values=["Loading…"],
+                                          fg_color=TRAY, button_color="#2A3148", button_hover_color="#343C58",
+                                          text_color=TEXT, dropdown_fg_color=CARD)
         for row, (caption, menu) in enumerate((("Runner", self.runner_menu), ("Build", self.build_menu))):
             self.label(page, caption).grid(row=row, column=0, sticky="w", padx=10)
             menu.grid(row=row, column=1, sticky="ew", pady=6)
@@ -537,14 +577,18 @@ class Launcher(ctk.CTk):
                                         (4, "GTA game data folder", self.data_folder, DATA_HINT)):
             self.label(page, caption).grid(row=row, column=0, sticky="w", padx=10)
             display = self.install_target if var is self.install_folder else var
-            ctk.CTkEntry(page, textvariable=display, state="readonly").grid(row=row, column=1, sticky="ew")
+            ctk.CTkEntry(page, textvariable=display, state="readonly", fg_color=BG, border_color=LINE,
+                         text_color=TEXT, height=36, corner_radius=8).grid(row=row, column=1, sticky="ew")
             browse = self.button(page, "Browse…", lambda v=var, c=caption: self.pick_directory(v, c))
             browse.grid(row=row, column=2, padx=8, pady=6)
             self.label(page, hint, 13, MUTED, wraplength=650, justify="left").grid(
                 row=row + 1, column=0, columnspan=3, sticky="w", padx=10, pady=(0, 8))
             self.controls.append(browse)
-        self.runner_check = ctk.CTkCheckBox(page, text="", command=self.update_install_target)
-        self.mod_check = ctk.CTkCheckBox(page, text="")
+        self.runner_check = ctk.CTkCheckBox(page, text="", command=self.update_install_target,
+                                            fg_color=TRAY, hover_color="#2A3148", border_color=LINE,
+                                            text_color=TEXT)
+        self.mod_check = ctk.CTkCheckBox(page, text="", fg_color=TRAY, hover_color="#2A3148",
+                                         border_color=LINE, text_color=TEXT)
         for row, (check, caption) in enumerate(((self.runner_check, "Install Runner (Larp / Vodka)"),
                                                (self.mod_check, "Install Menyoo DX12 Mod")), 6):
             self.set_text(check, caption)
@@ -643,7 +687,7 @@ class Launcher(ctk.CTk):
             if runner or Path(self.folder.get()) != folder:
                 self.settings.pop("executable", None)
             self.folder.set(str(folder))
-            self.tabs.set(self.tr("Play"))
+            self.tabs.set(self.tr("Game & Servers"))
             if self.save():
                 self.progress.set(1)
                 self.show(message, color)
@@ -930,6 +974,7 @@ class Launcher(ctk.CTk):
             self.cards.clear()
             self.room_widgets.clear()
             self.relay_buttons.clear()
+            self.panels.clear()
         servers = self.servers = ctk.CTkFrame(self.server_container, fg_color=BG)
         servers.grid(row=3, column=0, sticky="ew")
         for i, relay in enumerate(self.relays):
@@ -942,9 +987,11 @@ class Launcher(ctk.CTk):
             self.label(panel, relay.address, 13, MUTED).grid(row=1, column=0, padx=16, sticky="w")
             status = self.label(panel, "●   Checking…\nPlayers: —/15", 14, MUTED, True)
             status.grid(row=2, column=0, padx=16, pady=(6, 5), sticky="w")
-            play = self.button(panel, "Play", lambda r=relay: self.play(r))
-            room = self.label(panel, "", 14, wraplength=205, justify="left")
+            play = self.button(panel, "Play", lambda r=relay: self.play(r), primary=True)
+            room = self.label(panel, "", 14, CYAN, wraplength=205, justify="left")
             room.grid(row=3, column=0, padx=16, sticky="w")
+            # The room code itself is clickable: it copies to the clipboard like the Copy button.
+            room.bind("<Button-1>", lambda _event, r=relay: self.copy_room(r))
             copy = self.button(panel, "Copy", lambda r=relay: self.copy_room(r))
             copy.grid(row=4, column=0, padx=16, pady=2, sticky="ew")
             self.room_widgets[relay] = room, copy
@@ -953,6 +1000,7 @@ class Launcher(ctk.CTk):
             self.relay_buttons.append(play)
             play.configure(state="disabled" if self.busy else "normal")
             self.cards[relay] = status
+            self.panels[relay] = panel
 
     def active_codes(self, relay):
         if self.poll_id:
@@ -971,6 +1019,7 @@ class Launcher(ctk.CTk):
         title = "Rooms" if len(codes) > 1 else "Room"
         self.set_text(label, f"{title}: {', '.join(codes) or '—'}")
         copy.configure(state="normal" if codes else "disabled")
+        label.configure(cursor="hand2" if codes else "arrow")
 
     def copy_room(self, relay):
         code = self.active_code(relay)
@@ -979,6 +1028,12 @@ class Launcher(ctk.CTk):
                 self.clipboard_clear()
                 self.clipboard_append(code)
                 self.show("Room code copied.")
+                # Brief confirmation: flash the room code green, then restore it.
+                label = self.room_widgets[relay][0]
+                if self.room_flash is not None:
+                    self.after_cancel(self.room_flash)
+                label.configure(text_color=GREEN)
+                self.room_flash = self.after(1400, lambda: label.configure(text_color=CYAN))
                 return True
             except TclError as exc:
                 self.error(str(exc))
@@ -1064,6 +1119,10 @@ class Launcher(ctk.CTk):
         else:
             text = self.tr("Online") + " · " + self.tr(f"●   {ms:.1f} ms").removeprefix("●   ")
             color = RED if ms > 150 else (YELLOW if ms >= 80 else GREEN)
+        panel = self.panels.get(port)
+        if panel is not None:
+            # Vice Neon Night: neon-pink border marks rooms that already have players.
+            panel.configure(border_color=ACCENT if isinstance(count, int) and count >= 1 else LINE)
         self.set_text(self.cards[port], f"●   {text}\nPlayers: {count}/15{age}", text_color=color)
 
     def finish_refresh_if_ready(self):
@@ -1242,7 +1301,7 @@ class Launcher(ctk.CTk):
         if self.asset:
             self.set_text(self.version, f"v{network.VERSION}")
             self.set_text(self.update_btn, f"Update to {message} available")
-            self.update_btn.grid(row=0, column=1, padx=4)
+            self.update_btn.grid(row=2, column=2, sticky="e", padx=(8, 16), pady=(0, 12))
         else:
             self.update_btn.grid_remove()
             self.set_text(self.version, f"v{network.VERSION}  ·  {message}")
