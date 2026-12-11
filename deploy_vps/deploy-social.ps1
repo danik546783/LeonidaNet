@@ -18,7 +18,11 @@ finally { $sha.Dispose() }
 $target = 'root@169.40.37.158'
 ssh $target 'install -d -m 755 /opt/leonidanet'
 if ($LASTEXITCODE) { throw 'Could not prepare destination.' }
-scp (Join-Path $PSScriptRoot social_server.py) (Join-Path $PSScriptRoot leonidanet-social.service) (Join-Path $PSScriptRoot setup.sh) "${target}:/opt/leonidanet/"
+$bundle = 'social_server.py', 'tg_notify.py', 'backup_social.py', 'setup.sh',
+          'leonidanet-social.service', 'leonidanet-notify.service', 'leonidanet-notify.timer',
+          'leonidanet-backup.service', 'leonidanet-backup.timer'
+$files = $bundle | ForEach-Object { Join-Path $PSScriptRoot $_ }
+scp @files "${target}:/opt/leonidanet/"
 if ($LASTEXITCODE) { throw 'Social bundle upload failed.' }
 ssh $target "cd /opt/leonidanet && sed -i 's/\r$//' setup.sh leonidanet-social.service && bash setup.sh --social-only $digest"
 if ($LASTEXITCODE) { throw 'Social service setup failed.' }

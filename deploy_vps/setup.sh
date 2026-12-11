@@ -42,6 +42,14 @@ install_social() {
   systemctl restart leonidanet-social.service
   sleep 1
   systemctl is-active --quiet leonidanet-social.service
+  install -d -m 700 /var/backups/leonidanet
+  if [[ ! -e /etc/leonidanet-notify.env ]]; then
+    (umask 077; printf 'TG_BOT_TOKEN=\nTG_CHAT_ID=\n' > /etc/leonidanet-notify.env)
+  fi
+  chmod 600 /etc/leonidanet-notify.env
+  install -m 644 leonidanet-{notify,backup}.{service,timer} /etc/systemd/system/
+  systemctl daemon-reload
+  systemctl enable --now leonidanet-{notify,backup}.timer
 }
 if [[ ${1:-} == --social-only ]]; then
   install_social "${2:-}"

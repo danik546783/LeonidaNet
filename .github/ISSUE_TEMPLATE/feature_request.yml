@@ -1,0 +1,38 @@
+name: Предложение функции
+description: Расскажите, что вы хотите улучшить в LeonidaNet.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Версия лаунчера
+      placeholder: Например, 3.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Сборка игры
+      options:
+        - Vodka
+        - Larp
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Модель видеокарты
+      placeholder: Например, NVIDIA GeForce RTX 3060
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Что вы предлагаете?
+      description: Опишите игровую ситуацию, желаемое поведение и кому это поможет.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Связанная ошибка (если есть)
+      description: Опишите обстоятельства и приложите текст ошибки, если она возникла.

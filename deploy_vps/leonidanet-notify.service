@@ -1,0 +1,10 @@
+[Unit]
+Description=Check LeonidaNet creator alerts
+After=network-online.target leonidanet-social.service
+
+[Service]
+Type=oneshot
+StateDirectory=leonidanet-notify
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/leonidanet/tg_notify.py
