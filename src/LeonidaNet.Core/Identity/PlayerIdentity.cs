@@ -21,9 +21,9 @@ public static class PlayerIdentity
             if (!string.IsNullOrWhiteSpace(guid))
                 return guid.Trim();
         }
-        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException or RegistryAccessException)
         {
-            // Реестр недоступен — fallback ниже.
+            // Реестр недоступен (нет прав/ключа) — fallback ниже.
         }
 
         return "machine-" + Environment.MachineName

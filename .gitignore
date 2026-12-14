@@ -26,3 +26,5 @@ bin/
 obj/
 .vs/
 *.user
+/publish/
+crash_launcher.log

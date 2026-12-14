@@ -56,9 +56,9 @@ public partial class MainWindow : Window
             if (_gpu is not null)
                 GameFolderHint.Text = $"Ваша видеокарта: {_gpu.Description} → сборка {_gpu.Platform ?? "не поддерживается раннерами"}";
         }
-        catch (Exception ex) when (ex is GpuDetectionException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is GpuDetectionException or IOException or UnauthorizedAccessException or RegistryAccessException)
         {
-            // GPU недоступен — подсказка остаётся стандартной.
+            // GPU/реестр недоступны — подсказка остаётся стандартной.
         }
     }
 

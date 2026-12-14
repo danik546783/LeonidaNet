@@ -17,7 +17,10 @@ public sealed class WinRegistryStore : IRegistryStore
     }
 
     private const int RegNone = 0;
-    private const int RegKeyRead = 0x0002;
+    // KEY_READ (0x20019): запрос+перебор+read control. ВАЖНО: 0x0002 — это KEY_SET_VALUE (запись),
+    // под запрос чтения HKLM без админ-прав даёт ERROR_ACCESS_DENIED (0x5) → краш лаунчера на старте.
+    private const int RegKeyRead = 0x00020019;
+    private const int RegKeyWrite = 0x00020006; // KEY_WRITE: для RegSetValueExW (WriteString).
     private const int RegOptionReferencedClasses = 0x00B0; // RESOURCES | WAS_SESSION_SNAPSHOT
 
     [DllImport("advapi32.dll", EntryPoint = "RegOpenKeyExW", CharSet = CharSet.Unicode)]
@@ -157,7 +160,7 @@ public sealed class WinRegistryStore : IRegistryStore
 
     public void WriteString(string path, string valueName, string value)
     {
-        IntPtr key = OpenKey(path, access: RegKeyRead);
+        IntPtr key = OpenKey(path, access: RegKeyWrite);
         try
         {
             byte[] data = System.Text.Encoding.Unicode.GetBytes(value + "\0");
