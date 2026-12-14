@@ -9,13 +9,169 @@
         Height="640" Width="980"
         WindowStartupLocation="CenterScreen"
         Background="#0B0B14">
-    <Grid>
-        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-            <TextBlock Text="LeonidaNet v2" FontSize="28" FontWeight="SemiBold"
-                       Foreground="#F2F0FA" HorizontalAlignment="Center" />
-            <TextBlock Text="Каркас Фазы 2 — полный UI по ROADMAP §3.7 / DESIGN.md"
-                       FontSize="14" Foreground="#A79FC4" Margin="0,10,0,0"
-                       HorizontalAlignment="Center" />
+    <Window.Resources>
+        <!-- DESIGN.md п.1: палитра Dark Neon / Ночной Майами -->
+        <SolidColorBrush x:Key="BgSurface" Color="#12101C" />
+        <SolidColorBrush x:Key="BgElevated" Color="#1A1728" />
+        <SolidColorBrush x:Key="Line" Color="#2A2440" />
+        <SolidColorBrush x:Key="NeonPink" Color="#FF2E88" />
+        <SolidColorBrush x:Key="NeonCyan" Color="#00E5FF" />
+        <SolidColorBrush x:Key="NeonPurple" Color="#7B2FFF" />
+        <SolidColorBrush x:Key="NeonMint" Color="#3DFFA5" />
+        <SolidColorBrush x:Key="TextPrimary" Color="#F2F0FA" />
+        <SolidColorBrush x:Key="TextSecondary" Color="#A79FC4" />
+        <SolidColorBrush x:Key="TextMuted" Color="#6B6390" />
+
+        <!-- CTA-кнопка «ИГРАТЬ» (§3.7 п.1): градиент cta-pink, высота ≥72 (§4 DESIGN) -->
+        <Style x:Key="CtaPinkButton" TargetType="Button">
+            <Setter Property="Height" Value="76" />
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#130B12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Border" CornerRadius="10" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Border" Property="Opacity" Value="0.9" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Border" Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Вторичная кнопка (cyan/mint): прозрачная, line-граница (§5 DESIGN) -->
+        <Style x:Key="SecondaryButton" TargetType="Button">
+            <Setter Property="Height" Value="76" />
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Border" CornerRadius="10" Background="Transparent"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Border" Property="Opacity" Value="0.85" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="40,24,40,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Заголовок + DEV-бейдж (§3.6) -->
+        <Grid Grid.Row="0" Margin="0,0,0,16">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <TextBlock Text="LeonidaNet" FontSize="28" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                <TextBlock Text="v2 · Ночной Майами" FontSize="13" Foreground="{StaticResource TextMuted}"
+                           VerticalAlignment="Bottom" Margin="12,0,0,6" />
+            </StackPanel>
+            <Border x:Name="DevBadge" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Background="{StaticResource BgElevated}" CornerRadius="6" Padding="10,4">
+                <TextBlock Text="DEV" FontSize="12" FontWeight="Bold" Foreground="{StaticResource NeonPurple}" />
+            </Border>
+        </Grid>
+
+        <!-- Ник (§3.7, DESIGN §5) + HWID-бейдж (§3.7 п.2) -->
+        <Grid Grid.Row="1" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Ник (только латинские буквы)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
+                <TextBox x:Name="NicknameBox" Width="260" HorizontalAlignment="Left" FontSize="15"
+                         Background="{StaticResource BgSurface}" Foreground="{StaticResource TextPrimary}"
+                         BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="8,6"
+                         TextChanged="NicknameBox_TextChanged" />
+                <TextBlock x:Name="NicknameHint" FontSize="11" Foreground="#FF4757" Margin="0,4,0,0" Visibility="Collapsed" />
+            </StackPanel>
+            <Border Grid.Column="1" Background="{StaticResource BgElevated}" CornerRadius="6"
+                    Padding="12,6" VerticalAlignment="Bottom">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="HWID: " FontSize="12" FontFamily="Consolas" Foreground="{StaticResource TextMuted}" />
+                    <TextBlock x:Name="HwidBadge" FontSize="12" FontFamily="Consolas"
+                               Foreground="{StaticResource NeonCyan}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+        <!-- Папка игры + подсказка (§3.2 п.2) -->
+        <Grid Grid.Row="2" Margin="0,0,0,20">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Папка игры" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
+                <TextBox x:Name="GameFolderBox" FontSize="13"
+                         Background="{StaticResource BgSurface}" Foreground="{StaticResource TextPrimary}"
+                         BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="8,6"
+                         IsReadOnly="True" />
+                <TextBlock x:Name="GameFolderHint" FontSize="11" Foreground="{StaticResource TextMuted}"
+                           Margin="0,4,0,0"
+                           Text="Выбери папку, внутри которой лежит файл game_scarlett_master.exe" />
+            </StackPanel>
+            <Button x:Name="PickFolderButton" Grid.Column="1" Content="Указать папку с игрой"
+                    Click="PickFolderButton_Click" Margin="16,0,0,0" VerticalAlignment="Bottom"
+                    Style="{StaticResource SecondaryButton}" Height="38" FontSize="13"
+                    BorderBrush="{StaticResource NeonCyan}" Foreground="{StaticResource NeonCyan}"
+                    Padding="16,0" />
+        </Grid>
+
+        <!-- Ровно 3 крупные кнопки (§3.7, DESIGN §4: высота ≥72) -->
+        <StackPanel Grid.Row="3" VerticalAlignment="Center" MaxWidth="560">
+            <Button x:Name="PlayButton" Content="ИГРАТЬ" Click="PlayButton_Click"
+                    Style="{StaticResource CtaPinkButton}" Margin="0,0,0,16">
+                <Button.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#FF2E88" Offset="0" />
+                        <GradientStop Color="#FF549D" Offset="1" />
+                    </LinearGradientBrush>
+                </Button.Background>
+            </Button>
+            <Button x:Name="ServerButton" Content="СЕРВЕР / VIP" Click="ServerButton_Click"
+                    Style="{StaticResource SecondaryButton}" Margin="0,0,0,16"
+                    BorderBrush="{StaticResource NeonCyan}" Foreground="{StaticResource NeonCyan}" />
+            <Button x:Name="RepairButton" Content="ПОЧИНИТЬ" Click="RepairButton_Click"
+                    Style="{StaticResource SecondaryButton}"
+                    BorderBrush="{StaticResource NeonMint}" Foreground="{StaticResource NeonMint}" />
         </StackPanel>
+
+        <!-- Статус-строка + краш-лог (§3.7 п.4) -->
+        <Grid Grid.Row="4" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="StatusText" Grid.Column="0" FontSize="12"
+                       Foreground="{StaticResource TextSecondary}"
+                       Text="Готов к запуску." VerticalAlignment="Center"
+                       TextWrapping="Wrap" />
+            <Button x:Name="CrashLogButton" Grid.Column="1" Content="Краш-лог в буфер" Click="CrashLogButton_Click"
+                    Style="{StaticResource SecondaryButton}" Height="32" FontSize="11"
+                    BorderBrush="{StaticResource Line}" Foreground="{StaticResource TextSecondary}"
+                    Padding="12,0" />
+        </Grid>
     </Grid>
 </Window>

@@ -14,17 +14,17 @@
 - ⬜ **Фаза 1 — Сервер 24/7 на VPS (§2) — НЕ СДЕЛАНО (пропущено: сервер не запущен).**
   Включает: базовая оптимизация VPS (swap/ufw/fail2ban), menyoo-relay 27019–27021, menyoo-server 27025,
   наблюдаемость, бэкапы SQLite. Возврат к фазе — когда сервер будет снова запущен.
-- 🔄 **Фаза 2 — Лаунчер «в 3 кнопки» (§3) — в работе (локально):**
+- ✅ **Фаза 2 — Лаунчер «в 3 кнопки» (§3) — ЗАВЕРШЕНА (локальная часть, 14.12.2026):**
   - ✅ 3.0 Каркас решения C# .NET 8 + WPF (sln + Core + Launcher + xUnit) + manifest-парсер — готов (26/26 тестов, 14.12.2026)
   - ✅ 3.0.1 Загрузчик сборок: GitHub Releases API (releases/latest → fallback releases?per_page=20 + фильтр стабильных), AssetPicker (точное имя/glob), Sha256Sums-парсер, BuildDownloader (HTTPS-only, temp-файл + SHA-256-сверка, карантин при несовпадении) — готов, 62/62 тестов (14.12.2026)
   - ✅ 3.1 GPU-детект: DXGI EnumAdapters1 (raw P/Invoke, vtable-слоты, фильтр SOFTWARE) + реестр-fallback (Class\{4d36e968-...}, advapi32 P/Invoke), UserGpuPreferences (GpuPreference=2, существующее значение не перезаписываем), GpuPlatformDetector (nvidia/amd по VendorId, NVIDIA приоритет), CompositeGpuEnumerator DXGI→реестр — готов, 85/85 тестов, живой реестр-тест: RTX 5060 найден (14.12.2026). UI-отображение — шаг 3.7
-  - 🔄 3.2 Быстрый поиск папки игры + автокоррекция пути — следующий шаг
+  - ✅ 3.2 Быстрый поиск папки игры + автокоррекция пути — готов (см. ниже)
   - ✅ 3.2 Поиск папки игры (GameFolderScanner: корни дисков + Games, 1 уровень, маркеры game-dir.txt/bin\larp.exe/series-s.cmd/options.ini/game_scarlett_master.exe) + автокоррекция (GamePathCorrector: вверх/вниз с предложением) — готов, 94/94 тестов (14.12.2026)
-  - ✅ 3.3 Сейвы (SaveLayout §1.2): FNV-1a64-имена папок (safe-name ≤100 + '~' + hex), XGame-manifest (u32 LE + UTF-8), поиск полной vN-версии, SyncManager push/pull с manifest.csum (SHA-256) — готов, 110/110 тестов (14.12.2026). UI-часть — шаг 3.7
-  - ⬜ 3.4 Strict Co-Op Only (online-режим, SHA-256-сверка, карантин) — логика загрузчика готова (карантин в BuildDownloader), интеграция с установкой — шаг 3.4/3.7
-  - ⬜ 3.5 Селектор скинов по группам ролей
-  - ⬜ 3.6 Режим dev.txt (локальное тестирование)
-  - ⬜ 3.7 Главный экран: 3 кнопки + ник + скин + краш-лог
+  - ✅ 3.3 Сейвы (SaveLayout §1.2): FNV-1a64-имена папок (safe-name ≤100 + '~' + hex), XGame-manifest (u32 LE + UTF-8), поиск полной vN-версии, SyncManager push/pull с manifest.csum (SHA-256) — готов, 110/110 тестов (14.12.2026). + SaveInstaller: установка чистого сейва в data\7952987A\...\00000000-...-00007952987a, бэкап в .before-leonidanet\<timestamp>, маркер .leonidanet-jason со сбросом «ПОЧИНИТЬ», проверка полных слотов после установки (148/148 тестов, 14.12.2026)
+  - ✅ 3.4 Strict Co-Op Only: StrictCoOpVerifier (SHA-256-сверка dxgi.dll/version.dll/конфигов, плейсхолдер «<фикс>» — пропуск; карантин посторонних .asi/.dll в .leonidanet-quarantine\) + StrictCoOpConfig (install_mode.txt=online, принудительный [coop] player_name/relay_addr с сохранением open_key=F7, auto_join.json + relays.json) — готов (130/130 тестов, 14.12.2026)
+  - ✅ 3.5 Селектор скинов по группам ролей: SkinRoles/SkinSelector (вкладки Гражданские/Мафиозные/Полиция/Спецназ/Эксклюзив; «Эксклюзив» только creator) + SkinList (каталог скинов) + PrefsStore (сохранение выбора/ника между перезапусками, %LOCALAPPDATA%\LeonidaNet\prefs.json) — готов (148/148 тестов, 14.12.2026)
+  - ✅ 3.6 Режим dev.txt: DevModeConfig.LoadFromFile (рядом с exe; host 127.0.0.1, порты 27019/27025 по умолчанию, переопределение relay=/server=, бейдж «DEV») — готов
+  - ✅ 3.7 Главный экран: MainWindow по DESIGN.md — ровно 3 кнопки (ИГРАТЬ pink CTA / СЕРВЕР·VIP cyan / ПОЧИНИТЬ mint, высота 76px) + ник (валидация латиницы, авто-сохранение) + HWID-бейдж (MachineGuid) + DEV-бейдж + выбор папки игры с автокоррекцией + GPU-строка + краш-лог в буфер обмена; конвейер ИГРАТЬ: ник → папка → Strict Co-Op → сейв → запуск раннера — готов (148/148 тестов, 14.12.2026). Сетевая часть (manifest-обновления, онлайн серверов) — этап VPS (фаза 1 пропущена)
 - ⬜ **Фаза 3 — Аддон + серверное ядро Lua (§4) — не сделано** (часть Lua-ресурсов можно писать локально).
 - ⬜ **Фаза 4 — Инструменты (§5):** fake-client (§5.1) возможен локально; донат-вебхук (§5.2) требует VPS — не сделано.
 - ⬜ **Фаза 5 — Идеи (§6) — не сделано.**

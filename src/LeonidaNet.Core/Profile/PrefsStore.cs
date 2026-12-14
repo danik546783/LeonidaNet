@@ -1,0 +1,62 @@
+using System.Text.Json;
+
+namespace LeonidaNet.Core.Profile;
+
+/// <summary>
+/// Локальные настройки игрока (сохраняются между перезапусками — правило AGENTS.md п.4):
+/// prefs.json в каталоге профиля лаунчера (по умолчанию %LOCALAPPDATA%\LeonidaNet).
+/// Базовый каталог инжектится — тестируемость через TempDir.
+/// </summary>
+public sealed class LauncherPrefs
+{
+    public string? Nickname { get; set; }
+    public string? GameFolder { get; set; }
+
+    /// <summary>Выбранная ветка раннера ('nvidia'/'amd') или null — авто по GPU (§3.1 п.2).</summary>
+    public string? RunnerBranch { get; set; }
+
+    /// <summary>Выбранный скин персонажа (§3.5).</summary>
+    public string? SkinId { get; set; }
+}
+
+/// <summary>Хранилище prefs: JSON-файл; отсутствующий/битый файл → дефолтные prefs (лаунчер не падает).</summary>
+public sealed class PrefsStore
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    private readonly string _filePath;
+
+    public PrefsStore(string prefsDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefsDirectory);
+        Directory.CreateDirectory(prefsDirectory);
+        _filePath = Path.Combine(prefsDirectory, "prefs.json");
+    }
+
+    /// <summary>Дефолтный каталог: %LOCALAPPDATA%\LeonidaNet.</summary>
+    public static PrefsStore CreateDefault()
+    {
+        string baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return new PrefsStore(Path.Combine(baseDir, "LeonidaNet"));
+    }
+
+    public LauncherPrefs Load()
+    {
+        try
+        {
+            if (!File.Exists(_filePath))
+                return new LauncherPrefs();
+            return JsonSerializer.Deserialize<LauncherPrefs>(File.ReadAllText(_filePath)) ?? new LauncherPrefs();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return new LauncherPrefs(); // битый prefs — начинаем с чистых
+        }
+    }
+
+    public void Save(LauncherPrefs prefs)
+    {
+        ArgumentNullException.ThrowIfNull(prefs);
+        File.WriteAllText(_filePath, JsonSerializer.Serialize(prefs, JsonOptions));
+    }
+}
