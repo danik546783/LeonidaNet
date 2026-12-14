@@ -1,0 +1,635 @@
+"""tests/test_leonida_core.py — юнит-тесты Lua 5.4-логики ресурса resources/leonida-core.
+
+Запускают НАСТОЯЩИЙ server.lua через lupa (Lua 5.4) с заглушками API
+(on/players/db/commands/world/vehicles/inventory/server) по синтаксису из
+_ref_repos/menyoo-dx12/docs/LUA_SCRIPTING.md.
+
+Запуск:
+  python -m pytest tests/test_leonida_core.py
+(lupa ставится в .pytest_deps — так же, как pytest; см. AGENTS.md)
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / ".pytest_deps"))
+
+try:
+    from lupa import lua54 as _lua54
+except ImportError:  # pragma: no cover
+    pytest.skip("lupa (Lua 5.4) не установлен в .pytest_deps", allow_module_level=True)
+
+SERVER_LUA = ROOT / "resources" / "leonida-core" / "server.lua"
+RESOURCE_TOML = ROOT / "resources" / "leonida-core" / "resource.toml"
+
+HEX_HWID = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+HEX_HWID_2 = "0123456789abcdef0123456789abcdef"
+
+# ---------------------------------------------------------------------------
+# Заглушки API menyoo-server (in-memory db/players/commands + журналы вызовов)
+# ---------------------------------------------------------------------------
+
+STUB_PRELUDE = r"""
+_T = {}
+
+_STUB = {
+    events = {},
+    commands = {},
+    cmd_names = {},
+    db = {},
+    players = {},
+    money = {},
+    logs = {
+        chats = {}, notifies = {}, broadcasts = {}, kicks = {}, bans = {},
+        teleports = {}, spawns = {}, server = {}, weather = {}, times = {},
+    },
+}
+
+function _T.push(list, entry) list[#list + 1] = entry end
+
+-- Вызов Lua-функции со всеми возвращаемыми значениями -> массив.
+function _T.call(fn, ...)
+    return { fn(...) }
+end
+
+function on(event, fn) _STUB.events[event] = fn end
+
+players = {
+    all = function()
+        local t = {}
+        for _, p in pairs(_STUB.players) do t[#t + 1] = p end
+        table.sort(t, function(a, b) return a.id < b.id end)
+        return t
+    end,
+    get = function(id) return _STUB.players[id] end,
+    notify = function(id, title, body)
+        _T.push(_STUB.logs.notifies, { id = id, title = title, body = body })
+    end,
+    chat = function(id, text)
+        _T.push(_STUB.logs.chats, { id = id, text = text })
+    end,
+    broadcast = function(text)
+        _T.push(_STUB.logs.broadcasts, { text = text })
+    end,
+    teleport = function(id, x, y, z)
+        _T.push(_STUB.logs.teleports, { id = id, x = x, y = y, z = z })
+    end,
+    get_money = function(id)
+        local m = _STUB.money[id]
+        if m then return m[1], m[2] end
+        return 0, 0
+    end,
+    set_money = function(id, cash, bank) _STUB.money[id] = { cash, bank } end,
+    give_money = function(id, delta)
+        local m = _STUB.money[id] or { 0, 0 }
+        m[1] = m[1] + delta
+        _STUB.money[id] = m
+    end,
+    kick = function(id, reason)
+        _T.push(_STUB.logs.kicks, { id = id, reason = reason })
+        _STUB.players[id] = nil
+    end,
+    ban = function(id, reason)
+        _T.push(_STUB.logs.bans, { id = id, reason = reason })
+        _STUB.players[id] = nil
+    end,
+}
+
+db = {
+    get = function(ns, key)
+        local t = _STUB.db[ns]
+        if not t then return nil end
+        return t[key]
+    end,
+    set = function(ns, key, value)
+        _STUB.db[ns] = _STUB.db[ns] or {}
+        _STUB.db[ns][key] = value
+    end,
+}
+
+commands = {
+    register = function(name, usage, fn)
+        _STUB.commands[name] = { usage = usage, fn = fn }
+        _STUB.cmd_names[#_STUB.cmd_names + 1] = name
+    end,
+    list = function()
+        local t = {}
+        for name, e in pairs(_STUB.commands) do
+            t[#t + 1] = { name = name, usage = e.usage }
+        end
+        return t
+    end,
+}
+
+local WEATHER_OK = {
+    clear = 1, extrasunny = 2, clouds = 3, overcast = 4,
+    rain = 5, thunder = 6, foggy = 7, snow = 8, storm = 9, night = 10,
+}
+
+world = {
+    set_weather = function(name)
+        local idx = WEATHER_OK[name]
+        if not idx then error("unknown weather: " .. tostring(name)) end
+        _T.push(_STUB.logs.weather, { name = name, idx = idx })
+        return idx
+    end,
+    set_time = function(h, m)
+        _T.push(_STUB.logs.times, { h = h, m = m })
+        return h, m
+    end,
+}
+
+vehicles = {
+    spawn = function(id, model, x, y, z, heading)
+        _T.push(_STUB.logs.spawns,
+            { id = id, model = model, x = x, y = y, z = z, heading = heading })
+    end,
+    list = function(_uid) return {} end,
+    give = function(_uid, model, plate)
+        return { veh_uid = "veh-1", plate = plate or "LN-001", model_hash = model }
+    end,
+}
+
+inventory = {
+    list = function(_uid) return {} end,
+    count = function(_uid, _item) return 0 end,
+    add = function(_uid, _item, _label, qty) return qty end,
+    remove = function(_uid, _item, _qty) return false end,
+}
+
+server = {
+    log = function(msg) _T.push(_STUB.logs.server, { msg = msg }) end,
+    info = function()
+        return { name = "test", max_players = 8, player_count = 0, version = "test" }
+    end,
+}
+"""
+
+# ---------------------------------------------------------------------------
+# Обвязка тестового окружения
+# ---------------------------------------------------------------------------
+
+class Env:
+    """Lua 5.4 runtime + заглушки API + загруженный Core (тест-режим)."""
+
+    def __init__(self, test_mode: bool = True):
+        self.lua = _lua54.LuaRuntime()
+        self.lua.execute(STUB_PRELUDE)
+        g = self.lua.globals()
+        g["_SRC"] = SERVER_LUA.read_text(encoding="utf-8")
+        if test_mode:
+            g["__LEONIDA_TEST_MODE"] = True
+            self.core = self.lua.eval('assert(load(_SRC, "server.lua"))()')
+        else:
+            self.lua.execute('assert(load(_SRC, "server.lua"))()')
+            self.core = None
+
+    # --- доступ к заглушкам -------------------------------------------------
+    def stub(self):
+        return self.lua.globals()["_STUB"]
+
+    def logs(self, name):
+        return _lua_entries(self.stub().logs[name])
+
+    def chats(self, pid=None):
+        out = [(e["id"], e["text"]) for e in self.logs("chats")]
+        return [x for x in out if pid is None or x[0] == pid]
+
+    def kicks(self):
+        return [(e["id"], e["reason"]) for e in self.logs("kicks")]
+
+    def bans(self):
+        return [(e["id"], e["reason"]) for e in self.logs("bans")]
+
+    def teleports(self, pid=None):
+        out = [(e["id"], e["x"], e["y"], e["z"]) for e in self.logs("teleports")]
+        return [x for x in out if pid is None or x[0] == pid]
+
+    def spawns(self):
+        return [(e["id"], e["model"]) for e in self.logs("spawns")]
+
+    # --- хелперы ------------------------------------------------------------
+    @staticmethod
+    def _is_tablelike(v):
+        return isinstance(v, dict)
+
+    def _to_lua(self, v):
+        """Рекурсивная конвертация dict/list в Lua-таблицы (для db_set)."""
+        if isinstance(v, dict):
+            t = self.lua.eval("{}")
+            for k, val in v.items():
+                t[k] = self._to_lua(val)
+            return t
+        if isinstance(v, (list, tuple)):
+            t = self.lua.eval("{}")
+            for i, val in enumerate(v, 1):
+                t[i] = self._to_lua(val)
+            return t
+        return v
+
+    def db_set(self, ns, key, value):
+        g = self.lua.globals()
+        g["_A_NS"], g["_A_KEY"], g["_A_VAL"] = ns, key, self._to_lua(value)
+        self.lua.execute(
+            '_STUB.db[_A_NS] = _STUB.db[_A_NS] or {}; _STUB.db[_A_NS][_A_KEY] = _A_VAL'
+        )
+
+    def db_get(self, ns, key):
+        t = self.stub().db[ns]
+        return t[key] if t is not None else None
+
+    def add_player(self, pid, uid, name, x=0.0, y=0.0, z=0.0):
+        p = self.lua.table_from({"id": pid, "uid": uid, "name": name,
+                                 "x": x, "y": y, "z": z})
+        self.stub().players[pid] = p
+        return p
+
+    def join(self, pid, uid, name, is_new=False, x=0.0, y=0.0, z=0.0):
+        p = self.add_player(pid, uid, name, x, y, z)
+        self.core.on_player_join(p, is_new)
+        return p
+
+    def set_role(self, uid, role):
+        self.db_set(self.core.namespaces["roles"], uid, role)
+
+    def cmd(self, name, player, args):
+        lua_args = self.lua.table_from(list(args))
+        self.lua.globals()["_CMD_ARGS"] = lua_args
+        fn = self.core.commands[name]
+        self.lua.globals()["_CMD_FN"] = fn
+        self.lua.globals()["_CMD_PL"] = player
+        self.lua.execute('_CMD_FN(_CMD_PL, _CMD_ARGS)')
+
+    def online_rec(self, pid):
+        return self.core.online_cache[pid]
+
+
+def _lua_entries(t):
+    out, i = [], 1
+    while True:
+        v = t[i]
+        if v is None:
+            break
+        out.append(v)
+        i += 1
+    return out
+
+
+@pytest.fixture()
+def env():
+    return Env()
+
+# ---------------------------------------------------------------------------
+# Ресурс и боевая проводка
+# ---------------------------------------------------------------------------
+
+def test_resource_toml_manifest():
+    text = RESOURCE_TOML.read_text(encoding="utf-8")
+    for key in ('name = "leonida-core"', 'entry = "server.lua"', "enabled = true"):
+        assert key in text
+
+
+def test_production_wiring_registers_events_and_commands():
+    env = Env(test_mode=False)
+    stub = env.stub()
+    for event in ("playerJoin", "playerLeave", "playerMove", "chatMessage", "tick"):
+        assert stub.events[event] is not None, f"событие {event} не зарегистрировано"
+    registered = set(_lua_entries(stub.cmd_names))
+    expected_cmds = {
+        "help", "auth", "skin", "car", "tp_hub", "report", "pay",
+        "tp", "spectate", "warn", "kick", "mute", "freeze", "ban",
+        "weather", "time", "givecash", "setrole", "vanish", "streammode",
+    }
+    assert expected_cmds <= registered
+    # usage-строки у всех ожидаемых команд непустые
+    t = stub.commands
+    for name in expected_cmds:
+        assert t[name].usage
+
+
+# ---------------------------------------------------------------------------
+# Роли и HWID-античит
+# ---------------------------------------------------------------------------
+
+def test_role_levels_and_lookup(env):
+    assert env.core.role_level("player") == 0
+    assert env.core.role_level("vip") == 1
+    assert env.core.role_level("moder") == 2
+    assert env.core.role_level("admin") == 3
+    assert env.core.role_level("creator") == 4
+    assert env.core.role_level("unknown") == 0
+    assert env.core.get_role("u-1") == "player"
+    env.set_role("u-1", "moder")
+    assert env.core.get_role("u-1") == "moder"
+    p = env.lua.table_from({"id": 1, "uid": "u-1"})
+    assert env.core.has_level(p, "moder")
+    assert not env.core.has_level(p, "admin")
+
+
+def test_hwid_ban_and_duplicate(env):
+    hwid = HEX_HWID
+    p1 = env.add_player(1, "u-1", "Jason_V")
+    ok, err = env.core.verify_auth(p1, hwid, "tok")
+    assert ok and err == "ok"
+    assert env.db_get(env.core.namespaces["hwid_reg"], hwid) == "u-1"
+    # дубликат HWID на другом uid — отклонён
+    p2 = env.add_player(2, "u-2", "Tommy_C")
+    ok, err = env.core.verify_auth(p2, HEX_HWID_2, "tok")
+    assert ok and err == "ok"
+    ok, err = env.core.verify_auth(env.add_player(3, "u-3", "Other_G"), hwid, "tok")
+    assert not ok and err == "duplicate"
+    # бан по HWID блокирует даже владельца
+    env.db_set(env.core.namespaces["hwid_ban"], hwid, {"reason": "cheat"})
+    ok, err = env.core.verify_auth(p1, hwid, "tok")
+    assert not ok and err == "banned"
+
+
+def test_token_verify_flag(env):
+    env.set_role("u-1", "player")
+    ns = env.core.namespaces
+    env.db_set(ns["cfg"], "token_verify_enabled", True)
+    env.db_set(ns["api_token"], "u-1", "good-token")
+    p = env.add_player(1, "u-1", "Jason_V")
+    ok, err = env.core.verify_auth(p, HEX_HWID, "bad-token")
+    assert not ok and err == "bad_token"
+    ok, err = env.core.verify_auth(p, HEX_HWID, "good-token")
+    assert ok and err == "ok"
+
+
+def test_nickname_rules(env):
+    assert env.core.validate_nickname("Jason_Stirling")
+    assert not env.core.validate_nickname("Jo")            # короткий
+    assert not env.core.validate_nickname("a" * 25)       # длинный
+    assert not env.core.validate_nickname("Иван_П")       # не латиница
+    assert env.core.is_reserved_name("Admin1", "player")
+    assert env.core.is_reserved_name("creator_x", "moder")
+    assert not env.core.is_reserved_name("Admin1", "admin")
+
+
+def test_join_kicks_bad_nickname(env):
+    p = env.add_player(1, "u-1", "bad nick!")
+    env.core.on_player_join(p, False)
+    kicks = env.kicks()
+    assert len(kicks) == 1 and kicks[0][0] == 1
+    assert env.online_rec(1) is None
+
+
+def test_join_kicks_hwid_banned(env):
+    ns = env.core.namespaces
+    env.db_set(ns["profiles"], "u-1", {"hwid": HEX_HWID})
+    env.db_set(ns["hwid_ban"], HEX_HWID, {"reason": "cheat"})
+    env.core.on_player_join(env.add_player(1, "u-1", "Jason_V"), False)
+    kicks = env.kicks()
+    assert kicks and "HWID" in kicks[0][1]
+    assert env.online_rec(1) is None
+
+# ---------------------------------------------------------------------------
+# Позиция и телепорты
+# ---------------------------------------------------------------------------
+
+def test_valid_coord_guard(env):
+    assert env.core.valid_coord(1.0, 2.0, 3.0)
+    assert not env.core.valid_coord(float("nan"), 0, 0)
+    assert not env.core.valid_coord(1e9, 0, 0)
+    assert not env.core.valid_coord("x", 0, 0)
+
+
+def test_first_join_teleports_to_hub(env):
+    env.db_set(env.core.namespaces["hubs"], "jason_house",
+               {"x": 111.0, "y": 222.0, "z": 33.0})
+    env.core.on_player_join(env.add_player(1, "u-1", "Jason_V", 5.0, 6.0, 7.0), True)
+    tps = env.teleports(1)
+    assert tps == [(1, 111.0, 222.0, 33.0)]
+    # стартовые $5000 как freeroam-core
+    assert env.lua.eval('players.get_money(1)')[0] == 5000
+
+
+def test_rejoin_restores_last_position(env):
+    ns = env.core.namespaces
+    env.db_set(ns["pos"], "u-1", {"x": 10.0, "y": 20.0, "z": 30.0, "heading": 90.0})
+    env.core.on_player_join(env.add_player(1, "u-1", "Jason_V"), False)
+    assert env.teleports(1) == [(1, 10.0, 20.0, 30.0)]
+
+
+def test_leave_saves_position(env):
+    env.join(1, "u-1", "Jason_V", x=1.5, y=2.5, z=3.5)
+    env.core.on_player_leave(env.lua.globals()["players"].get(1), "quit")
+    saved = env.db_get(env.core.namespaces["pos"], "u-1")
+    assert (saved["x"], saved["y"], saved["z"]) == (1.5, 2.5, 3.5)
+    assert env.online_rec(1) is None
+
+
+def test_tick_autosave_accumulates(env):
+    env.join(1, "u-1", "Jason_V", x=8.0, y=9.0, z=1.0)
+    # 59 секунд тиков — ещё не сохраняем
+    for _ in range(59):
+        env.core.on_tick(1000)
+    assert env.db_get(env.core.namespaces["pos"], "u-1") is None
+    # один тик переполняет накопитель
+    env.core.on_tick(2000)
+    saved = env.db_get(env.core.namespaces["pos"], "u-1")
+    assert saved and saved["x"] == 8.0
+
+
+def test_move_anticheat_invalid_coords_teleports_home(env):
+    env.db_set(env.core.namespaces["hubs"], "jason_house",
+               {"x": 50.0, "y": 60.0, "z": 70.0})
+    p = env.join(1, "u-1", "Jason_V")
+    env.core.on_player_move(p, 1e9, 0, 0, 0)
+    tps = env.teleports(1)
+    assert tps[-1] == (1, 50.0, 60.0, 70.0)
+    logs = [e["msg"] for e in env.logs("server")]
+    assert any("anticheat" in m for m in logs)
+
+
+def test_move_freeze_pins_position(env):
+    env.join(1, "u-1", "Jason_V", x=5.0, y=5.0, z=5.0)
+    env.db_set(env.core.namespaces["freeze"], "u-1",
+               {"x": 1.0, "y": 2.0, "z": 3.0})
+    p = env.lua.globals()["players"].get(1)
+    env.core.on_player_move(p, 99.0, 99.0, 99.0, 0)
+    assert env.teleports(1)[-1] == (1, 1.0, 2.0, 3.0)
+
+# ---------------------------------------------------------------------------
+# Скины и кулдаун транспорта
+# ---------------------------------------------------------------------------
+
+def test_skin_matrix(env):
+    v = env.core.validate_skin
+    ok, group, err = v("player", 1)
+    assert ok and group == "civilian" and err == "ok"
+    ok, group, _ = v("player", 10)
+    assert not ok and group == "vip"
+    ok, _, _ = v("vip", 11)
+    assert ok
+    ok, _, _ = v("moder", 20)
+    assert ok
+    ok, _, _ = v("admin", 31)
+    assert ok
+    ok, _, _ = v("creator", 41)
+    assert ok
+    ok, group, err = v("creator", 99)
+    assert not ok and err == "unknown"
+    # admin не может эксклюзив, creator может
+    ok, _, _ = v("admin", 40)
+    assert not ok
+    ok, _, _ = v("creator", 40)
+    assert ok
+
+
+def test_skin_command_persists(env):
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("skin", p, ["10"])  # роль player → vip-скин запрещён
+    assert env.db_get(env.core.namespaces["profiles"], "u-1") is None
+    env.set_role("u-1", "vip")
+    env.cmd("skin", p, ["10"])
+    prof = env.db_get(env.core.namespaces["profiles"], "u-1")
+    assert prof and prof["skin_id"] == 10 and prof["skin_group"] == "vip"
+
+
+def test_car_pool_and_cooldown(env):
+    pool = _lua_entries(env.core.car_pool_for("player"))
+    assert "motorcycle" in pool and "supersport" not in pool
+    vip_pool = _lua_entries(env.core.car_pool_for("vip"))
+    assert "supersport" in vip_pool
+    assert env.core.car_pool_for("admin") is None
+    assert env.core.car_cooldown_secs == 300
+
+
+def test_car_spawn_limits(env):
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("car", p, [])
+    assert env.spawns() == [(1, "motorcycle")]
+    # лимит 1 авто — повторный спавн отклонён
+    env.cmd("car", p, [])
+    assert len(env.spawns()) == 1
+    # кулдаун 5 минут
+    chats = [t for _, t in env.chats() if "Кулдаун" in t or "лимит" in t]
+    assert chats
+    # admin спавнит что угодно и без кулдауна
+    env.set_role("u-2", "admin")
+    p2 = env.join(2, "u-2", "Mike_T")
+    env.cmd("car", p2, ["tanker"])
+    assert env.spawns()[-1] == (2, "tanker")
+    env.cmd("car", p2, [])
+    assert len(env.spawns()) == 3
+
+# ---------------------------------------------------------------------------
+# Модерация и creator-команды
+# ---------------------------------------------------------------------------
+
+def test_moder_permissions_gating(env):
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("tp", p, ["2"])
+    env.cmd("kick", p, ["2"])
+    assert not env.kicks()
+    env.cmd("warn", p, ["2", "spam"])
+    chats = [t for _, t in env.chats()]
+    assert any("Недостаточно прав" in t for t in chats)
+
+
+def test_warn_counts_and_ban_flow(env):
+    mod = env.join(1, "u-1", "Mike_T", )
+    env.set_role("u-1", "moder")
+    victim = env.join(2, "u-2", "Jason_V")
+    env.cmd("warn", mod, ["2", "spam"])
+    env.cmd("warn", mod, ["2", "spam"])
+    assert env.db_get(env.core.namespaces["warn"], "u-2") == 2
+    # mute
+    env.cmd("mute", mod, ["2", "10"])
+    mute = env.db_get(env.core.namespaces["mute"], "u-2")
+    assert isinstance(mute, int) and mute > 0
+    # muted chat скрыт
+    env.lua.globals()["players"][2] = victim
+    assert env.core.on_chat_message(victim, "hi") is False
+    # admin ban по uid + hwid
+    env.set_role("u-1", "admin")
+    env.cmd("ban", mod, ["u-2", HEX_HWID, "cheat"])
+    bans = env.bans()
+    assert bans and bans[0][0] == 2
+    assert env.db_get(env.core.namespaces["hwid_ban"], HEX_HWID) is not None
+    # позиция жертвы сохранена перед баном
+    assert env.db_get(env.core.namespaces["pos"], "u-2") is not None
+
+
+def test_creator_commands(env):
+    cr = env.join(1, "u-1", "Jason_V")
+    env.set_role("u-1", "creator")
+    # setrole
+    env.cmd("setrole", cr, ["u-2", "vip"])
+    assert env.db_get(env.core.namespaces["roles"], "u-2") == "vip"
+    env.cmd("setrole", cr, ["u-2", "superadmin"])
+    assert env.db_get(env.core.namespaces["roles"], "u-2") == "vip"
+    # vanish (toggle)
+    env.cmd("vanish", cr, [])
+    assert env.db_get(env.core.namespaces["vanish"], "u-1") is True
+    env.cmd("vanish", cr, [])
+    assert env.db_get(env.core.namespaces["vanish"], "u-1") is False
+    # streammode скрывает служебные сообщения
+    env.cmd("streammode", cr, [])
+    assert env.db_get(env.core.namespaces["stream"], "u-1") is True
+    # новый игрок заходит — его join-broadcast не должен дойти до u-1 (streammode)
+    other = env.add_player(2, "u-2", "Tommy_C")
+    env.core.on_player_join(other, False)
+    to_cr = [t for pid, t in env.chats() if pid == 1]
+    assert not any("Tommy_C зашёл" in t for t in to_cr)
+    # non-creator заблокирован
+    env.set_role("u-3", "player")
+    p3 = env.join(3, "u-3", "Tommy_C")
+    env.cmd("setrole", p3, ["u-1", "admin"])
+    assert env.db_get(env.core.namespaces["roles"], "u-1") == "creator"
+
+
+def test_streammode_hides_service_broadcasts(env):
+    ns = env.core.namespaces
+    env.db_set(ns["stream"], "u-2", True)
+    p1 = env.join(1, "u-1", "Jason_V")   # join → broadcast "зашёл"
+    p2 = env.add_player(2, "u-2", "Tommy_C")
+    env.core.on_player_join(p2, False)   # broadcast должен дойти только до 1
+    joins = [(pid, t) for pid, t in env.chats() if "зашёл" in t]
+    # u-2 со streammode не получил служебное сообщение (ни о себе, ни о других)
+    assert len(joins) == 2
+    assert all(pid == 1 for pid, _ in joins)
+
+
+def test_weather_and_time_admin(env):
+    admin = env.join(1, "u-1", "Mike_T")
+    env.set_role("u-1", "admin")
+    env.cmd("weather", admin, ["rain"])
+    env.cmd("time", admin, ["18", "30"])
+    env.cmd("weather", admin, ["badweather"])
+    env.cmd("time", admin, ["25", "0"])
+    weather = [(e["name"], e["idx"]) for e in env.logs("weather")]
+    assert weather == [("rain", 5)]
+    times = [(e["h"], e["m"]) for e in env.logs("times")]
+    assert times == [(18, 30)]
+
+
+def test_report_flow(env):
+    p1 = env.join(1, "u-1", "Jason_V")
+    p2 = env.join(2, "u-2", "Tommy_T")
+    env.set_role("u-2", "moder")  #staff_broadcast уходит модерации
+    env.cmd("report", p1, ["Tommy_T", "griefing spam"])
+    reports = env.db_get(env.core.namespaces["reports"], "list")
+    assert len(reports) == 1
+    assert reports[1]["target"] == "Tommy_T"
+    assert reports[1]["reason"] == "griefing spam"
+    staff = [t for pid, t in env.chats() if "[REPORT]" in t]
+    assert staff and env.chats()  # модератор получил жалобу
+
+
+def test_help_lists_role_commands(env):
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("help", p, [])
+    text = [t for _, t in env.chats(pid=1)][-1]
+    assert "/help" in text and "/car" in text
+    assert "/setrole" not in text          # player не видит creator-команды
+    env.set_role("u-1", "creator")
+    env.cmd("help", p, [])
+    text = [t for _, t in env.chats(pid=1)][-1]
+    assert "/setrole" in text and "/vanish" in text

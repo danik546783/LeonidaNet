@@ -1,0 +1,17 @@
+# LeonidaNet — локальный dev-сервер (ROADMAP §4.3 «Фаза 3.1», §3.6 dev.txt).
+# Запуск (из папки server-local):  .\menyoo-server.exe --config server.toml
+# Ресурс leonida-core подключается через resources_dir = "../resources".
+name = "LeonidaNet Local Dev"
+description = "Локальный dev-сервер LeonidaNet с ресурсом leonida-core (127.0.0.1:27025)."
+tags = "leonidanet,dev,local"
+bind_addr = "127.0.0.1:27025"
+max_players = 8
+# Пусто = без пароля (локальный dev). На проде — задать.
+password = ""
+# Пустой список = не листиться в публичном браузере (dev-режим).
+master_relays = []
+#uid или display_name операторов сервера (консоль: op/deop)
+admins = []
+db_path = "data/menyoo_server.db"
+resources_dir = "../resources"
+autosave_secs = 60

@@ -1,0 +1,883 @@
+-- ============================================================================
+-- leonida-core — серверное ядро LeonidaNet (ROADMAP §4.0–§4.3, «Фаза 3.1»)
+-- Lua 5.4 для официального menyoo-server (ядро сервера НЕ перекомпилируем;
+-- свои таблицы — только через встроенный KV db.get/db.set в server_kv).
+--
+-- Возможности:
+--   * HWID-регистрация и античит при playerJoin / /auth (сверка с server_kv:
+--     hwid_registry, hwid_bans, api_tokens — подпись выдаёт VPS API лаунчера);
+--   * автосохранение позиции (last_x/y/z) и телепорт на последнюю точку
+--     (или к дому Джейсона при первом входе);
+--   * 5 ролей (player/vip/moder/admin/creator) и валидация /skin по группам;
+--   * комфорт-команды и инструменты для стримов (/vanish, /streammode).
+-- ============================================================================
+
+local VERSION = "0.1.0"
+
+-- ------------------------------ KV-неймспейсы -------------------------------
+local NS_POS       = "leonida_positions"  -- uid -> {x,y,z,heading,ts}
+local NS_ROLES     = "leonida_roles"      -- uid -> роль
+local NS_PROFILES  = "leonida_profiles"   -- uid -> {hwid, skin_id, skin_group, ...}
+local NS_CFG       = "leonida_cfg"        -- общие флаги (token_verify_enabled)
+local NS_WARN      = "leonida_warns"      -- uid -> счётчик предупреждений
+local NS_MUTE      = "leonida_mutes"      -- uid -> unix-дедлайн мута
+local NS_FREEZE    = "leonida_freezes"    -- uid -> {x,y,z} (снапшот заморозки)
+local NS_VANISH    = "leonida_vanish"     -- uid -> bool (скрытая слежка/съёмки)
+local NS_STREAM    = "leonida_streammode" -- uid -> bool (скрыть служебные сообщения)
+local NS_HWID_REG  = "hwid_registry"      -- hwid -> uid (античит дубликатов)
+local NS_HWID_BAN  = "hwid_bans"          -- hwid -> {reason, by, ts}
+local NS_API_TOKEN = "api_tokens"         -- uid -> токен, подписанный VPS API
+local NS_HUBS      = "hubs"               -- "jason_house" -> {x,y,z} (§6.1 п.3)
+local NS_CARS      = "leonida_cars"       -- "cooldown:<uid>" -> unix-время
+local NS_REPORTS   = "leonida_reports"    -- "list" -> журнал жалоб (§6.1 п.4)
+
+-- ------------------------------ Роли и доступ (§4.1) ------------------------
+local ROLE_LEVELS = { player = 0, vip = 1, moder = 2, admin = 3, creator = 4 }
+local ROLES = { "player", "vip", "moder", "admin", "creator" }
+
+local function role_level(role)
+    return ROLE_LEVELS[role] or 0
+end
+
+-- Роль — источник истины KV leonida_roles (клиенту не доверяем, §4.1).
+local function get_role(uid)
+    return db.get(NS_ROLES, uid) or "player"
+end
+
+local function has_level(player, min_role)
+    if not player then return false end
+    return role_level(get_role(player.uid)) >= role_level(min_role)
+end
+
+-- ------------------------------ Скины (§3.5, §4.1) ---------------------------
+-- Каталог синхронизирован с src/LeonidaNet.Core/Skins/SkinList.cs.
+local SKIN_GROUPS = {
+    [1] = "civilian", [2] = "civilian", [3] = "civilian", [4] = "civilian",
+    [10] = "vip", [11] = "vip",
+    [20] = "police", [21] = "police",
+    [30] = "swat", [31] = "swat",
+    [40] = "exclusive", [41] = "exclusive",
+}
+local ALL_GROUPS = { "civilian", "vip", "police", "swat", "exclusive" }
+-- Матрица §4.1: player → гражданские, vip → VIP-пак, moder → полиция/охрана,
+-- admin → SWAT/спецслужбы, creator → эксклюзив + доступ ко всем группам.
+local SKIN_ALLOWED = {
+    player  = { civilian = true },
+    vip     = { vip = true },
+    moder   = { police = true },
+    admin   = { swat = true },
+    creator = { civilian = true, vip = true, police = true, swat = true, exclusive = true },
+}
+
+local function validate_skin(role, skin_id)
+    local group = SKIN_GROUPS[skin_id]
+    if not group then return false, nil, "unknown" end
+    local allowed = SKIN_ALLOWED[role] or SKIN_ALLOWED.player
+    if not allowed[group] then return false, group, "forbidden" end
+    return true, group, "ok"
+end
+
+-- ------------------------------ Никнеймы (AGENTS.md) -------------------------
+-- Только латиница; зарезервированные admin/creator-имена заблокированы
+-- для обычных игроков.
+local RESERVED_PREFIXES = { "admin", "creator", "moder" }
+
+local function validate_nickname(name)
+    if type(name) ~= "string" then return false end
+    if #name < 3 or #name > 24 then return false end
+    return name:match("^[A-Za-z0-9_]+$") ~= nil
+end
+
+local function is_reserved_name(name, role)
+    local low = string.lower(tostring(name or ""))
+    for _, pre in ipairs(RESERVED_PREFIXES) do
+        if low:sub(1, #pre) == pre and role_level(role) < role_level("admin") then
+            return true
+        end
+    end
+    return false
+end
+
+-- ------------------------------ HWID и античит (§4.0) ------------------------
+-- Примечание: в Lua-паттернах НЕТ квантора {n} (это PCRE), поэтому длина
+-- проверяется отдельно от набора символов.
+local function validate_hwid(hwid)
+    if type(hwid) ~= "string" then return false end
+    return #hwid == 32 and hwid:match("^[0-9a-fA-F]+$") ~= nil
+end
+
+-- Сверка HWID/токена с базой server_kv при /auth (вызывается аддоном после
+-- handshake лаунчера с VPS API). Возвращает ok, код_ошибки.
+local function verify_auth(player, hwid, token)
+    if not validate_hwid(hwid) then
+        return false, "bad_hwid"
+    end
+    if db.get(NS_HWID_BAN, hwid) then
+        return false, "banned"
+    end
+    local owner = db.get(NS_HWID_REG, hwid)
+    if owner and owner ~= player.uid then
+        return false, "duplicate"
+    end
+    -- Подпись токена проверяет VPS API лаунчера; сервер дополнительно сверяет
+    -- токен из api_tokens, когда интеграция включена флагом token_verify_enabled.
+    if db.get(NS_CFG, "token_verify_enabled") then
+        local expected = db.get(NS_API_TOKEN, player.uid)
+        if not expected or expected ~= token then
+            return false, "bad_token"
+        end
+    end
+    db.set(NS_HWID_REG, hwid, player.uid)
+    local profile = db.get(NS_PROFILES, player.uid) or {}
+    profile.hwid = hwid
+    db.set(NS_PROFILES, player.uid, profile)
+    return true, "ok"
+end
+
+-- ------------------------------ Координаты (§5.1 guard) ----------------------
+local POS_GUARD = 100000.0
+-- Дом Джейсона: координаты хабов задаются в KV `hubs` (§6.1 п.3);
+-- дефолт — спавн fake-client (0,0,0), переопределяется на прод-сервере.
+local DEFAULT_HUB = { x = 0.0, y = 0.0, z = 0.0 }
+
+local function valid_coord(x, y, z)
+    if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+        return false
+    end
+    if x ~= x or y ~= y or z ~= z then -- NaN
+        return false
+    end
+    return x >= -POS_GUARD and x <= POS_GUARD
+       and y >= -POS_GUARD and y <= POS_GUARD
+       and z >= -POS_GUARD and z <= POS_GUARD
+end
+
+local function get_hub()
+    local h = db.get(NS_HUBS, "jason_house")
+    if type(h) == "table" and valid_coord(h.x, h.y, h.z) then
+        return h.x, h.y, h.z
+    end
+    return DEFAULT_HUB.x, DEFAULT_HUB.y, DEFAULT_HUB.z
+end
+
+-- ------------------------------ Транспорт (§6.1 п.1) -------------------------
+local CAR_COOLDOWN_SECS = 300 -- кулдаун 5 минут
+local BASE_CARS = { "motorcycle", "sedan", "sports" } -- базовый пул хешей
+local VIP_CARS  = { "supersport", "muscle" }          -- расширенный пул vip
+
+local function car_pool_for(role)
+    if role_level(role) >= role_level("admin") then
+        return nil -- admin/creator: любой хеш (§4.1)
+    end
+    local pool = {}
+    for _, m in ipairs(BASE_CARS) do pool[#pool + 1] = m end
+    if role == "vip" then
+        for _, m in ipairs(VIP_CARS) do pool[#pool + 1] = m end
+    end
+    return pool
+end
+
+-- ------------------------------ Состояние онлайна ---------------------------
+local online = {} -- peer_id -> {uid, name, role, x, y, z, heading, car_active, hwid}
+local tick_accum = 0
+local POS_AUTOSAVE_MS = 60000
+
+local function service_broadcast(text)
+    -- Служебная рассылка: стримеры со streammode её не видят (§4.3, OBS).
+    local all = players.all()
+    for i = 1, #all do
+        local p = all[i]
+        if not db.get(NS_STREAM, p.uid) then
+            players.chat(p.id, text)
+        end
+    end
+end
+
+local function staff_broadcast(text, exclude_uid)
+    local all = players.all()
+    for i = 1, #all do
+        local p = all[i]
+        if has_level(p, "moder") and p.uid ~= exclude_uid then
+            players.chat(p.id, text)
+        end
+    end
+end
+
+-- ------------------------------ Позиция: автосохранение (§6.1 п.5) ----------
+local function save_position(rec)
+    if not rec or not rec.uid then return end
+    if valid_coord(rec.x, rec.y, rec.z) then
+        db.set(NS_POS, rec.uid, {
+            x = rec.x, y = rec.y, z = rec.z,
+            heading = rec.heading or 0,
+            ts = os.time(),
+        })
+    end
+end
+
+-- Точка спавна: последняя сохранённая позиция, иначе дом Джейсона (хаб).
+local function load_spawn(uid)
+    local saved = db.get(NS_POS, uid)
+    if type(saved) == "table" and valid_coord(saved.x, saved.y, saved.z) then
+        return saved.x, saved.y, saved.z
+    end
+    return get_hub()
+end
+
+local function mute_until(uid)
+    local v = db.get(NS_MUTE, uid)
+    if type(v) == "number" and v > os.time() then
+        return v
+    end
+    return nil
+end
+
+-- ------------------------------ События (§2 LUA_SCRIPTING.md) ---------------
+local function handle_player_join(player, is_new)
+    local role = get_role(player.uid)
+    -- 1. Никнейм: латиница-only, зарезервированные имена — под блокировкой (AGENTS).
+    if not validate_nickname(player.name) then
+        players.kick(player.id, "Nickname: 3-24 символа, только латиница/цифры/_")
+        return
+    end
+    if is_reserved_name(player.name, role) then
+        players.kick(player.id, "Зарезервированный никнейм")
+        return
+    end
+    -- 2. Бан по ранее привязанному HWID (античит §4.0).
+    local profile = db.get(NS_PROFILES, player.uid) or {}
+    local saved_hwid = profile.hwid
+    if saved_hwid and db.get(NS_HWID_BAN, saved_hwid) then
+        players.kick(player.id, "Аккаунт заблокирован по HWID")
+        server.log("[hwid-ban] отклонён вход: " .. player.name .. " hwid=" .. tostring(saved_hwid))
+        return
+    end
+    -- 3. Кэш онлайна + стартовый кэш ($5,000 как freeroam-core, §4.5).
+    online[player.id] = {
+        uid = player.uid, name = player.name, role = role,
+        x = player.x, y = player.y, z = player.z, heading = 0,
+        car_active = false, hwid = saved_hwid,
+    }
+    if is_new then
+        players.set_money(player.id, 5000, 0)
+    end
+    -- 4. Телепорт: последняя позиция, иначе дом Джейсона.
+    local x, y, z = load_spawn(player.uid)
+    players.teleport(player.id, x, y, z)
+    -- 5. Welcome-toast + роль (§4.3 шаг 1).
+    players.notify(player.id, "Добро пожаловать в LeonidaNet!",
+        "Роль: " .. role .. ". Команды: /help")
+    if not saved_hwid then
+        players.notify(player.id, "Требуется HWID",
+            "Авто-регистрация HWID запустится автоматически (лаунчер).")
+    end
+    service_broadcast(player.name .. " зашёл на сервер. [" .. role .. "]")
+    server.log("Join: " .. player.name .. " (" .. tostring(player.uid) .. ") role=" .. role)
+end
+
+local function handle_player_leave(player, _reason)
+    local rec = online[player.id]
+    save_position(rec or { uid = player.uid, x = player.x, y = player.y, z = player.z })
+    online[player.id] = nil
+    service_broadcast(player.name .. " вышел с сервера.")
+    server.log("Leave: " .. player.name .. " (" .. tostring(player.uid) .. ")")
+end
+
+local function handle_player_move(player, x, y, z, heading)
+    -- Античит: NaN/гигантские координаты отбрасываем (§5.1 guard fake-client).
+    if not valid_coord(x, y, z) then
+        local hx, hy, hz = get_hub()
+        players.teleport(player.id, hx, hy, hz)
+        players.chat(player.id, "Некорректные координаты — возврат в хаб.")
+        server.log("[anticheat] " .. tostring(player.name) ..
+            " невалидные координаты: " .. tostring(x) .. "," .. tostring(y) .. "," .. tostring(z))
+        return
+    end
+    local rec = online[player.id]
+    if rec then
+        rec.x, rec.y, rec.z = x, y, z
+        rec.heading = heading or rec.heading
+    end
+    -- Заморозка (/freeze, moder+): возвращаем на снапшот позиции.
+    local fz = db.get(NS_FREEZE, player.uid)
+    if type(fz) == "table" and valid_coord(fz.x, fz.y, fz.z) then
+        players.teleport(player.id, fz.x, fz.y, fz.z)
+    end
+end
+
+local function handle_chat_message(player, text)
+    -- Мут: скрываем сообщение из общего чата и уведомляем автора.
+    local until_ts = mute_until(player.uid)
+    if until_ts then
+        players.chat(player.id, "Вы в муте. Осталось сек: " .. tostring(until_ts - os.time()))
+        return false
+    end
+    -- Служебные команды не показываем в общем чате (античит-секретность /auth).
+    if type(text) == "string" and text:sub(1, 6) == "/auth " then
+        return false
+    end
+    return true
+end
+
+local function handle_tick(dt_ms)
+    -- Автосохранение позиций онлайн-игроков раз в 60 с (§6.1 п.5).
+    tick_accum = tick_accum + (tonumber(dt_ms) or 0)
+    if tick_accum < POS_AUTOSAVE_MS then
+        return
+    end
+    tick_accum = 0
+    local all = players.all()
+    for i = 1, #all do
+        local rec = online[all[i].id]
+        if rec then save_position(rec) end
+    end
+end
+
+-- ------------------------------ Команды (§4.1, §6.1) -------------------------
+local commands_table = {}
+local COMMAND_USAGES = {}
+
+local function reg(name, usage)
+    COMMAND_USAGES[name] = usage
+end
+
+local function find_by_name(nick)
+    local all = players.all()
+    for i = 1, #all do
+        if string.lower(all[i].name) == string.lower(nick) then
+            return all[i]
+        end
+    end
+    return nil
+end
+
+-- /help — список команд по роли (§4.3 шаг 1)
+reg("help", "Список доступных команд: /help")
+commands_table.help = function(player, _args)
+    local role = get_role(player.uid)
+    local lines = { "LeonidaNet " .. VERSION .. " — команды роли " .. role .. ":" }
+    local base = { "/help", "/skin <id>", "/car [модель]", "/tp_hub", "/report <ник> <причина>" }
+    for _, c in ipairs(base) do lines[#lines + 1] = "  " .. c end
+    if role_level(role) >= role_level("vip") then
+        lines[#lines + 1] = "  /pay <id> <сумма> (vip)"
+    end
+    if role_level(role) >= role_level("moder") then
+        lines[#lines + 1] = "  /tp <id>, /spectate <id>, /warn <id> <причина>, /kick <id>, /mute <id>, /freeze <id> (moder)"
+    end
+    if role_level(role) >= role_level("admin") then
+        lines[#lines + 1] = "  /ban <uid> [hwid], /weather <name>, /time <h> <m>, /givecash <id> <n>, /car <любой хеш> (admin)"
+    end
+    if role_level(role) >= role_level("creator") then
+        lines[#lines + 1] = "  /setrole <uid> <роль>, /vanish, /streammode (creator)"
+    end
+    players.chat(player.id, table.concat(lines, "\n"))
+end
+
+-- /auth — HWID-регистрация (скрытая; отправляется аддоном после handshake)
+reg("auth", "(системная) /auth <hwid> <token>")
+commands_table.auth = function(player, args)
+    local hwid, token = args[1], args[2] or ""
+    local ok, err = verify_auth(player, hwid, token)
+    if ok then
+        local rec = online[player.id]
+        if rec then rec.hwid = hwid end
+        players.notify(player.id, "HWID привязан", "Ваш ПК зарегистрирован на сервере.")
+        server.log("[auth] OK: " .. tostring(player.name) .. " hwid=" .. hwid:sub(1, 8) .. "...")
+        return
+    end
+    local msgs = {
+        bad_hwid  = "Ошибка формата HWID (нужно 32 hex-символа).",
+        banned    = "Вы забанены по HWID.",
+        duplicate = "HWID уже привязан к другому аккаунту.",
+        bad_token = "Неверный токен. Перезапустите лаунчер.",
+    }
+    players.chat(player.id, msgs[err] or "Ошибка авторизации.")
+    if err == "banned" or err == "duplicate" then
+        players.kick(player.id, "HWID-античит: " .. err)
+        server.log("[auth] отказ " .. tostring(player.name) .. ": " .. err)
+    end
+end
+
+-- /skin <id> — смена скина с валидацией группы (§4.1; синк через PED_APPEARANCE)
+reg("skin", "Сменить скин: /skin <id> (1-4, 10-11, 20-21, 30-31, 40-41)")
+commands_table.skin = function(player, args)
+    local id = math.floor(tonumber(args[1]) or -1)
+    local role = get_role(player.uid)
+    local ok, group, err = validate_skin(role, id)
+    if not ok then
+        if err == "unknown" then
+            players.chat(player.id, "Неизвестный скин. Доступно: 1-4, 10-11, 20-21, 30-31, 40-41")
+        else
+            players.chat(player.id, "Скин #" .. id .. " недоступен для роли " .. role .. ".")
+        end
+        return
+    end
+    local profile = db.get(NS_PROFILES, player.uid) or {}
+    profile.skin_id = id
+    profile.skin_group = group
+    db.set(NS_PROFILES, player.uid, profile)
+    players.broadcast("[skin] " .. player.name .. " → модель #" .. id .. " (" .. group .. ")")
+    players.notify(player.id, "Скин применён", "Модель #" .. id .. " синхронизирована со всеми игроками.")
+end
+
+-- /car [модель] — базовый транспорт: кулдаун 5 мин, лимит 1 авто (§6.1 п.1)
+reg("car", "Спавн транспорта: /car [модель] (базовый пул; admin — любой хеш)")
+commands_table.car = function(player, args)
+    local role = get_role(player.uid)
+    local lvl = role_level(role)
+    local rec = online[player.id]
+    local model = args[1]
+    if lvl < role_level("admin") then
+        if not model then model = BASE_CARS[1] end
+        local allowed = false
+        for _, m in ipairs(car_pool_for(role)) do
+            if m == model then allowed = true break end
+        end
+        if not allowed then
+            players.chat(player.id, "Модель '" .. tostring(model) .. "' не из доступного пула для роли " .. role .. ".")
+            return
+        end
+        if rec and rec.car_active then
+            players.chat(player.id, "У вас уже есть активное авто (лимит 1, §6.1).")
+            return
+        end
+        local last = db.get(NS_CARS, "cooldown:" .. player.uid)
+        local now = os.time()
+        if type(last) == "number" and (now - last) < CAR_COOLDOWN_SECS then
+            players.chat(player.id, "Кулдаун транспорта: подождите " ..
+                tostring(CAR_COOLDOWN_SECS - (now - last)) .. " сек.")
+            return
+        end
+    else
+        model = model or BASE_CARS[1]
+    end
+    local px = (rec and rec.x) or player.x or 0
+    local py = (rec and rec.y) or player.y or 0
+    local pz = (rec and rec.z) or player.z or 0
+    vehicles.spawn(player.id, model, px, py, pz, (rec and rec.heading) or 0)
+    if lvl < role_level("admin") then
+        db.set(NS_CARS, "cooldown:" .. player.uid, os.time())
+        if rec then rec.car_active = true end
+    end
+    players.notify(player.id, "Транспорт", "Заспавнено: " .. tostring(model))
+end
+
+-- /tp_hub — телепорт к дому Джейсона (§6.1 п.3)
+reg("tp_hub", "Телепорт к главному хабу (дом Джейсона): /tp_hub")
+commands_table.tp_hub = function(player, _args)
+    local hx, hy, hz = get_hub()
+    players.teleport(player.id, hx, hy, hz)
+    players.notify(player.id, "Телепорт", "Дом Джейсона: " ..
+        string.format("%.1f, %.1f, %.1f", hx, hy, hz))
+end
+
+-- /report <ник> <причина> — жалоба модер+ (§6.1 п.4)
+reg("report", "Жалоба на игрока: /report <ник> <причина>")
+commands_table.report = function(player, args)
+    local nick = args[1]
+    local reason_parts = {}
+    for i = 2, #args do reason_parts[#reason_parts + 1] = args[i] end
+    if not nick or #reason_parts == 0 then
+        players.chat(player.id, "Usage: /report <ник> <причина>")
+        return
+    end
+    local reason = table.concat(reason_parts, " ")
+    local found = find_by_name(nick)
+    local reports = db.get(NS_REPORTS, "list") or {}
+    reports[#reports + 1] = {
+        from = player.name, from_uid = player.uid,
+        target = nick, target_id = found and found.id,
+        reason = reason, ts = os.time(),
+    }
+    while #reports > 50 do table.remove(reports, 1) end
+    db.set(NS_REPORTS, "list", reports)
+    staff_broadcast("[REPORT] " .. player.name .. " → " .. nick .. ": " .. reason, player.uid)
+    if found then
+        players.chat(player.id, "Жалоба передана модерации.")
+    else
+        players.chat(player.id, "Жалоба сохранена (" .. nick .. " оффлайн) — модерация разберёт.")
+    end
+end
+
+-- /pay <id> <сумма> — перевод средств (vip+, §4.1)
+reg("pay", "Перевести деньги: /pay <id> <сумма> (vip+)")
+commands_table.pay = function(player, args)
+    if not has_level(player, "vip") then
+        players.chat(player.id, "Команда /pay доступна с роли vip.")
+        return
+    end
+    local target_id = math.floor(tonumber(args[1]) or 0)
+    local amount = math.floor(tonumber(args[2]) or 0)
+    if target_id <= 0 or amount <= 0 then
+        players.chat(player.id, "Usage: /pay <id> <сумма>")
+        return
+    end
+    if target_id == player.id then
+        players.chat(player.id, "Нельзя платить самому себе.")
+        return
+    end
+    local target = players.get(target_id)
+    if not target then
+        players.chat(player.id, "Игрок #" .. tostring(target_id) .. " не в сети.")
+        return
+    end
+    local cash = players.get_money(player.id)
+    if cash < amount then
+        players.chat(player.id, "Недостаточно средств (доступно $" .. tostring(cash) .. ").")
+        return
+    end
+    players.give_money(player.id, -amount)
+    players.give_money(target_id, amount)
+    players.notify(player.id, "Перевод отправлен", "Отправлено $" .. amount .. " → " .. target.name)
+    players.notify(target_id, "Перевод получен", player.name .. " отправил вам $" .. amount)
+end
+
+-- ------------------------------ Команды moder/admin/creator ------------------
+-- /tp <id> — телепорт к игроку (moder+)
+reg("tp", "Телепорт к игроку: /tp <id> (moder+)")
+commands_table.tp = function(player, args)
+    if not has_level(player, "moder") then
+        players.chat(player.id, "Недостаточно прав (нужна роль moder).")
+        return
+    end
+    local target_id = math.floor(tonumber(args[1]) or 0)
+    local target = players.get(target_id)
+    if not target then
+        players.chat(player.id, "Usage: /tp <id> (игрок #" .. tostring(target_id) .. " не найден)")
+        return
+    end
+    local rec = online[player.id]
+    players.teleport(player.id, target.x or 0, target.y or 0, target.z or 0)
+    players.notify(player.id, "Телепорт", "→ " .. target.name)
+    if rec then rec.x, rec.y, rec.z = target.x, target.y, target.z end
+end
+
+-- /spectate <id> — наблюдение за игроком (moder+)
+reg("spectate", "Наблюдение: /spectate <id> (moder+)")
+commands_table.spectate = function(player, args)
+    if not has_level(player, "moder") then
+        players.chat(player.id, "Недостаточно прав (нужна роль moder).")
+        return
+    end
+    local target_id = math.floor(tonumber(args[1]) or 0)
+    local target = players.get(target_id)
+    if not target then
+        players.chat(player.id, "Usage: /spectate <id>")
+        return
+    end
+    players.teleport(player.id, (target.x or 0) + 3.0, target.y or 0, target.z or 0)
+    players.notify(player.id, "Наблюдение", "Вы рядом с " .. target.name)
+    players.notify(target_id, "Наблюдение", "За вами наблюдает модерация (" .. player.name .. ").")
+end
+
+-- /warn <id> <причина> (moder+)
+reg("warn", "Предупреждение: /warn <id> <причина> (moder+)")
+commands_table.warn = function(player, args)
+    if not has_level(player, "moder") then
+        players.chat(player.id, "Недостаточно прав (нужна роль moder).")
+        return
+    end
+    local target_id = math.floor(tonumber(args[1]) or 0)
+    local target = players.get(target_id)
+    local reason_parts = {}
+    for i = 2, #args do reason_parts[#reason_parts + 1] = args[i] end
+    local reason = table.concat(reason_parts, " ")
+    if not target or reason == "" then
+        players.chat(player.id, "Usage: /warn <id> <причина>")
+        return
+    end
+    local uid = target.uid
+    local count = (db.get(NS_WARN, uid) or 0) + 1
+    db.set(NS_WARN, uid, count)
+    players.notify(target_id, "Предупреждение", player.name .. ": " .. reason .. " (всего: " .. count .. ")")
+    staff_broadcast("[WARN] " .. player.name .. " → " .. target.name .. ": " .. reason .. " (#" .. count .. ")", player.uid)
+end
+
+-- /kick <id> [причина] (moder+)
+reg("kick", "Кик: /kick <id> [причина] (moder+)")
+commands_table.kick = function(player, args)
+    if not has_level(player, "moder") then
+        players.chat(player.id, "Недостаточно прав (нужна роль moder).")
+        return
+    end
+    local target_id = math.floor(tonumber(args[1]) or 0)
+    local target = players.get(target_id)
+    if not target then
+        players.chat(player.id, "Usage: /kick <id> [причина]")
+        return
+    end
+    local reason_parts = {}
+    for i = 2, #args do reason_parts[#reason_parts + 1] = args[i] end
+    local reason = table.concat(reason_parts, " ")
+    if reason == "" then reason = "Кик модерацией" end
+    -- Сохраняем позицию перед киком (§6.1 п.5).
+    save_position(online[target_id])
+    players.kick(target_id, reason)
+    server.log("[kick] " .. player.name .. " → " .. target.name .. ": " .. reason)
+end
+
+-- /mute <id> [минуты] (moder+)
+reg("mute", "Мут: /mute <id> [минуты=10] (moder+)")
+commands_table.mute = function(player, args)
+    if not has_level(player, "moder") then
+        players.chat(player.id, "Недостаточно прав (нужна роль moder).")
+        return
+    end
+    local target_id = math.floor(tonumber(args[1]) or 0)
+    local target = players.get(target_id)
+    if not target then
+        players.chat(player.id, "Usage: /mute <id> [минуты]")
+        return
+    end
+    local minutes = math.floor(tonumber(args[2]) or 10)
+    if minutes <= 0 then minutes = 10 end
+    db.set(NS_MUTE, target.uid, os.time() + minutes * 60)
+    players.notify(target_id, "Мут", "Вы заглушены на " .. minutes .. " мин (" .. player.name .. ").")
+    staff_broadcast("[MUTE] " .. player.name .. " → " .. target.name .. " на " .. minutes .. " мин", player.uid)
+end
+
+-- /freeze <id> — заморозка/разморозка (moder+, toggle)
+reg("freeze", "Заморозить игрока: /freeze <id> (moder+, повторный вызов — разморозить)")
+commands_table.freeze = function(player, args)
+    if not has_level(player, "moder") then
+        players.chat(player.id, "Недостаточно прав (нужна роль moder).")
+        return
+    end
+    local target_id = math.floor(tonumber(args[1]) or 0)
+    local target = players.get(target_id)
+    if not target then
+        players.chat(player.id, "Usage: /freeze <id>")
+        return
+    end
+    if db.get(NS_FREEZE, target.uid) then
+        db.set(NS_FREEZE, target.uid, false)
+        players.notify(target_id, "Разморозка", "Вы свободны.")
+    else
+        local rec = online[target_id]
+        db.set(NS_FREEZE, target.uid, {
+            x = (rec and rec.x) or target.x or 0,
+            y = (rec and rec.y) or target.y or 0,
+            z = (rec and rec.z) or target.z or 0,
+        })
+        players.notify(target_id, "Заморозка", "Вы заморожены (" .. player.name .. ").")
+    end
+    staff_broadcast("[FREEZE] " .. player.name .. " → " .. target.name, player.uid)
+end
+
+-- /ban <uid> [hwid] [причина] (admin+; бан по HWID — в hwid_bans, §4.0)
+reg("ban", "Бан: /ban <uid> [hwid] [причина] (admin+)")
+commands_table.ban = function(player, args)
+    if not has_level(player, "admin") then
+        players.chat(player.id, "Недостаточно прав (нужна роль admin).")
+        return
+    end
+    local uid = args[1]
+    local hwid = args[2]
+    local reason_parts = {}
+    local start_idx = 3
+    if hwid and validate_hwid(hwid) then
+        start_idx = 3
+    else
+        hwid = nil
+        start_idx = 2
+    end
+    for i = start_idx, #args do reason_parts[#reason_parts + 1] = args[i] end
+    local reason = table.concat(reason_parts, " ")
+    if reason == "" then reason = "Ban by " .. player.name end
+    if not uid then
+        players.chat(player.id, "Usage: /ban <uid> [hwid] [причина]")
+        return
+    end
+    if hwid then
+        db.set(NS_HWID_BAN, hwid, { reason = reason, by = player.name, ts = os.time() })
+    end
+    local all = players.all()
+    for i = 1, #all do
+        if all[i].uid == uid then
+            save_position(online[all[i].id])
+            players.ban(all[i].id, reason)
+            break
+        end
+    end
+    server.log("[ban] " .. player.name .. " → uid=" .. uid .. " hwid=" .. tostring(hwid) .. " reason=" .. reason)
+    players.chat(player.id, "Бан выдан: uid=" .. uid .. (hwid and (" hwid=" .. hwid) or ""))
+end
+
+-- /weather <name> (admin+)
+reg("weather", "Погода: /weather <clear|rain|foggy|...> (admin+)")
+commands_table.weather = function(player, args)
+    if not has_level(player, "admin") then
+        players.chat(player.id, "Недостаточно прав (нужна роль admin).")
+        return
+    end
+    local w = args[1]
+    if not w or w == "" then
+        players.chat(player.id, "Usage: /weather <clear|extrasunny|clouds|overcast|rain|thunder|foggy|snow>")
+        return
+    end
+    local ok, idx = pcall(world.set_weather, w)
+    if not ok then
+        players.chat(player.id, "Неизвестная погода '" .. w .. "'.")
+        return
+    end
+    players.broadcast("[weather] " .. player.name .. " → " .. w .. " (id " .. tostring(idx) .. ")")
+end
+
+-- /time <h> <m> (admin+)
+reg("time", "Время сервера: /time <0-23> <0-59> (admin+)")
+commands_table.time = function(player, args)
+    if not has_level(player, "admin") then
+        players.chat(player.id, "Недостаточно прав (нужна роль admin).")
+        return
+    end
+    local h = tonumber(args[1])
+    local m = tonumber(args[2]) or 0
+    if not h or h < 0 or h > 23 or m < 0 or m > 59 then
+        players.chat(player.id, "Usage: /time <0-23> <0-59>")
+        return
+    end
+    local sh, sm = world.set_time(math.floor(h), math.floor(m))
+    players.broadcast(string.format("[time] %s → %02d:%02d", player.name, sh, sm))
+end
+
+-- /givecash <id> <n> (admin+)
+reg("givecash", "Выдать деньги: /givecash <id> <сумма> (admin+)")
+commands_table.givecash = function(player, args)
+    if not has_level(player, "admin") then
+        players.chat(player.id, "Недостаточно прав (нужна роль admin).")
+        return
+    end
+    local target_id = math.floor(tonumber(args[1]) or 0)
+    local amount = math.floor(tonumber(args[2]) or 0)
+    local target = players.get(target_id)
+    if not target or amount <= 0 then
+        players.chat(player.id, "Usage: /givecash <id> <сумма>")
+        return
+    end
+    players.give_money(target_id, amount)
+    players.notify(target_id, "Начисление", player.name .. " выдал вам $" .. amount)
+    players.chat(player.id, "Выдано $" .. amount .. " → " .. target.name)
+end
+
+-- ------------------------------ Команды creator ------------------------------
+-- /setrole <uid> <роль> (§4.1, §4.3 шаг 2)
+reg("setrole", "Выдать роль: /setrole <uid> <player|vip|moder|admin|creator> (creator)")
+commands_table.setrole = function(player, args)
+    if role_level(get_role(player.uid)) < role_level("creator") then
+        players.chat(player.id, "Недостаточно прав (нужна роль creator).")
+        return
+    end
+    local uid, new_role = args[1], string.lower(args[2] or "")
+    if not uid or not ROLE_LEVELS[new_role] then
+        players.chat(player.id, "Usage: /setrole <uid> <player|vip|moder|admin|creator>")
+        return
+    end
+    db.set(NS_ROLES, uid, new_role)
+    local all = players.all()
+    for i = 1, #all do
+        if all[i].uid == uid then
+            local rec = online[all[i].id]
+            if rec then rec.role = new_role end
+            players.notify(all[i].id, "Роль изменена", "Ваша новая роль: " .. new_role)
+            break
+        end
+    end
+    server.log("[setrole] " .. player.name .. " → uid=" .. uid .. " роль=" .. new_role)
+    players.chat(player.id, "Роль " .. uid .. " → " .. new_role)
+end
+
+-- /vanish — невидимость для скрытой слежки и съёмок (§4.1, §4.2)
+reg("vanish", "Режим невидимости: /vanish (creator; повторный вызов — выключить)")
+commands_table.vanish = function(player, _args)
+    if role_level(get_role(player.uid)) < role_level("creator") then
+        players.chat(player.id, "Недостаточно прав (нужна роль creator).")
+        return
+    end
+    local now_on = not db.get(NS_VANISH, player.uid)
+    db.set(NS_VANISH, player.uid, now_on)
+    local rec = online[player.id]
+    if rec then rec.hidden = now_on end
+    players.chat(player.id, now_on and "Vanish ВКЛ ( ped и 3D-ник скрыты для игроков)." or "Vanish ВЫКЛ.")
+    server.log("[vanish] " .. player.name .. " → " .. tostring(now_on))
+end
+
+-- /streammode — скрытие служебных уведомлений от OBS (§4.1, §4.3 шаг 3)
+reg("streammode", "Стрим-режим: /streammode (creator; скрыть служебные сообщения)")
+commands_table.streammode = function(player, _args)
+    if role_level(get_role(player.uid)) < role_level("creator") then
+        players.chat(player.id, "Недостаточно прав (нужна роль creator).")
+        return
+    end
+    local now_on = not db.get(NS_STREAM, player.uid)
+    db.set(NS_STREAM, player.uid, now_on)
+    players.chat(player.id, now_on and "StreamMode ВКЛ (служебные сообщения скрыты)." or "StreamMode ВЫКЛ.")
+    server.log("[streammode] " .. player.name .. " → " .. tostring(now_on))
+end
+
+-- ------------------------------ Экспорт для юнит-тестов ----------------------
+-- В боевом runtime menyoo-server глобальная переменная отсутствует; в тестах
+-- (tests/test_leonida_core.py, lupa Lua 5.4) выставляется __LEONIDA_TEST_MODE.
+local Core = {
+    version = VERSION,
+    -- константы
+    roles = ROLE_LEVELS,
+    role_list = ROLES,
+    skin_groups = SKIN_GROUPS,
+    all_groups = ALL_GROUPS,
+    base_cars = BASE_CARS,
+    vip_cars = VIP_CARS,
+    car_cooldown_secs = CAR_COOLDOWN_SECS,
+    pos_guard = POS_GUARD,
+    default_hub = DEFAULT_HUB,
+    namespaces = {
+        pos = NS_POS, roles = NS_ROLES, profiles = NS_PROFILES, cfg = NS_CFG,
+        warn = NS_WARN, mute = NS_MUTE, freeze = NS_FREEZE, vanish = NS_VANISH,
+        stream = NS_STREAM, hwid_reg = NS_HWID_REG, hwid_ban = NS_HWID_BAN,
+        api_token = NS_API_TOKEN, hubs = NS_HUBS, cars = NS_CARS, reports = NS_REPORTS,
+    },
+    -- чистая логика
+    role_level = role_level,
+    get_role = get_role,
+    has_level = has_level,
+    validate_skin = validate_skin,
+    validate_nickname = validate_nickname,
+    is_reserved_name = is_reserved_name,
+    validate_hwid = validate_hwid,
+    verify_auth = verify_auth,
+    valid_coord = valid_coord,
+    get_hub = get_hub,
+    car_pool_for = car_pool_for,
+    save_position = save_position,
+    load_spawn = load_spawn,
+    mute_until = mute_until,
+    find_by_name = find_by_name,
+    -- обработчики событий
+    on_player_join = handle_player_join,
+    on_player_leave = handle_player_leave,
+    on_player_move = handle_player_move,
+    on_chat_message = handle_chat_message,
+    on_tick = handle_tick,
+    -- команды (прямой вызов fn(player, args) в тестах)
+    commands = commands_table,
+    command_usages = COMMAND_USAGES,
+    online_cache = online,
+}
+
+if __LEONIDA_TEST_MODE then
+    return Core
+end
+
+-- ------------------------------ Боевая проводка ------------------------------
+for name, fn in pairs(commands_table) do
+    commands.register(name, COMMAND_USAGES[name] or ("/" .. name), fn)
+end
+
+on("playerJoin", handle_player_join)
+on("playerLeave", handle_player_leave)
+on("playerMove", handle_player_move)
+on("chatMessage", handle_chat_message)
+on("tick", handle_tick)
+
+local cmd_count = 0
+for _ in pairs(commands_table) do cmd_count = cmd_count + 1 end
+server.log("[leonida-core] Загружен v" .. VERSION .. " (команд: " .. cmd_count .. ")")

@@ -1,0 +1,6 @@
+name = "leonida-core"
+version = "0.1.0"
+author = "LeonidaNet (danik546783)"
+description = "LeonidaNet core: HWID auth/anticheat, HWID bans, position save, 5 roles, skin validation by group, comfort & streaming commands (ROADMAP 4.3 phase 3.1)."
+entry = "server.lua"
+enabled = true
