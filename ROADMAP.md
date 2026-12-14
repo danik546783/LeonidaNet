@@ -17,8 +17,8 @@
 - 🔄 **Фаза 2 — Лаунчер «в 3 кнопки» (§3) — в работе (локально):**
   - ✅ 3.0 Каркас решения C# .NET 8 + WPF (sln + Core + Launcher + xUnit) + manifest-парсер — готов (26/26 тестов, 14.12.2026)
   - ✅ 3.0.1 Загрузчик сборок: GitHub Releases API (releases/latest → fallback releases?per_page=20 + фильтр стабильных), AssetPicker (точное имя/glob), Sha256Sums-парсер, BuildDownloader (HTTPS-only, temp-файл + SHA-256-сверка, карантин при несовпадении) — готов, 62/62 тестов (14.12.2026)
-  - 🔄 3.1 GPU-детект (DXGI EnumAdapters1 + реестр-fallback, UserGpuPreferences) — следующий шаг
-  - ⬜ 3.2 Быстрый поиск папки игры + автокоррекция пути
+  - ✅ 3.1 GPU-детект: DXGI EnumAdapters1 (raw P/Invoke, vtable-слоты, фильтр SOFTWARE) + реестр-fallback (Class\{4d36e968-...}, advapi32 P/Invoke), UserGpuPreferences (GpuPreference=2, существующее значение не перезаписываем), GpuPlatformDetector (nvidia/amd по VendorId, NVIDIA приоритет), CompositeGpuEnumerator DXGI→реестр — готов, 85/85 тестов, живой реестр-тест: RTX 5060 найден (14.12.2026). UI-отображение — шаг 3.7
+  - 🔄 3.2 Быстрый поиск папки игры + автокоррекция пути — следующий шаг
   - ⬜ 3.3 Автоустановка чистого сейва (assets/saves/jason_house)
   - ⬜ 3.4 Strict Co-Op Only (online-режим, SHA-256-сверка, карантин)
   - ⬜ 3.5 Селектор скинов по группам ролей
