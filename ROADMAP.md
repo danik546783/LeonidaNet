@@ -16,8 +16,8 @@
   наблюдаемость, бэкапы SQLite. Возврат к фазе — когда сервер будет снова запущен.
 - 🔄 **Фаза 2 — Лаунчер «в 3 кнопки» (§3) — в работе (локально):**
   - ✅ 3.0 Каркас решения C# .NET 8 + WPF (sln + Core + Launcher + xUnit) + manifest-парсер — готов (26/26 тестов, 14.12.2026)
-  - ⬜ 3.0.1 Загрузчик сборок: GitHub Releases API + SHA-256 (следующий шаг)
-  - ⬜ 3.1 GPU-детект (DXGI EnumAdapters1 + реестр-fallback, UserGpuPreferences)
+  - ✅ 3.0.1 Загрузчик сборок: GitHub Releases API (releases/latest → fallback releases?per_page=20 + фильтр стабильных), AssetPicker (точное имя/glob), Sha256Sums-парсер, BuildDownloader (HTTPS-only, temp-файл + SHA-256-сверка, карантин при несовпадении) — готов, 62/62 тестов (14.12.2026)
+  - 🔄 3.1 GPU-детект (DXGI EnumAdapters1 + реестр-fallback, UserGpuPreferences) — следующий шаг
   - ⬜ 3.2 Быстрый поиск папки игры + автокоррекция пути
   - ⬜ 3.3 Автоустановка чистого сейва (assets/saves/jason_house)
   - ⬜ 3.4 Strict Co-Op Only (online-режим, SHA-256-сверка, карантин)

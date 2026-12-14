@@ -1,0 +1,133 @@
+using System.Security.Cryptography;
+
+namespace LeonidaNet.Core.Downloading;
+
+/// <summary>
+/// Скачивание asset'а сборки (ROADMAP §0 п.3): только HTTPS, во временный файл '.part-&lt;guid&gt;',
+/// сверка SHA-256 (из manifest / SHA256SUMS.txt), затем атомарный перенос в целевой путь.
+/// При любой ошибке временный файл удаляется — «сборка не установлена» (карантин, ROADMAP §3.4).
+/// </summary>
+public sealed class BuildDownloader
+{
+    private const int BufferSize = 81920;
+
+    private readonly HttpClient _http;
+
+    public BuildDownloader(HttpClient http)
+    {
+        _http = http ?? throw new ArgumentNullException(nameof(http));
+    }
+
+    /// <summary>
+    /// Скачивает asset в destinationPath и возвращает итоговый путь.
+    /// </summary>
+    /// <param name="asset">Asset релиза GitHub (browser_download_url — только HTTPS).</param>
+    /// <param name="destinationPath">Целевой файл (директория создаётся при необходимости).</param>
+    /// <param name="expectedSha256">
+    /// Ожидаемый SHA-256. Плейсхолдеры (не 64 hex-символа, например «&lt;фикс&gt;») и null —
+    /// сверка пропускается (семантика RepoRef.IsSha256Pinned).
+    /// </param>
+    /// <param name="progress">Прогресс: суммарно байтов получено (опционально).</param>
+    public async Task<string> DownloadAsync(
+        GitHubAsset asset,
+        string destinationPath,
+        string? expectedSha256 = null,
+        IProgress<long>? progress = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
+
+        var fullDestination = Path.GetFullPath(destinationPath);
+        var directory = Path.GetDirectoryName(fullDestination);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        var tempPath = fullDestination + ".part-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            await DownloadToTempAsync(asset, tempPath, progress, ct).ConfigureAwait(false);
+
+            if (IsSha256Pinned(expectedSha256))
+            {
+                var actual = ComputeSha256(tempPath);
+                if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new ChecksumMismatchException(tempPath, expectedSha256!.ToLowerInvariant(), actual);
+            }
+
+            File.Move(tempPath, fullDestination, overwrite: true);
+            return fullDestination;
+        }
+        catch
+        {
+            TryDeleteTemp(tempPath);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// True, если строка — настоящий зафиксированный SHA-256 (ровно 64 hex-символа),
+    /// а не плейсхолдер вида «&lt;фикс&gt;» (та же семантика, что RepoRef.IsSha256Pinned).
+    /// </summary>
+    public static bool IsSha256Pinned(string? hash) =>
+        hash is { Length: 64 } h
+        && h.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'));
+
+    /// <summary>SHA-256 файла шестнадцатеричными строчными буквами.</summary>
+    public static string ComputeSha256(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        using var sha = SHA256.Create();
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant();
+    }
+
+    private async Task DownloadToTempAsync(GitHubAsset asset, string tempPath, IProgress<long>? progress, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(asset.BrowserDownloadUrl, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new DownloadException(
+                $"скачивание разрешено только по HTTPS, получено '{asset.BrowserDownloadUrl}'.");
+        }
+
+        using var response = await _http
+            .GetAsync(asset.BrowserDownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct)
+            .ConfigureAwait(false);
+
+        if (!response.IsSuccessStatusCode)
+            throw new DownloadException(
+                $"asset '{asset.Name}': HTTP {(int)response.StatusCode} при скачивании {uri}.");
+
+        await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using var target = new FileStream(
+            tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, useAsync: true);
+
+        var buffer = new byte[BufferSize];
+        long downloaded = 0;
+        int read;
+        while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            downloaded += read;
+            progress?.Report(downloaded);
+        }
+        await target.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    private static void TryDeleteTemp(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (IOException)
+        {
+            // Не блокируем основную ошибку скачивания.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}
