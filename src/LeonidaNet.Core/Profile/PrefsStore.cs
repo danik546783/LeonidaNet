@@ -17,6 +17,9 @@ public sealed class LauncherPrefs
 
     /// <summary>Выбранный скин персонажа (§3.5).</summary>
     public string? SkinId { get; set; }
+
+    /// <summary>Язык интерфейса: 'ru' (по умолчанию) или 'en' — сохраняется между перезапусками.</summary>
+    public string? Language { get; set; }
 }
 
 /// <summary>Хранилище prefs: JSON-файл; отсутствующий/битый файл → дефолтные prefs (лаунчер не падает).</summary>

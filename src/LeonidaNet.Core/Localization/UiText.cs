@@ -1,0 +1,139 @@
+namespace LeonidaNet.Core.Localization;
+
+/// <summary>Язык интерфейса лаунчера (сохраняется в prefs.json).</summary>
+public enum UiLanguage
+{
+    Ru,
+    En,
+}
+
+/// <summary>
+/// Словарь локализации UI (RU/EN): все заголовки, кнопки, статус-пилюли, подсказки
+/// и уведомления. Неизвестный ключ возвращается как есть (без падения UI).
+/// </summary>
+public static class UiText
+{
+    private static readonly Dictionary<string, (string Ru, string En)> Entries = new(StringComparer.Ordinal)
+    {
+        // ── Шапка окна ──
+        ["app.subtitle"] = ("ночной Майами · v2", "neon Miami · v2"),
+        ["status.offline"] = ("Оффлайн", "Offline"),
+        ["status.online"] = ("Онлайн", "Online"),
+        ["ping"] = ("пинг — мс", "ping — ms"),
+
+        // ── Карточка 1: папка с игрой ──
+        ["card.game_folder"] = ("ПАПКА С ИГРОЙ", "GAME FOLDER"),
+        ["btn.browse"] = ("Обзор", "Browse"),
+        ["tooltip.game_folder"] = ("Полный путь к папке с игрой", "Full path to the game folder"),
+        ["hint.game_folder"] = ("Выбери папку, внутри которой лежит файл game_scarlett_master.exe",
+            "Select the folder containing game_scarlett_master.exe"),
+        ["pill.game"] = (" Игра", " Game"),
+        ["pill.build"] = (" Сборка", " Build"),
+        ["pill.build_ready"] = (" Сборка готова", " Build ready"),
+        ["pill.coop"] = (" Menyoo Co-Op", " Menyoo Co-Op"),
+        ["pill.save"] = (" Чистый сейв", " Clean save"),
+
+        // ── Карточка 2: сборка и раннер ──
+        ["card.runner"] = ("СБОРКА И РАННЕР", "BUILD & RUNNER"),
+        ["gpu.unknown"] = ("GPU: не определена", "GPU: not detected"),
+        ["gpu.found"] = ("GPU: {0} ({1} ГБ VRAM)", "GPU: {0} ({1} GB VRAM)"),
+        ["runner.larp.desc"] = ("Оптимально для RTX, стабильный FPS", "Optimal for RTX, stable FPS"),
+        ["runner.vodka.desc"] = ("Альтернативный раннер, работает на всех картах", "Alternative runner, works on all maps"),
+        ["badge.recommended"] = ("Рекомендуемо", "Recommended"),
+        ["badge.selected"] = ("ВЫБРАНО", "SELECTED"),
+        ["toggle.clean_save"] = ("Авто-установка чистого сейва (без тюрьмы)", "Auto-install clean save (no jail)"),
+        ["btn.pick_build_folder"] = ("Указать папку готовой сборки", "Point to an installed build folder"),
+
+        // ── Action dock ──
+        ["btn.play"] = ("▶  ИГРАТЬ", "▶  PLAY"),
+        ["btn.update"] = ("↻  Обновить файлы", "↻  Update files"),
+        ["btn.repair"] = ("🛠  Починить", "🛠  Repair"),
+        ["status.ready"] = ("Готов к запуску.", "Ready to launch."),
+
+        // ── Статусные сообщения ──
+        ["status.folder_set"] = ("Папка игры: {0}", "Game folder: {0}"),
+        ["status.build_detected"] = ("Сборка готова: {0} — карточка активирована, скачивание не требуется.",
+            "Build ready: {0} — card activated, no download needed."),
+        ["status.build_rejected"] = ("Поддерживаются только готовые сборки LarpCity или Vodka",
+            "Only ready LarpCity or Vodka builds are supported"),
+        ["status.build_attached"] = ("Готовая сборка привязана: {0}. Co-Op: {1}",
+            "Installed build attached: {0}. Co-Op: {1}"),
+        ["status.runner_selected"] = ("Выбран раннер: {0}", "Runner selected: {0}"),
+        ["status.need_folder"] = ("Сначала укажи папку с игрой — кнопка «Обзор».",
+            "Select the game folder first — use «Browse»."),
+        ["status.files_ok"] = ("Файлы на месте. Статус-пилюли обновлены.", "Files in place. Status pills updated."),
+        ["status.files_missing"] = ("Не найдено: {0}. Скачай сборку (нужен manifest/сеть).",
+            "Missing: {0}. Download the build (manifest/network required)."),
+        ["status.hwid_copied"] = ("HWID скопирован: {0}", "HWID copied: {0}"),
+        ["status.clipboard_busy"] = ("Буфер обмена занят — не удалось скопировать.", "Clipboard busy — copy failed."),
+        ["status.nick_invalid"] = ("Укажи корректный ник (латиница, 3–24 символа).",
+            "Enter a valid nickname (latin, 3–24 characters)."),
+        ["status.need_folder_short"] = ("Сначала укажи папку с игрой.", "Select the game folder first."),
+        ["status.quarantined"] = ("Запуск… В карантин перемещено: {0}", "Launching… quarantined: {0}"),
+        ["status.all_clean"] = ("Всё чисто. Запуск игры…", "All clean. Launching game…"),
+        ["status.launch_error"] = ("Ошибка подготовки к запуску: {0}", "Launch preparation error: {0}"),
+        ["status.game_not_found"] = ("Игра не найдена в выбранной папке — скачай сборку (нужен manifest/сеть).",
+            "Game not found in the selected folder — download the build (manifest/network required)."),
+        ["status.launched"] = ("Запущено ({0}): {1}", "Launched ({0}): {1}"),
+        ["status.repaired"] = ("Починено: маркер сейва сброшен, конфиг — строгий онлайн, кэш шейдеров очищен. Нажми ИГРАТЬ.",
+            "Repaired: save marker reset, config is strict online, shader cache cleared. Press PLAY."),
+        ["status.repair_failed"] = ("Не удалось починить: {0}", "Repair failed: {0}"),
+        ["status.crash_copied"] = ("Скопировано: краш-лог в буфере обмена.", "Copied: crash log is in the clipboard."),
+
+        // ── Диалоги ──
+        ["dialog.pick_game_folder"] = ("Укажи папку с игрой", "Select the game folder"),
+        ["dialog.pick_build_folder"] = ("Укажи папку с готовой сборкой (LarpCity или Vodka)",
+            "Select a folder with an installed build (LarpCity or Vodka)"),
+        ["coop.no_files"] = ("локальные Co-Op файлы не найдены", "local Co-Op files not found"),
+
+        // ── Карточка 3: профиль ──
+        ["card.profile"] = ("ПРОФИЛЬ ИГРОКА", "PLAYER PROFILE"),
+        ["label.nickname"] = ("Ник (латиница, автосохранение)", "Nickname (latin, auto-saved)"),
+        ["label.skin"] = ("Скин персонажа", "Character skin"),
+        ["tooltip.hwid"] = ("Клик — скопировать HWID в буфер", "Click to copy HWID to clipboard"),
+
+        // ── Карточка 4: сервер и поддержка ──
+        ["card.server"] = ("СЕРВЕР И ПОДДЕРЖКА", "SERVER & SUPPORT"),
+        ["server.relays"] = ("Релеи: {0}", "Relays: {0}"),
+        ["server.mode"] = ("Режим: Strict Co-Op Only", "Mode: Strict Co-Op Only"),
+        ["btn.vip"] = ("VIP и Донат", "VIP & Donate"),
+        ["btn.telegram"] = ("Telegram-канал", "Telegram channel"),
+        ["btn.crash_log"] = ("Скопировать краш-лог", "Copy crash log"),
+        ["toggle.trainer"] = ("Вернуть одиночный трейнер", "Restore single-player trainer"),
+
+        // ── Вкладки скинов ──
+        ["skin.tab.civilian"] = ("Гражданские", "Civilian"),
+        ["skin.tab.vip"] = ("Мафиозные", "Mafia"),
+        ["skin.tab.police"] = ("Полиция", "Police"),
+        ["skin.tab.swat"] = ("Спецназ", "SWAT"),
+        ["skin.tab.exclusive"] = ("Эксклюзив", "Exclusive"),
+    };
+
+    /// <summary>Все ключи словаря (для тестов полноты).</summary>
+    public static IReadOnlyCollection<string> Keys => Entries.Keys;
+
+    /// <summary>Разобрать сохранённое значение языка; всё отличное от 'en' → русский.</summary>
+    public static UiLanguage Parse(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return UiLanguage.Ru;
+        return string.Equals(value.Trim(), "en", StringComparison.OrdinalIgnoreCase)
+            ? UiLanguage.En
+            : UiLanguage.Ru;
+    }
+
+    /// <summary>Строка по ключу на выбранном языке; неизвестный ключ → сам ключ.</summary>
+    public static string T(string key, UiLanguage lang)
+    {
+        if (Entries.TryGetValue(key, out var entry))
+            return lang == UiLanguage.En ? entry.En : entry.Ru;
+        return key;
+    }
+
+    /// <summary>Строка по ключу с подстановкой аргументов ({0}, {1}, …).</summary>
+    public static string Format(string key, UiLanguage lang, params object[] args)
+    {
+        string template = T(key, lang);
+        return args.Length == 0 ? template : string.Format(template, args);
+    }
+}

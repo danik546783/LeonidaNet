@@ -29,6 +29,17 @@ public class PrefsStoreTests : IDisposable
     }
 
     [Fact]
+    public void SaveAndLoad_Language_RoundTrip()
+    {
+        var store = new PrefsStore(_temp.Root);
+        store.Save(new LauncherPrefs { Nickname = "danik", Language = "en" });
+
+        var loaded = store.Load();
+
+        Assert.Equal("en", loaded.Language);
+    }
+
+    [Fact]
     public void Load_CorruptFile_ReturnsDefaults()
     {
         File.WriteAllText(Path.Combine(_temp.Root, "prefs.json"), "{ не json");
