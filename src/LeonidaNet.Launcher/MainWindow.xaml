@@ -658,7 +658,7 @@
                                                            FontWeight="Bold" Foreground="#FFFFFF" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock x:Name="LarpDescText" Text="Работает на всех картах — AMD и NVIDIA" FontSize="11"
+                                        <TextBlock x:Name="LarpDescText" Text="Альтернативный раннер — AMD и NVIDIA" FontSize="11"
                                                    Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"
                                                    TextWrapping="Wrap" />
                                         <!-- Актуальная версия сборки из GitHub-релиза (заполняется при резолве) -->
@@ -686,7 +686,7 @@
                                                            FontWeight="Bold" Foreground="#FFFFFF" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock x:Name="VodkaDescText" Text="Альтернативный раннер — AMD и NVIDIA" FontSize="11"
+                                        <TextBlock x:Name="VodkaDescText" Text="Лучший выбор — работает на всех картах (AMD и NVIDIA)" FontSize="11"
                                                    Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"
                                                    TextWrapping="Wrap" />
                                         <TextBlock x:Name="VodkaVersionText" FontSize="11" FontWeight="Medium"

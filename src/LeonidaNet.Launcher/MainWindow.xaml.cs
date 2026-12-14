@@ -212,17 +212,17 @@ public partial class MainWindow : Window
 
     private void ApplyRunnerRecommendation(LauncherPrefs prefs)
     {
-        // LarpCity и Vodka обе работают на всех картах (AMD и NVIDIA):
-        // LarpCity — основной раннер, бейдж «Рекомендуемо» всегда; выбор карточки — личный preference.
-        LarpRecBadge.Visibility = Visibility.Visible;
-        VodkaRecBadge.Visibility = Visibility.Collapsed;
+        // По решению владельца: Vodka — рекомендуемая сборка (обе раннера работают
+        // на всех картах — AMD и NVIDIA); выбор карточки — личный preference.
+        VodkaRecBadge.Visibility = Visibility.Visible;
+        LarpRecBadge.Visibility = Visibility.Collapsed;
 
         _suppressRunnerSave = true;
         string? branch = prefs.RunnerBranch;
-        if (branch == "vodka" || branch == "amd") // 'amd' — legacy-значение prefs.json
-            RunnerVodkaCard.IsChecked = true;
-        else
+        if (branch == "larp" || branch == "nvidia") // 'nvidia' — legacy-значение prefs.json
             RunnerLarpCard.IsChecked = true;
+        else
+            RunnerVodkaCard.IsChecked = true; // Vodka — выбор по умолчанию
         _suppressRunnerSave = false;
 
         UpdateSelectedBadge();
