@@ -68,7 +68,7 @@ public sealed class RepoRef
         (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
-/// <summary>Игровой раннер: LarpCity (NVIDIA) или Vodka (AMD) — ROADMAP §1.1, §3.1.</summary>
+/// <summary>Игровой раннер: LarpCity или Vodka (оба работают на AMD и NVIDIA) — ROADMAP §1.1, §3.1.</summary>
 public sealed class RunnerRef
 {
     [JsonPropertyName("id")]
@@ -79,6 +79,14 @@ public sealed class RunnerRef
 
     [JsonPropertyName("platforms")]
     public List<string> Platforms { get; set; } = new();
+
+    /// <summary>Точное имя asset в релизе (опционально).</summary>
+    [JsonPropertyName("asset")]
+    public string? Asset { get; set; }
+
+    /// <summary>Glob-паттерн asset в релизе (опционально, если asset несколько).</summary>
+    [JsonPropertyName("asset_pattern")]
+    public string? AssetPattern { get; set; }
 }
 
 /// <summary>Endpoint релея (host:port). Relay-пробы — read-only, пиры не регистрируем (AGENTS.md).</summary>

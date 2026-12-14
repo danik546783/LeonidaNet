@@ -4,7 +4,7 @@
   "mod": { "repo": "joeplenty/menyoo-dx12", "asset_pattern": "Menyoo-DX12-*.zip", "proxy": "version" },
   "runners": [
     { "id": "larpcity", "repo": "larpcity/larp", "platforms": ["nvidia", "amd"] },
-    { "id": "vodka", "repo": "skuza-oss/vodka", "platforms": ["amd"] }
+    { "id": "vodka", "repo": "skuza-oss/vodka", "platforms": ["nvidia", "amd"] }
   ],
   "addon": { "repo": "danik546783/LeonidaNet-Addon", "asset": "LeonidaNet_Addon.dll" },
   "clean_save": { "repo": "danik546783/LeonidaNet", "asset": "jason_house_save.zip", "sha256": "<фикс>" },

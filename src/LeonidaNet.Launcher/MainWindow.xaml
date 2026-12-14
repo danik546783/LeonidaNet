@@ -104,7 +104,7 @@
             <Setter Property="Height" Value="48" />
             <Setter Property="MinWidth" Value="200" />
             <Setter Property="FontSize" Value="15" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="Foreground" Value="#FFFFFF" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Background" Value="{StaticResource CtaGradient}" />
@@ -154,7 +154,7 @@
         <!-- Стеклянная кнопка действия с цветной рамкой («Обновить файлы» / «Починить») -->
         <Style x:Key="GlassActionButton" TargetType="Button">
             <Setter Property="Height" Value="48" />
-            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontSize" Value="12.5" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
@@ -212,6 +212,58 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Компактная иконка-кнопка (36px): «📂» — открыть папку игры в проводнике -->
+        <Style x:Key="IconButton" TargetType="Button">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="8" Background="{StaticResource GlassInner}"
+                                BorderBrush="{StaticResource GlassEdge}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#3300F0FF" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource FocusEdge}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Красная кнопка «✕ Отменить» (отмена скачивания сборки) -->
+        <Style x:Key="DangerButton" TargetType="Button">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#FF6B81" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="8" Background="#1AFF4D6D"
+                                BorderBrush="#66FF4D6D" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#33FF4D6D" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Кнопки топбара «—» и «✕» -->
         <Style x:Key="TitleBarButton" TargetType="Button">
             <Setter Property="Width" Value="34" />
@@ -282,6 +334,9 @@
                                 <Setter TargetName="Bd" Property="BorderThickness" Value="2" />
                                 <Setter TargetName="Bd" Property="Background" Value="#1AFF2A85" />
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -291,7 +346,7 @@
         <!-- Стеклянный неоновый тумблер (аналог ToggleSwitch) -->
         <Style x:Key="NeonToggle" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+            <Setter Property="Foreground" Value="#F8F7FC" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -303,6 +358,8 @@
                                 <Border x:Name="Thumb" Width="14" Height="14" CornerRadius="7"
                                         Background="#9A94B8" HorizontalAlignment="Left" Margin="2,0,0,0" />
                             </Border>
+                            <!-- Подпись свитча: видна у переключателей с Content (иначе пустая) -->
+                            <ContentPresenter VerticalAlignment="Center" Margin="10,0,0,0" />
                         </StackPanel>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
@@ -320,11 +377,11 @@
             </Setter>
         </Style>
 
-        <!-- Заголовок карточки: 14px SemiBold #E2DFF0 (§4) -->
+        <!-- Заголовок карточки: 12px SemiBold, верхний регистр, приглушённый #9A94B8 (§4) -->
         <Style x:Key="CardTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{StaticResource CardTitleBrush}" />
+            <Setter Property="Foreground" Value="#9A94B8" />
         </Style>
 
         <!-- Компактная плашка-пилюля (§5 п.1): вложенный фон #CC0D0C18 -->
@@ -432,11 +489,11 @@
                     BorderBrush="{StaticResource GlassEdge}" BorderThickness="0,0,0,1">
                 <Grid Margin="16,0,10,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="LEONIDANET" FontSize="18" FontWeight="Bold"
+                        <TextBlock Text="LEONIDANET" FontSize="19" FontWeight="ExtraBold"
                                    Foreground="{StaticResource LogoGradient}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="SubtitleText" Text="ночной Майами · v2" FontSize="11" FontWeight="Medium"
+                        <TextBlock x:Name="SubtitleText" Text="ночной Майами · v2" FontSize="12" FontWeight="Medium"
                                    Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"
-                                   Margin="10,3,0,0" />
+                                   Margin="10,4,0,0" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -498,6 +555,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- Карточка 1: Папка с игрой + 4 статус-пилюли -->
@@ -511,15 +569,21 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBox x:Name="GameFolderBox" Grid.Column="0" Style="{StaticResource GlassInput}"
                                          IsReadOnly="True" ToolTip="Полный путь к папке с игрой" />
-                                <Button x:Name="PickFolderButton" Grid.Column="1" Content="Обзор"
-                                        Style="{StaticResource BrowseButton}" Margin="10,0,0,0"
-                                        Click="PickFolderButton_Click" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <!-- «📂» — открыть папку игры в Проводнике Windows -->
+                                    <Button x:Name="OpenFolderButton" Content="📂" Style="{StaticResource IconButton}"
+                                            Margin="8,0,0,0" Click="OpenFolderButton_Click" />
+                                    <Button x:Name="PickFolderButton" Content="Обзор"
+                                            Style="{StaticResource BrowseButton}" Margin="8,0,0,0"
+                                            Click="PickFolderButton_Click" />
+                                </StackPanel>
                             </Grid>
                             <TextBlock x:Name="GameFolderHint" FontSize="11" Foreground="{StaticResource TextMuted}"
                                        Margin="0,6,0,0" TextWrapping="Wrap"
                                        Text="Выбери папку, внутри которой лежит файл game_scarlett_master.exe" />
 
-                            <!-- 4 компактных статус-пилюли (§5 п.1) -->
+                            <!-- 4 компактных статус-пилюли (§5 п.1). Красные пилюли кликабельны:
+                                 клик сразу доустанавливает недостающий компонент (§ скачивание). -->
                             <UniformGrid Rows="1" Margin="0,12,0,0">
                                 <Border Style="{StaticResource GlassInnerBorder}" Margin="0,0,8,0">
                                     <StackPanel Orientation="Horizontal">
@@ -529,7 +593,8 @@
                                                    Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Border>
-                                <Border Style="{StaticResource GlassInnerBorder}" Margin="0,0,8,0">
+                                <Border x:Name="PillBuildBorder" Style="{StaticResource GlassInnerBorder}" Margin="0,0,8,0"
+                                        Cursor="Hand" MouseLeftButtonUp="PillBuild_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock x:Name="PillBuildIcon" Text="✖" FontSize="11" FontWeight="Bold"
                                                    Foreground="{StaticResource CrimsonRed}" VerticalAlignment="Center" />
@@ -537,7 +602,8 @@
                                                    Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Border>
-                                <Border Style="{StaticResource GlassInnerBorder}" Margin="0,0,8,0">
+                                <Border x:Name="PillCoopBorder" Style="{StaticResource GlassInnerBorder}" Margin="0,0,8,0"
+                                        Cursor="Hand" MouseLeftButtonUp="PillCoop_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock x:Name="PillCoopIcon" Text="✖" FontSize="11" FontWeight="Bold"
                                                    Foreground="{StaticResource CrimsonRed}" VerticalAlignment="Center" />
@@ -545,7 +611,8 @@
                                                    Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Border>
-                                <Border Style="{StaticResource GlassInnerBorder}">
+                                <Border x:Name="PillSaveBorder" Style="{StaticResource GlassInnerBorder}"
+                                        Cursor="Hand" MouseLeftButtonUp="PillSave_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock x:Name="PillSaveIcon" Text="✖" FontSize="11" FontWeight="Bold"
                                                    Foreground="{StaticResource CrimsonRed}" VerticalAlignment="Center" />
@@ -574,9 +641,9 @@
                                              Style="{StaticResource RunnerRadioCard}" Checked="RunnerCard_Checked">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="LarpCity" FontSize="13" FontWeight="SemiBold"
+                                            <TextBlock Text="LarpCity" FontSize="17" FontWeight="Bold"
                                                        Foreground="{StaticResource TextPrimary}" />
-                                            <!-- Бейдж «Рекомендуемо» (RTX) -->
+                                            <!-- Бейдж «Рекомендуемо» (основной раннер: AMD и NVIDIA) -->
                                             <Border x:Name="LarpRecBadge" Visibility="Collapsed" Background="#33FFB300"
                                                     CornerRadius="6" Padding="6,1" Margin="8,0,0,0"
                                                     VerticalAlignment="Center">
@@ -591,16 +658,20 @@
                                                            FontWeight="Bold" Foreground="#FFFFFF" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock x:Name="LarpDescText" Text="Оптимально для RTX, стабильный FPS" FontSize="11"
+                                        <TextBlock x:Name="LarpDescText" Text="Работает на всех картах — AMD и NVIDIA" FontSize="11"
                                                    Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"
                                                    TextWrapping="Wrap" />
+                                        <!-- Актуальная версия сборки из GitHub-релиза (заполняется при резолве) -->
+                                        <TextBlock x:Name="LarpVersionText" FontSize="11" FontWeight="Medium"
+                                                   Foreground="{StaticResource NeonCyan}" Margin="0,4,0,0"
+                                                   Visibility="Collapsed" />
                                     </StackPanel>
                                 </RadioButton>
                                 <RadioButton x:Name="RunnerVodkaCard" Grid.Column="2" GroupName="Runner"
                                              Style="{StaticResource RunnerRadioCard}" Checked="RunnerCard_Checked">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="Vodka" FontSize="13" FontWeight="SemiBold"
+                                            <TextBlock Text="Vodka" FontSize="17" FontWeight="Bold"
                                                        Foreground="{StaticResource TextPrimary}" />
                                             <Border x:Name="VodkaRecBadge" Visibility="Collapsed" Background="#33FFB300"
                                                     CornerRadius="6" Padding="6,1" Margin="8,0,0,0"
@@ -615,9 +686,12 @@
                                                            FontWeight="Bold" Foreground="#FFFFFF" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock x:Name="VodkaDescText" Text="Альтернативный раннер, работает на всех картах" FontSize="11"
+                                        <TextBlock x:Name="VodkaDescText" Text="Альтернативный раннер — AMD и NVIDIA" FontSize="11"
                                                    Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"
                                                    TextWrapping="Wrap" />
+                                        <TextBlock x:Name="VodkaVersionText" FontSize="11" FontWeight="Medium"
+                                                   Foreground="{StaticResource NeonCyan}" Margin="0,4,0,0"
+                                                   Visibility="Collapsed" />
                                     </StackPanel>
                                 </RadioButton>
                             </Grid>
@@ -644,19 +718,47 @@
                     <!-- Строка статуса лаунчера (живой feedback операций) -->
                     <TextBlock x:Name="StatusText" Grid.Row="3" FontSize="12" VerticalAlignment="Bottom"
                                Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap"
-                               Text="Готов к запуску." />
+                               Text="Готов к запуску." Margin="0,0,0,8" />
 
-                    <!-- Action Dock (§5 п.3): ИГРАТЬ / Обновить файлы / Починить -->
-                    <StackPanel Grid.Row="4" Orientation="Horizontal">
-                        <Button x:Name="PlayButton" Content="▶  ИГРАТЬ" Click="PlayButton_Click"
+                    <!-- Панель скачивания: статус с версией релиза + «✕ Отменить» + неоновый прогресс 4px -->
+                    <Border x:Name="DownloadPanel" Grid.Row="4" Visibility="Collapsed"
+                            Style="{StaticResource GlassCardStyle}" Padding="14,10" Margin="0,0,0,10">
+                        <StackPanel>
+                            <Grid>
+                                <TextBlock x:Name="DownloadStatusText" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimary}" TextWrapping="Wrap"
+                                           VerticalAlignment="Center" Margin="0,0,100,0" />
+                                <Button x:Name="CancelDownloadButton" Content="✕ Отменить"
+                                        Style="{StaticResource DangerButton}" HorizontalAlignment="Right"
+                                        VerticalAlignment="Center" Click="CancelDownloadButton_Click" />
+                            </Grid>
+                            <!-- Неоновый прогресс: трек + градиентная заливка (ширина синхронизируется в code-behind) -->
+                            <Border x:Name="DownloadProgressBar" Height="4" CornerRadius="2"
+                                    Background="#332A2440" Margin="0,10,0,0" ClipToBounds="True"
+                                    SizeChanged="DownloadProgressBar_SizeChanged">
+                                <Border x:Name="DownloadProgressFill" Height="4" CornerRadius="2"
+                                        Background="{StaticResource LogoGradient}"
+                                        HorizontalAlignment="Left" Width="0" />
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Action Dock (§5 п.3): адаптивная сетка 1.4* / 1* / 1* — ИГРАТЬ / Обновить / Починить -->
+                    <Grid Grid.Row="5">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.4*" />
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="PlayButton" Grid.Column="0" Content="▶  ИГРАТЬ" Click="PlayButton_Click"
                                 Style="{StaticResource CtaPinkButton}" Margin="0,0,10,0" />
-                        <Button x:Name="UpdateButton" Content="↻  Обновить файлы" Click="UpdateButton_Click"
-                                Style="{StaticResource GlassActionButton}" Margin="0,0,10,0"
-                                BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}" Padding="18,0" />
-                        <Button x:Name="RepairButton" Content="🛠  Починить" Click="RepairButton_Click"
-                                Style="{StaticResource GlassActionButton}" Margin="0"
-                                BorderBrush="#6600E676" Foreground="{StaticResource NeonMint}" Padding="18,0" />
-                    </StackPanel>
+                        <Button x:Name="UpdateButton" Grid.Column="1" Content="↻  Обновить" Click="UpdateButton_Click"
+                                Style="{StaticResource GlassActionButton}" Margin="0,0,10,0" Padding="14,0"
+                                BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}" />
+                        <Button x:Name="RepairButton" Grid.Column="2" Content="🛠  Починить" Click="RepairButton_Click"
+                                Style="{StaticResource GlassActionButton}" Padding="14,0"
+                                BorderBrush="#6600E676" Foreground="{StaticResource NeonMint}" />
+                    </Grid>
                 </Grid>
                 <!-- ─────────── Правая колонка: профиль и сообщество (§5) ─────────── -->
                 <Grid Grid.Column="2">

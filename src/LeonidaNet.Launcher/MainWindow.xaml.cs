@@ -1,14 +1,19 @@
 ﻿using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using LeonidaNet.Core.DevMode;
+using LeonidaNet.Core.Downloading;
 using LeonidaNet.Core.GameFolder;
 using LeonidaNet.Core.Gpu;
 using LeonidaNet.Core.Identity;
 using LeonidaNet.Core.Localization;
+using LeonidaNet.Core.Manifest;
 using LeonidaNet.Core.Profile;
 using LeonidaNet.Core.Saves;
 using LeonidaNet.Core.Skins;
@@ -27,8 +32,18 @@ public partial class MainWindow : Window
     private readonly GamePathCorrector _corrector = new(new RealGameFolderProbe());
     private readonly StrictCoOpVerifier _verifier = new();
     private readonly DevModeConfig _dev;
+    private readonly HttpClient _http = new();
     private GpuAdapter? _gpu;
     private bool _suppressRunnerSave;
+
+    /// <summary>Активное скачивание сборки: отмена + защита от повторного запуска.</summary>
+    private CancellationTokenSource? _downloadCts;
+    private bool _downloading;
+    private double _downloadPercent;
+
+    /// <summary>Актуальные версии сборок из GitHub-релизов (тег, например v1.3.0).</summary>
+    private string? _larpVersion;
+    private string? _vodkaVersion;
 
     /// <summary>Текущий язык интерфейса (RU по умолчанию; сохраняется в prefs.json).</summary>
     private UiLanguage _lang = UiLanguage.Ru;
@@ -63,7 +78,7 @@ public partial class MainWindow : Window
         // §3.5: селектор скинов — каталог SkinList, выбор сохраняется в prefs.
         PopulateSkinBox(prefs.SkinId);
 
-        // §3.1 п.4: показать определённую карту и ветку раннера.
+        // §3.1 п.4: показать определённую карту (DXGI → fallback реестр).
         try
         {
             _gpu = CompositeGpuEnumerator.CreateDefault().Enumerate()
@@ -79,8 +94,10 @@ public partial class MainWindow : Window
         {
             // Любой сбой GPU-детекта не должен ронять лаунчер (§3.1).
         }
-        if (_gpu is not null)
-            ApplyRunnerRecommendation(prefs);
+
+        // LarpCity и Vodka работают на ВСЕХ картах (AMD и NVIDIA): рекомендация
+        // и активная карточка ставятся всегда, даже если GPU не определён.
+        ApplyRunnerRecommendation(prefs);
 
         // Папка игры — после рекомендации GPU: авто-детект готовой сборки LarpCity/Vodka
         // имеет приоритет над сохранённой веткой раннера (§ «уже установленная сборка»).
@@ -142,6 +159,13 @@ public partial class MainWindow : Window
         PlayButton.Content = T("btn.play");
         UpdateButton.Content = T("btn.update");
         RepairButton.Content = T("btn.repair");
+        CancelDownloadButton.Content = T("btn.cancel_download");
+
+        // Тултипы кликабельных пилюль и кнопки папки.
+        OpenFolderButton.ToolTip = T("tooltip.open_folder");
+        PillBuildBorder.ToolTip = T("tooltip.pill_build");
+        PillCoopBorder.ToolTip = T("tooltip.pill_coop");
+        PillSaveBorder.ToolTip = T("tooltip.pill_save");
 
         // Карточка 3.
         ProfileCardTitle.Text = T("card.profile");
@@ -157,6 +181,7 @@ public partial class MainWindow : Window
         CrashLogButton.Content = T("btn.crash_log");
 
         UpdateGpuText();
+        UpdateVersionLabels();
         PopulateSkinBox(SkinBox.SelectedItem is ComboBoxItem { Tag: string id } ? id : null);
         if (string.IsNullOrWhiteSpace(StatusText.Text)
             || StatusText.Text == "Готов к запуску." || StatusText.Text == "Ready to launch.")
@@ -176,23 +201,28 @@ public partial class MainWindow : Window
             GpuText.Text = T("gpu.unknown");
     }
 
+    /// <summary>Актуальная версия сборки (тег GitHub-релиза) под названием карточки.</summary>
+    private void UpdateVersionLabels()
+    {
+        LarpVersionText.Text = _larpVersion is null ? string.Empty : F("label.version", _larpVersion);
+        LarpVersionText.Visibility = _larpVersion is null ? Visibility.Collapsed : Visibility.Visible;
+        VodkaVersionText.Text = _vodkaVersion is null ? string.Empty : F("label.version", _vodkaVersion);
+        VodkaVersionText.Visibility = _vodkaVersion is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void ApplyRunnerRecommendation(LauncherPrefs prefs)
     {
-        // Любая NVIDIA → рекомендуемая карточка LarpCity; иначе Vodka (§3.1 п.2).
-        bool larpRecommended = _gpu?.IsNvidia == true;
-        LarpRecBadge.Visibility = larpRecommended ? Visibility.Visible : Visibility.Collapsed;
-        VodkaRecBadge.Visibility = larpRecommended ? Visibility.Collapsed : Visibility.Visible;
+        // LarpCity и Vodka обе работают на всех картах (AMD и NVIDIA):
+        // LarpCity — основной раннер, бейдж «Рекомендуемо» всегда; выбор карточки — личный preference.
+        LarpRecBadge.Visibility = Visibility.Visible;
+        VodkaRecBadge.Visibility = Visibility.Collapsed;
 
-        string? branch = prefs.RunnerBranch;
         _suppressRunnerSave = true;
-        if (branch == "amd")
+        string? branch = prefs.RunnerBranch;
+        if (branch == "vodka" || branch == "amd") // 'amd' — legacy-значение prefs.json
             RunnerVodkaCard.IsChecked = true;
-        else if (branch == "nvidia")
-            RunnerLarpCard.IsChecked = true;
-        else if (larpRecommended)
-            RunnerLarpCard.IsChecked = true;
         else
-            RunnerVodkaCard.IsChecked = true;
+            RunnerLarpCard.IsChecked = true;
         _suppressRunnerSave = false;
 
         UpdateSelectedBadge();
@@ -285,7 +315,7 @@ public partial class MainWindow : Window
         UpdateSelectedBadge();
         if (_suppressRunnerSave || sender is null) return;
         var prefs = _prefs.Load();
-        prefs.RunnerBranch = ReferenceEquals(sender, RunnerVodkaCard) ? "amd" : "nvidia";
+        prefs.RunnerBranch = ReferenceEquals(sender, RunnerVodkaCard) ? "vodka" : "larp";
         _prefs.Save(prefs);
         StatusText.Text = F("status.runner_selected", ReferenceEquals(sender, RunnerVodkaCard) ? "Vodka" : "LarpCity");
     }
@@ -409,7 +439,9 @@ public partial class MainWindow : Window
 
     private void UpdateButton_Click(object sender, RoutedEventArgs e)
     {
-        // Проверка файлов папки игры + обновление статус-пилюль.
+        // Проверка файлов папки игры + обновление статус-пилюль; при нехватке — скачивание сборки.
+        if (_downloading)
+            return;
         string folder = GameFolderBox.Text;
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
         {
@@ -419,13 +451,234 @@ public partial class MainWindow : Window
         UpdateStatusPills();
         var missing = new List<string>();
         if (!File.Exists(Path.Combine(folder, "game_scarlett_master.exe"))
-            && !File.Exists(Path.Combine(folder, "bin", "larp.exe")))
+            && !File.Exists(Path.Combine(folder, "bin", "larp.exe"))
+            && !File.Exists(Path.Combine(folder, "vodka.exe")))
             missing.Add("exe");
         if (!File.Exists(Path.Combine(folder, "dxgi.dll"))) missing.Add("dxgi.dll");
         if (!File.Exists(Path.Combine(folder, "version.dll"))) missing.Add("version.dll");
-        StatusText.Text = missing.Count == 0
-            ? T("status.files_ok")
-            : F("status.files_missing", string.Join(", ", missing));
+        if (missing.Count == 0)
+        {
+            StatusText.Text = T("status.files_ok");
+            return;
+        }
+        StatusText.Text = F("status.files_missing", string.Join(", ", missing));
+        _ = StartRunnerDownloadAsync();
+    }
+
+    // ---------- Скачивание сборки: прогресс + версия + отмена ----------
+
+    /// <summary>manifest.json рядом с exe (или выше по дереву); null если не найден/не разобран.</summary>
+    private static LauncherManifest? LoadManifest()
+    {
+        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        for (int i = 0; i < 4 && dir is not null; i++, dir = dir.Parent)
+        {
+            string path = Path.Combine(dir.FullName, "manifest.json");
+            if (!File.Exists(path))
+                continue;
+            try { return ManifestParser.ParseFile(path); }
+            catch (Exception) { return null; }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Скачивание выбранной сборки (LarpCity/Vodka) из GitHub-релиза: резолв тега версии,
+    /// прогресс в неоновую панель, отмена через CancellationTokenSource (BuildDownloader
+    /// удаляет .part-файл при любой ошибке, включая отмену).
+    /// </summary>
+    private async Task StartRunnerDownloadAsync()
+    {
+        string folder = GameFolderBox.Text;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            StatusText.Text = T("status.need_folder");
+            return;
+        }
+
+        bool vodka = RunnerVodkaCard.IsChecked == true;
+        string runnerName = vodka ? "Vodka" : "LarpCity";
+        string runnerId = vodka ? "vodka" : "larpcity";
+
+        LauncherManifest? manifest = LoadManifest();
+        RunnerRef? runner = manifest?.Runners.FirstOrDefault(r =>
+            string.Equals(r.Id, runnerId, StringComparison.OrdinalIgnoreCase));
+        if (runner is null || string.IsNullOrWhiteSpace(runner.Repo))
+        {
+            StatusText.Text = T("download.no_manifest");
+            return;
+        }
+
+        _downloading = true;
+        _downloadCts = new CancellationTokenSource();
+        SetDownloadingUi(true);
+        _downloadPercent = 0;
+        DownloadProgressFill.Width = 0;
+        DownloadPanel.Visibility = Visibility.Visible;
+        DownloadStatusText.Text = F("download.resolving", runnerName);
+
+        // Паттерн asset: точное имя → glob → дефолт *.zip.
+        string pattern = !string.IsNullOrWhiteSpace(runner.Asset) ? runner.Asset
+            : !string.IsNullOrWhiteSpace(runner.AssetPattern) ? runner.AssetPattern
+            : "*.zip";
+
+        try
+        {
+            var resolver = new ReleaseResolver(_http);
+            var (release, asset) = await resolver.ResolveAssetAsync(runner.Repo, pattern, _downloadCts.Token);
+
+            // Версия релиза — на карточку сборки.
+            if (vodka) _vodkaVersion = release.TagName; else _larpVersion = release.TagName;
+            UpdateVersionLabels();
+
+            string destination = Path.Combine(folder, asset.Name);
+            var progress = new Progress<long>(bytes =>
+                UpdateDownloadProgress(bytes, asset.Size, runnerName, release.TagName));
+            var downloader = new BuildDownloader(_http);
+            await downloader.DownloadAsync(asset, destination, null, progress, _downloadCts.Token);
+
+            DownloadPanel.Visibility = Visibility.Collapsed;
+            UpdateStatusPills();
+            StatusText.Text = F("download.done", runnerName, release.TagName);
+        }
+        catch (OperationCanceledException)
+        {
+            // Отмена: BuildDownloader уже удалил .part-файл.
+            DownloadPanel.Visibility = Visibility.Collapsed;
+            StatusText.Text = T("download.cancelled");
+        }
+        catch (Exception ex) when (ex is DownloadException or HttpRequestException or IOException)
+        {
+            DownloadPanel.Visibility = Visibility.Collapsed;
+            StatusText.Text = F("download.failed", ex.Message);
+        }
+        finally
+        {
+            _downloading = false;
+            _downloadCts?.Dispose();
+            _downloadCts = null;
+            SetDownloadingUi(false);
+        }
+    }
+
+    /// <summary>Прогресс: ширина неоновой заливки + строка «Скачивание LarpCity v1.3.0: 45% (120 / 260 МБ)».</summary>
+    private void UpdateDownloadProgress(long receivedBytes, long totalBytes, string runnerName, string version)
+    {
+        _downloadPercent = totalBytes > 0 ? Math.Min(100.0, receivedBytes * 100.0 / totalBytes) : 0;
+        DownloadProgressFill.Width = DownloadProgressBar.ActualWidth * _downloadPercent / 100.0;
+        DownloadStatusText.Text = F("download.status",
+            runnerName,
+            version,
+            _downloadPercent.ToString("0"),
+            Math.Round(receivedBytes / 1048576.0).ToString(),
+            Math.Round(totalBytes / 1048576.0).ToString());
+    }
+
+    private void DownloadProgressBar_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        DownloadProgressFill.Width = DownloadProgressBar.ActualWidth * _downloadPercent / 100.0;
+
+    private void CancelDownloadButton_Click(object sender, RoutedEventArgs e) => _downloadCts?.Cancel();
+
+    /// <summary>Блокировка UI на время скачивания: ИГРАТЬ, карточки сборок, кнопки папки.</summary>
+    private void SetDownloadingUi(bool busy)
+    {
+        PlayButton.IsEnabled = !busy;
+        UpdateButton.IsEnabled = !busy;
+        RepairButton.IsEnabled = !busy;
+        RunnerLarpCard.IsEnabled = !busy;
+        RunnerVodkaCard.IsEnabled = !busy;
+        PickBuildFolderButton.IsEnabled = !busy;
+        PickFolderButton.IsEnabled = !busy;
+        OpenFolderButton.IsEnabled = !busy;
+    }
+
+    // ---------- Клик по красной пилюле: доустановка недостающего компонента ----------
+
+    private void PillBuild_Click(object sender, RoutedEventArgs e)
+    {
+        if (_downloading)
+            return;
+        string folder = GameFolderBox.Text;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            StatusText.Text = T("status.need_folder");
+            return;
+        }
+        _ = StartRunnerDownloadAsync();
+    }
+
+    private void PillCoop_Click(object sender, RoutedEventArgs e)
+    {
+        string folder = GameFolderBox.Text;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            StatusText.Text = T("status.need_folder_short");
+            return;
+        }
+        try
+        {
+            IReadOnlyList<string> applied = InstalledBuildApplier.ApplyCoop(folder, AppContext.BaseDirectory);
+            bool hasAddon = applied.Any(a =>
+                !string.Equals(a, StrictCoOpConfig.InstallModeFileName, StringComparison.OrdinalIgnoreCase));
+            StatusText.Text = hasAddon ? T("pill.install_coop") : T("pill.no_local_files");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusText.Text = F("download.failed", ex.Message);
+        }
+        UpdateStatusPills();
+    }
+
+    private void PillSave_Click(object sender, RoutedEventArgs e)
+    {
+        string profile = Path.Combine(AppContext.BaseDirectory, "profile");
+        if (SaveInstaller.MarkerExists(profile))
+        {
+            UpdateStatusPills();
+            return;
+        }
+        string folder = GameFolderBox.Text;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            StatusText.Text = T("status.need_folder_short");
+            return;
+        }
+        string fallback = Path.Combine(AppContext.BaseDirectory, "assets", "saves", "jason_house");
+        if (!Directory.Exists(fallback))
+        {
+            StatusText.Text = T("pill.no_local_files");
+            return;
+        }
+        try
+        {
+            var result = new SaveInstaller().InstallFromDirectory(fallback, folder, profile);
+            StatusText.Text = result.Message;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            StatusText.Text = F("download.failed", ex.Message);
+        }
+        UpdateStatusPills();
+    }
+
+    // ---------- «📂» — открыть папку игры в Проводнике ----------
+
+    private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        string folder = GameFolderBox.Text;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        {
+            StatusText.Text = T("status.need_folder_short");
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Проводник недоступен — не роняем лаунчер.
+        }
     }
 
     private void VipButton_Click(object sender, RoutedEventArgs e) => OpenUrl(DonateUrl);

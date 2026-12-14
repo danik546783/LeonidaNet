@@ -37,12 +37,18 @@ public static class UiText
         ["card.runner"] = ("СБОРКА И РАННЕР", "BUILD & RUNNER"),
         ["gpu.unknown"] = ("GPU: не определена", "GPU: not detected"),
         ["gpu.found"] = ("GPU: {0} ({1} ГБ VRAM)", "GPU: {0} ({1} GB VRAM)"),
-        ["runner.larp.desc"] = ("Оптимально для RTX, стабильный FPS", "Optimal for RTX, stable FPS"),
-        ["runner.vodka.desc"] = ("Альтернативный раннер, работает на всех картах", "Alternative runner, works on all maps"),
+        ["runner.larp.desc"] = ("Работает на всех картах — AMD и NVIDIA", "Works on all cards — AMD & NVIDIA"),
+        ["runner.vodka.desc"] = ("Альтернативный раннер — AMD и NVIDIA", "Alternative runner — AMD & NVIDIA"),
         ["badge.recommended"] = ("Рекомендуемо", "Recommended"),
         ["badge.selected"] = ("ВЫБРАНО", "SELECTED"),
+        ["label.version"] = ("Версия: {0}", "Version: {0}"),
         ["toggle.clean_save"] = ("Авто-установка чистого сейва (без тюрьмы)", "Auto-install clean save (no jail)"),
         ["btn.pick_build_folder"] = ("Указать папку готовой сборки", "Point to an installed build folder"),
+        ["btn.cancel_download"] = ("✕ Отменить", "✕ Cancel"),
+        ["tooltip.open_folder"] = ("Открыть папку игры в проводнике", "Open game folder in Explorer"),
+        ["tooltip.pill_build"] = ("Клик — скачать сборку", "Click — download the build"),
+        ["tooltip.pill_coop"] = ("Клик — доустановить Menyoo Co-Op", "Click — install Menyoo Co-Op"),
+        ["tooltip.pill_save"] = ("Клик — установить чистый сейв", "Click — install clean save"),
 
         // ── Action dock ──
         ["btn.play"] = ("▶  ИГРАТЬ", "▶  PLAY"),
@@ -79,6 +85,21 @@ public static class UiText
             "Repaired: save marker reset, config is strict online, shader cache cleared. Press PLAY."),
         ["status.repair_failed"] = ("Не удалось починить: {0}", "Repair failed: {0}"),
         ["status.crash_copied"] = ("Скопировано: краш-лог в буфере обмена.", "Copied: crash log is in the clipboard."),
+
+        // ── Скачивание сборки (прогресс, версия, отмена) ──
+        ["download.resolving"] = ("Определение последнего релиза {0}…", "Resolving latest {0} release…"),
+        ["download.status"] = ("Скачивание {0} {1}: {2}% ({3} / {4} МБ)", "Downloading {0} {1}: {2}% ({3} / {4} MB)"),
+        ["download.done"] = ("Сборка {0} {1} установлена.", "Build {0} {1} installed."),
+        ["download.cancelled"] = ("Скачивание отменено — временный файл удалён.", "Download cancelled — temporary file removed."),
+        ["download.failed"] = ("Не удалось скачать: {0}", "Download failed: {0}"),
+        ["download.no_manifest"] = ("manifest.json не найден рядом с лаунчером — скачать сборку нельзя.",
+            "manifest.json not found next to the launcher — cannot download the build."),
+
+        // ── Доустановка по клику на красную пилюлю ──
+        ["pill.install_coop"] = ("Menyoo Co-Op доустановлен.", "Menyoo Co-Op installed."),
+        ["pill.install_save"] = ("Чистый сейв установлен.", "Clean save installed."),
+        ["pill.no_local_files"] = ("Нет локальных файлов — нажми «Обновить» для скачивания.",
+            "No local files — press «Update» to download."),
 
         // ── Диалоги ──
         ["dialog.pick_game_folder"] = ("Укажи папку с игрой", "Select the game folder"),
