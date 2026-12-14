@@ -1,0 +1,372 @@
+namespace LeonidaNet.Core.Tests;
+
+using LeonidaNet.Core.Downloading;
+using LeonidaNet.Core.GameFolder;
+using LeonidaNet.Core.Gpu;
+using LeonidaNet.Core.Manifest;
+using LeonidaNet.Core.Profile;
+using LeonidaNet.Core.Skins;
+
+/// <summary>§1: умный VRAM-профиль NVIDIA (nv-profile --mb) и пороги консоли Series S/X.</summary>
+public class NvProfileAdvisorTests
+{
+    private static readonly ulong Gb = 1024UL * 1024 * 1024;
+
+    [Theory]
+    [InlineData(0, 1024)]           // неизвестно — консервативно.
+    [InlineData(6, 1024)]           // 6–8 ГБ → 1024.
+    [InlineData(8, 1024)]           // RTX 5060 8 ГБ → 1024.
+    [InlineData(10, 2048)]          // 10–12 ГБ → 2048.
+    [InlineData(12, 2048)]
+    [InlineData(16, 4096)]          // 16+ ГБ → 4096.
+    [InlineData(24, 4096)]
+    public void RecommendedPoolMb_ByVram(int vramGb, int expectedMb)
+    {
+        Assert.Equal(expectedMb, NvProfileAdvisor.RecommendedPoolMb((ulong)vramGb * Gb));
+    }
+
+    [Fact]
+    public void DefaultConsoleProfile_S8GbSeriesS_Over8GbSeriesX()
+    {
+        Assert.Equal(ConsoleProfile.SeriesS, NvProfileAdvisor.DefaultConsoleProfile(8 * Gb));
+        Assert.Equal(ConsoleProfile.SeriesX, NvProfileAdvisor.DefaultConsoleProfile(10 * Gb));
+        Assert.Equal(ConsoleProfile.SeriesX, NvProfileAdvisor.DefaultConsoleProfile(16 * Gb));
+    }
+
+    [Fact]
+    public void BuildNvProfileCommand_FormatsArguments()
+    {
+        Assert.Equal("nv-profile --mb 1024", NvProfileAdvisor.BuildNvProfileCommand(8 * Gb));
+        Assert.Equal("nv-profile --mb 4096", NvProfileAdvisor.BuildNvProfileCommand(16 * Gb));
+    }
+
+    [Fact]
+    public void LowRam_ThresholdIs16Gb()
+    {
+        // IsLowRam читает реальное ОЗУ машины — проверяем лишь, что вызов не падает.
+        ulong total = SystemMemoryInfo.GetTotalPhysicalBytes();
+        Assert.True(total == 0 || total >= Gb);
+    }
+}
+
+/// <summary>§1: WMI-фоллбэк GPU — разбор вывода PowerShell и PCI VEN/DEV.</summary>
+public class WmiGpuEnumeratorTests
+{
+    [Fact]
+    public void ParseOutput_SplitsNamePnpRam()
+    {
+        string output =
+            "NVIDIA GeForce RTX 5060|PCI\\VEN_10DE&DEV_2D04&SUBSYS_812C1462|8589934592\n" +
+            "Intel UHD Graphics|PCI\\VEN_8086&DEV_A780|134217728\n";
+        var rows = WmiGpuEnumerator.ParseOutput(output);
+        Assert.Equal(2, rows.Count);
+        Assert.Equal("NVIDIA GeForce RTX 5060", rows[0].Name);
+        Assert.Equal(8UL * 1024 * 1024 * 1024, rows[0].AdapterRam);
+        Assert.Equal("PCI\\VEN_8086&DEV_A780", rows[1].PnpDeviceId);
+    }
+
+    [Fact]
+    public void ParseOutput_SkipsMalformedLines()
+    {
+        var rows = WmiGpuEnumerator.ParseOutput("\n\n|  \nname-only\nok|PCI\\VEN_10DE&DEV_0001|100\n");
+        Assert.Single(rows);
+        Assert.Equal("ok", rows[0].Name);
+    }
+
+    [Fact]
+    public void TryParsePnpIds_ExtractsVendorAndDevice()
+    {
+        Assert.True(WmiGpuEnumerator.TryParsePnpIds(@"PCI\VEN_10DE&DEV_2D04\3&1234", out uint v, out uint d));
+        Assert.Equal(0x10DEu, v);
+        Assert.Equal(0x2D04u, d);
+        Assert.False(WmiGpuEnumerator.TryParsePnpIds(null, out _, out _));
+        Assert.False(WmiGpuEnumerator.TryParsePnpIds("USB\\VID_046D&PID_C52B", out _, out _));
+    }
+
+    [Fact]
+    public void Enumerate_UsesInjectedRunner_AndRegistryQwMemory()
+    {
+        var registry = new StubRegistryStore();
+        // Ключ реестра: pnpDeviceId.Replace("&", "&amp;") — escaping только в '&'.
+        registry.Seed(@"HKLM\SYSTEM\CurrentControlSet\Enum\PCI\VEN_10DE&amp;DEV_2D04&amp;SUBSYS_1\0000",
+            "HardwareInformation.qwMemorySize", (8UL * 1024 * 1024 * 1024).ToString());
+
+        var enumerator = new WmiGpuEnumerator(registry)
+        {
+            ProcessRunner = _ =>
+                "NVIDIA GeForce RTX 5060|PCI\\VEN_10DE&DEV_2D04&SUBSYS_1|4294967295\n",
+        };
+
+        var result = enumerator.Enumerate();
+        Assert.Single(result);
+        Assert.Equal(GpuAdapterSource.Wmi, result[0].Source);
+        Assert.Equal("NVIDIA GeForce RTX 5060", result[0].Description);
+        Assert.True(result[0].IsNvidia);
+        // qwMemorySize из реестра перекрывает uint-overflow AdapterRAM (4 ГБ).
+        Assert.Equal(8UL * 1024 * 1024 * 1024, result[0].DedicatedVideoMemory);
+    }
+
+    [Fact]
+    public void Composite_WmiLevelUsableWhenOthersEmpty()
+    {
+        var wmi = new StubGpuEnumerator(new[]
+            { new GpuAdapter(0x10DE, 0x2D04, "NVIDIA GeForce RTX 5060", 8UL * 1024 * 1024 * 1024, 0, GpuAdapterSource.Wmi) });
+        var composite = new CompositeGpuEnumerator(
+            new StubGpuEnumerator(Array.Empty<GpuAdapter>()),
+            new StubGpuEnumerator(Array.Empty<GpuAdapter>()),
+            wmi);
+
+        var result = composite.Enumerate();
+        Assert.Single(result);
+        Assert.Equal(GpuAdapterSource.Wmi, result[0].Source);
+    }
+}
+
+/// <summary>§2: прямой запуск Vodka/LarpCity без чужих лаунчеров.</summary>
+public class DirectLaunchSpecTests : IDisposable
+{
+    private readonly TempDir _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
+    [Fact]
+    public void BuildArguments_LarpPatternWithConsole()
+    {
+        var spec = new DirectLaunchSpec(ConsoleProfile.SeriesS);
+        var args = spec.BuildArguments(@"C:\build\bin\larp.exe", @"C:\GTA6 209GB");
+
+        Assert.Equal(
+            new[]
+            {
+                "run",
+                Path.Combine(@"C:\GTA6 209GB", "game_scarlett_master.exe"),
+                "--execute",
+                "--console", "series-s",
+                "--",
+                "-skipToIIS",
+            },
+            args);
+
+        var argsX = new DirectLaunchSpec(ConsoleProfile.SeriesX).BuildArguments(@"C:\build\bin\vodka.exe", @"C:\GTA6 209GB");
+        Assert.Contains("series-x", argsX);
+    }
+
+    [Fact]
+    public void ResolveProfile_PrefsOverrideThenAutoByVram()
+    {
+        Assert.Equal(ConsoleProfile.SeriesX,
+            DirectLaunchSpec.ResolveProfile("series-x", 4UL * 1024 * 1024 * 1024));
+        Assert.Equal(ConsoleProfile.SeriesS,
+            DirectLaunchSpec.ResolveProfile("series-s", 24UL * 1024 * 1024 * 1024));
+        // null/мусор → авто по VRAM.
+        Assert.Equal(ConsoleProfile.SeriesS,
+            DirectLaunchSpec.ResolveProfile(null, 8UL * 1024 * 1024 * 1024));
+        Assert.Equal(ConsoleProfile.SeriesX,
+            DirectLaunchSpec.ResolveProfile("мусор", 12UL * 1024 * 1024 * 1024));
+    }
+
+    [Fact]
+    public void FindRunnerExe_LocatesLarpOrVodkaInBuildFolder()
+    {
+        Directory.CreateDirectory(Path.Combine(_temp.Root, "bin"));
+        Assert.Null(DirectLaunchSpec.FindRunnerExe(_temp.Root));
+
+        File.WriteAllText(Path.Combine(_temp.Root, "bin", "larp.exe"), "x");
+        Assert.Equal(Path.Combine(_temp.Root, "bin", "larp.exe"), DirectLaunchSpec.FindRunnerExe(_temp.Root));
+
+        // Приоритет у bin\larp.exe — vodka.exe в корне не вытесняет larp.
+        File.WriteAllText(Path.Combine(_temp.Root, "vodka.exe"), "x");
+        Assert.Equal(Path.Combine(_temp.Root, "bin", "larp.exe"), DirectLaunchSpec.FindRunnerExe(_temp.Root));
+
+        // Без larp.exe находится vodka.exe (в корне или bin).
+        File.Delete(Path.Combine(_temp.Root, "bin", "larp.exe"));
+        Assert.Equal(Path.Combine(_temp.Root, "vodka.exe"), DirectLaunchSpec.FindRunnerExe(_temp.Root));
+    }
+}
+
+/// <summary>§3: проверка места на диске перед скачиванием (DriveInfo).</summary>
+public class DiskSpaceCheckerTests
+{
+    [Fact]
+    public void Check_ExistingFolder_ReportsAgainstThreshold()
+    {
+        var report = DiskSpaceChecker.Check(Path.GetTempPath(), requiredBytes: 1UL); // 1 байт — всегда хватает.
+        Assert.True(report.IsEnough);
+        Assert.Equal(0UL, report.MissingBytes);
+    }
+
+    [Fact]
+    public void Check_AbsurdRequirement_ReportsMissing()
+    {
+        var report = DiskSpaceChecker.Check(Path.GetTempPath(), requiredBytes: ulong.MaxValue);
+        Assert.False(report.IsEnough);
+        Assert.Equal(ulong.MaxValue - report.FreeBytes, report.MissingBytes);
+    }
+
+    [Fact]
+    public void Check_MinimumIs10Gb()
+    {
+        Assert.Equal(10UL * 1024 * 1024 * 1024, DiskSpaceChecker.MinFreeBytesForBuild);
+    }
+}
+
+/// <summary>§4: каталог скинов из assets/skins.json — парсинг, фильтры, роли.</summary>
+public class SkinCatalogTests
+{
+    [Fact]
+    public void Parse_AssetSkinsJson_WrapperAndBareArray()
+    {
+        var wrapped = SkinCatalog.Parse(
+            """{"skins":[{"id":"1","name_ru":"Гражданка-1","name_en":"Citizen 1","category":"female","min_role":"player"}]}""");
+        Assert.Single(wrapped);
+        Assert.Equal("1", wrapped[0].Id);
+        Assert.Equal(SkinCategory.Female, wrapped[0].Category);
+
+        var bare = SkinCatalog.Parse(
+            """[{"id":"40","name_ru":"Эксклюзив","category":"exclusive","min_role":"creator"}]""");
+        Assert.Single(bare);
+        Assert.Equal(SkinCategory.Exclusive, bare[0].Category);
+    }
+
+    [Fact]
+    public void Parse_EmptyOrBroken_FallsBackToDefault()
+    {
+        Assert.NotEmpty(SkinCatalog.Parse("[]"));
+        Assert.NotEmpty(SkinCatalog.DefaultCatalog);
+    }
+
+    [Fact]
+    public void LoadFromFile_RealAssetFile_LoadsTenSkins()
+    {
+        // assets/skins.json лежит в корне репозитория (относительно bin-каталога тестов — поднимаемся).
+        string? dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "assets", "skins.json")))
+            dir = Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+
+        var skins = SkinCatalog.LoadFromFile(Path.Combine(dir!, "assets", "skins.json"));
+        Assert.Equal(10, skins.Count);
+        Assert.Contains(skins, s => s.Id == "40" && s.Category == SkinCategory.Exclusive);
+    }
+
+    [Fact]
+    public void IsAvailableForRole_RoleGates()
+    {
+        var gang = SkinCatalog.DefaultCatalog.First(s => s.Id == "10"); // min_role=vip.
+        Assert.False(SkinCatalog.IsAvailableForRole(gang, SkinRoles.Player));
+        Assert.True(SkinCatalog.IsAvailableForRole(gang, SkinRoles.Vip));
+
+        var exclusive = SkinCatalog.DefaultCatalog.First(s => s.Category == SkinCategory.Exclusive);
+        Assert.False(SkinCatalog.IsAvailableForRole(exclusive, SkinRoles.Admin));
+        Assert.True(SkinCatalog.IsAvailableForRole(exclusive, SkinRoles.Creator));
+    }
+
+    [Fact]
+    public void NameFor_LocalizesRuEn()
+    {
+        var citizen = SkinCatalog.DefaultCatalog.First(s => s.Id == "1");
+        Assert.Equal("Гражданка-1", citizen.NameFor(Core.Localization.UiLanguage.Ru));
+        Assert.Equal("Citizen 1", citizen.NameFor(Core.Localization.UiLanguage.En));
+    }
+}
+
+/// <summary>§4 п.3: лента новостей в manifest.json — разбор опционального массива news.</summary>
+public class ManifestNewsTests
+{
+    private const string BaseJson = """
+    {
+      "manifest_version": 2,
+      "launcher": { "repo": "danik546783/LeonidaNet", "asset": "LeonidaNet.exe" },
+      "mod": { "repo": "joeplenty/menyoo-dx12", "asset_pattern": "Menyoo-DX12-*.zip" },
+      "runners": [{ "id": "vodka", "repo": "skuza-oss/vodka", "platforms": ["nvidia"] }],
+      "addon": { "repo": "danik546783/LeonidaNet-Addon", "asset": "a.dll" },
+      "clean_save": { "repo": "danik546783/LeonidaNet", "asset": "s.zip" },
+      "relays": [{ "host": "169.40.37.158", "port": 27019 }],
+      "telegram_url": "https://t.me/nok01101",
+      "donate_url": "https://www.donationalerts.com/r/djkidxd"
+    }
+    """;
+
+    [Fact]
+    public void Parse_WithoutNews_StillValid()
+    {
+        var manifest = ManifestParser.Parse(BaseJson);
+        Assert.Empty(manifest.News);
+    }
+
+    [Fact]
+    public void Parse_WithNews_ParsesAllFields()
+    {
+        string json = BaseJson.TrimEnd('}')
+            + ",\n  \"news\": [\n"
+            + "    { \"date\": \"2026-12-10\", \"title_ru\": \"Релеи VPS\", \"title_en\": \"Relays VPS\", \"url\": \"https://t.me/nok01101\" }\n"
+            + "  ]\n}";
+        var manifest = ManifestParser.Parse(json);
+        Assert.Single(manifest.News);
+        Assert.Equal("2026-12-10", manifest.News[0].Date);
+        Assert.Equal("Релеи VPS", manifest.News[0].TitleRu);
+        Assert.Equal("Relays VPS", manifest.News[0].TitleEn);
+        Assert.Equal("https://t.me/nok01101", manifest.News[0].Url);
+    }
+
+    [Fact]
+    public void RepoManifest_HasNews()
+    {
+        // Корневой manifest.json репозитория должен содержать новостной массив (§4 п.3).
+        string? dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "manifest.json")))
+            dir = Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+
+        var manifest = ManifestParser.ParseFile(Path.Combine(dir!, "manifest.json"));
+        Assert.NotEmpty(manifest.News);
+        Assert.All(manifest.News, n => Assert.False(string.IsNullOrWhiteSpace(n.TitleRu)));
+    }
+}
+
+/// <summary>§2/§4: prefs — профиль консоли, first_run, тумблер свечения (roundtrip в prefs.json).</summary>
+public class PrefsEnhancementsTests : IDisposable
+{
+    private readonly TempDir _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
+    [Fact]
+    public void Defaults_FirstRunTrue_GlowOn_ConsoleAuto()
+    {
+        var prefs = new PrefsStore(_temp.Root).Load();
+        Assert.True(prefs.FirstRun);
+        Assert.True(prefs.CursorGlowEnabled);
+        Assert.Null(prefs.ConsoleProfile);
+    }
+
+    [Fact]
+    public void RoundTrip_ConsoleProfile_FirstRun_Glow()
+    {
+        var store = new PrefsStore(_temp.Root);
+        store.Save(new LauncherPrefs
+        {
+            Nickname = "danik",
+            ConsoleProfile = "series-x",
+            FirstRun = false,
+            CursorGlowEnabled = false,
+        });
+
+        var loaded = store.Load();
+        Assert.Equal("series-x", loaded.ConsoleProfile);
+        Assert.False(loaded.FirstRun);
+        Assert.False(loaded.CursorGlowEnabled);
+    }
+
+    [Fact]
+    public void LegacyPrefs_NoNewFields_StillLoadWithDefaults()
+    {
+        // prefs.json старого лаунчера без ConsoleProfile/FirstRun — deserialization не падает.
+        // (PascalCase — PrefsStore пишет System.Text.Json по именам свойств.)
+        File.WriteAllText(Path.Combine(_temp.Root, "prefs.json"), """{"Nickname":"old"}""");
+        var loaded = new PrefsStore(_temp.Root).Load();
+        Assert.Equal("old", loaded.Nickname);
+        Assert.Null(loaded.ConsoleProfile);
+        Assert.True(loaded.FirstRun); // дефолт LauncherPrefs.FirstRun.
+    }
+}

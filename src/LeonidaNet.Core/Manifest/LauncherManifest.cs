@@ -38,6 +38,28 @@ public sealed class LauncherManifest
 
     [JsonPropertyName("donate_url")]
     public string DonateUrl { get; set; } = "";
+
+    /// <summary>Мини-лента новостей (опционально — старые манифесты без news остаются валидными).</summary>
+    [JsonPropertyName("news")]
+    public List<NewsItem> News { get; set; } = new();
+}
+
+/// <summary>Новость для мини-ленты в карточке «Сервер и поддержка».</summary>
+public sealed class NewsItem
+{
+    /// <summary>Дата публикации ('yyyy-MM-dd').</summary>
+    [JsonPropertyName("date")]
+    public string Date { get; set; } = "";
+
+    [JsonPropertyName("title_ru")]
+    public string TitleRu { get; set; } = "";
+
+    [JsonPropertyName("title_en")]
+    public string TitleEn { get; set; } = "";
+
+    /// <summary>Ссылка на подробный пост (Telegram и т.п.).</summary>
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = "";
 }
 
 /// <summary>Репозиторий GitHub + asset для скачивания (опциональный SHA-256).</summary>

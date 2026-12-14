@@ -315,17 +315,23 @@
         </Style>
 
         <!-- Radio-карточка выбора сборки (LarpCity / Vodka): выбранная — неоновая
-             градиентная рамка #FF2A85→#00F0FF (2px) + полупрозрачная заливка #1AFF2A85 -->
+             градиентная рамка #FF2A85→#00F0FF (2px) + полупрозрачная заливка #1AFF2A85.
+             Плавная анимация рамки 200ms (Ring-оверлей,Opacity 0→1 при выборе) — §4 визуальный лоск. -->
         <Style x:Key="RunnerRadioCard" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" CornerRadius="10" Background="{StaticResource GlassInner}"
-                                BorderBrush="{StaticResource GlassEdge}" BorderThickness="1" Padding="12,10">
-                            <ContentPresenter />
-                        </Border>
+                        <Grid>
+                            <Border x:Name="Bd" CornerRadius="10" Background="{StaticResource GlassInner}"
+                                    BorderBrush="{StaticResource GlassEdge}" BorderThickness="1" Padding="12,10">
+                                <ContentPresenter />
+                            </Border>
+                            <!-- Неоновое кольцо: плавно проявляется при выборе (200ms) -->
+                            <Border x:Name="Ring" CornerRadius="10" Opacity="0" IsHitTestVisible="False"
+                                    BorderBrush="{StaticResource LogoGradient}" BorderThickness="2" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource FocusEdge}" />
@@ -334,6 +340,24 @@
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource LogoGradient}" />
                                 <Setter TargetName="Bd" Property="BorderThickness" Value="2" />
                                 <Setter TargetName="Bd" Property="Background" Value="#1AFF2A85" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Ring"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             From="0" To="1" Duration="0:0:0.2" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Ring"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             From="1" To="0" Duration="0:0:0.2" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
@@ -363,11 +387,38 @@
                             <ContentPresenter VerticalAlignment="Center" Margin="10,0,0,0" />
                         </StackPanel>
                         <ControlTemplate.Triggers>
+                            <!-- Плавное скольжение ползунка: 180ms CubicEase (визуальный лоск §4) -->
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Track" Property="Background" Value="#5500F0FF" />
                                 <Setter TargetName="Thumb" Property="Background" Value="#00F0FF" />
-                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right" />
-                                <Setter TargetName="Thumb" Property="Margin" Value="0,0,2,0" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <ThicknessAnimation Storyboard.TargetName="Thumb"
+                                                                Storyboard.TargetProperty="Margin"
+                                                                From="2,0,0,0" To="24,0,0,0"
+                                                                Duration="0:0:0.18">
+                                                <ThicknessAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut" />
+                                                </ThicknessAnimation.EasingFunction>
+                                            </ThicknessAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <ThicknessAnimation Storyboard.TargetName="Thumb"
+                                                                Storyboard.TargetProperty="Margin"
+                                                                From="24,0,0,0" To="2,0,0,0"
+                                                                Duration="0:0:0.18">
+                                                <ThicknessAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut" />
+                                                </ThicknessAnimation.EasingFunction>
+                                            </ThicknessAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource FocusEdge}" />
@@ -489,6 +540,24 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
+            <!-- ═══ Ambient Cursor Glow (§4): крупное размытое неоновое пятно 500×500 за курсором.
+                 Lower-слой фона: IsHitTestVisible=False, следует за PreviewMouseMove (MainWindow.xaml.cs). ═══ -->
+            <Canvas x:Name="GlowLayer" Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False"
+                    ClipToBounds="True" Panel.ZIndex="0" Margin="0" Background="{x:Null}">
+                <Ellipse x:Name="CursorGlow" Width="500" Height="500" Opacity="0.55">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush GradientOrigin="0.5,0.5" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                            <GradientStop Color="#26FF2A85" Offset="0" />
+                            <GradientStop Color="#1400F0FF" Offset="0.55" />
+                            <GradientStop Color="#00000000" Offset="1" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                    <Ellipse.Effect>
+                        <BlurEffect Radius="85" />
+                    </Ellipse.Effect>
+                </Ellipse>
+            </Canvas>
+
             <!-- ═══ Топбар (§2): логотип, статус сервера, DEV, кнопки окна ═══ -->
             <Border Grid.Row="0" Background="#E60D0C16" CornerRadius="14,14,0,0"
                     BorderBrush="{StaticResource GlassEdge}" BorderThickness="0,0,0,1">
@@ -537,6 +606,10 @@
                             <TextBlock Text="DEV" FontSize="11" FontWeight="Bold"
                                        Foreground="{StaticResource AmberGold}" />
                         </Border>
+                        <!-- Настройки ⚙: тумблер Ambient Cursor Glow (§4 п.1). Popup живёт в корне окна
+                             (SettingsPopup), открывается по клику (WPF: у Button нет Flyout). -->
+                        <Button x:Name="SettingsButton" Content="⚙" Style="{StaticResource TitleBarButton}"
+                                Click="SettingsButton_Click" Margin="0,0,4,0" />
                         <Button x:Name="MinimizeButton" Style="{StaticResource TitleBarButton}"
                                 Content="—" Click="MinimizeButton_Click" />
                         <Button x:Name="CloseButton" Style="{StaticResource TitleBarButton}"
@@ -701,6 +774,40 @@
                                 </RadioButton>
                             </Grid>
 
+                            <!-- Переключатель профиля консоли Series S | Series X (§4 п.2):
+                                 сохраняется в prefs.json; по умолчанию — S для ≤8 ГБ VRAM, X для >8 ГБ. -->
+                            <Grid Margin="0,12,0,0">
+                                <TextBlock x:Name="ConsoleProfileLabel" Text="Профиль консоли" FontSize="12"
+                                           FontWeight="Medium" Foreground="{StaticResource TextSecondary}"
+                                           VerticalAlignment="Center" />
+                                <Border HorizontalAlignment="Right" Background="{StaticResource GlassInner}"
+                                        CornerRadius="9" Padding="2" ToolTip="Профиль графики для прямого запуска: S — экономный (≤8 ГБ VRAM), X — полный (>8 ГБ VRAM)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button x:Name="ConsoleSButton" Content="Series S" Style="{StaticResource LangSegmentButton}"
+                                                Width="64" Click="ConsoleProfileButton_Click" Tag="series-s" />
+                                        <TextBlock Text="|" FontSize="11" Foreground="{StaticResource TextMuted}"
+                                                   VerticalAlignment="Center" Margin="1,0" />
+                                        <Button x:Name="ConsoleXButton" Content="Series X" Style="{StaticResource LangSegmentButton}"
+                                                Width="64" Click="ConsoleProfileButton_Click" Tag="series-x" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Мягкая янтарная подсказка: ОЗУ ≤16 ГБ → Series S + файл подкачки (показывается в code-behind) -->
+                            <TextBlock x:Name="LowRamHint" FontSize="11" FontWeight="Medium"
+                                       Foreground="{StaticResource AmberGold}" Margin="0,8,0,0"
+                                       TextWrapping="Wrap" Visibility="Collapsed"
+                                       Text="Обнаружено ≤16 ГБ ОЗУ — рекомендуется профиль Series S и файл подкачки от 16 ГБ" />
+
+                            <!-- VRAM-профиль NVIDIA одной кнопкой: larp.exe nv-profile (аргумент «mb»), UAC, тихо, Toast -->
+                            <Button x:Name="VramProfileButton" Style="{StaticResource GlassActionButton}"
+                                    Height="36" Margin="0,12,0,0" Click="VramProfileButton_Click"
+                                    BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}"
+                                    ToolTip="Тихо применит 'larp.exe nv-profile --mb N' (нужны права администратора)">
+                                <TextBlock x:Name="VramProfileButtonText" Text="⚡ Применить VRAM-профиль"
+                                           FontSize="12" HorizontalAlignment="Center" />
+                            </Button>
+
                             <!-- Toggle: авто-установка чистого сейва (§5 п.2, вкл. по умолчанию) -->
                             <CheckBox x:Name="CleanSaveToggle" Style="{StaticResource NeonToggle}"
                                       IsChecked="True" Margin="0,12,0,0"
@@ -777,7 +884,17 @@
                     <!-- Карточка 3: Профиль игрока -->
                     <Border Grid.Row="0" Style="{StaticResource GlassCardStyle}">
                         <StackPanel>
-                            <TextBlock x:Name="ProfileCardTitle" Text="ПРОФИЛЬ ИГРОКА" Style="{StaticResource CardTitle}" Margin="0,0,0,10" />
+                            <Grid Margin="0,0,0,10">
+                                <TextBlock x:Name="ProfileCardTitle" Text="ПРОФИЛЬ ИГРОКА" Style="{StaticResource CardTitle}"
+                                           VerticalAlignment="Center" />
+                                <!-- Бейдж [CREATOR]: светится, если creator.key лежит рядом с .exe (разблокирует «Эксклюзив») -->
+                                <Border x:Name="CreatorBadge" Visibility="Collapsed" HorizontalAlignment="Right"
+                                        Background="#33FF2A85" BorderBrush="{StaticResource NeonPink}" BorderThickness="1"
+                                        CornerRadius="6" Padding="6,1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="CreatorBadgeText" Text="[CREATOR]" FontSize="10" FontWeight="Bold"
+                                               Foreground="{StaticResource NeonPink}" />
+                                </Border>
+                            </Grid>
 
                             <TextBlock x:Name="NicknameLabel" Text="Ник (латиница, автосохранение)" FontSize="11" FontWeight="Medium"
                                        Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
@@ -788,9 +905,29 @@
 
                             <TextBlock x:Name="SkinLabel" Text="Скин персонажа" FontSize="11" FontWeight="Medium"
                                        Foreground="{StaticResource TextSecondary}" Margin="0,12,0,4" />
+
+                            <!-- Чипы-фильтры каталога скинов (assets/skins.json): Все / Мужчины / Женщины / Бандиты / Гос. / VIP -->
+                            <WrapPanel x:Name="SkinFilterPanel" Margin="0,0,0,8" />
+
                             <ComboBox x:Name="SkinBox" Style="{StaticResource DarkCombo}"
                                       ItemContainerStyle="{StaticResource DarkComboItem}"
                                       SelectionChanged="SkinBox_SelectionChanged" />
+
+                            <!-- Превью скина + бейдж роли -->
+                            <Border x:Name="SkinPreviewBorder" Background="{StaticResource GlassInner}"
+                                    BorderBrush="{StaticResource GlassEdge}" BorderThickness="1"
+                                    CornerRadius="8" Height="34" Margin="0,8,0,0" Padding="10,0">
+                                <Grid>
+                                    <TextBlock x:Name="SkinPreviewText" FontSize="11.5" FontWeight="Medium"
+                                               Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <Border x:Name="SkinRoleBadge" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Background="#3300F0FF" CornerRadius="6" Padding="6,1">
+                                        <TextBlock x:Name="SkinRoleBadgeText" Text="player" FontSize="10"
+                                                   FontWeight="Bold" Foreground="{StaticResource NeonCyan}" />
+                                    </Border>
+                                </Grid>
+                            </Border>
 
                             <!-- HWID-бейдж: клик копирует ID (§5 п.1) -->
                             <Border x:Name="HwidBadgeBorder" Background="{StaticResource GlassInner}"
@@ -827,6 +964,34 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- Мини-лента новостей (manifest.json "news"): компактный блок ≤64px,
+                                 стрелки < > и скрытие ✕ (§4 п.3) -->
+                            <Border x:Name="NewsCard" Background="{StaticResource GlassInner}" CornerRadius="8"
+                                    Padding="10,6" Margin="0,8,0,0" MaxHeight="64"
+                                    MouseLeftButtonUp="NewsItem_Click" Cursor="Hand">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock x:Name="NewsTitleText" FontSize="11" FontWeight="Medium"
+                                                   Foreground="{StaticResource TextSecondary}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="NewsDateText" FontSize="10"
+                                                   Foreground="{StaticResource TextMuted}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="&lt;" Style="{StaticResource TitleBarButton}" Width="20" Height="20"
+                                                Click="NewsPrev_Click" ToolTip="Предыдущая новость" />
+                                        <Button Content="&gt;" Style="{StaticResource TitleBarButton}" Width="20" Height="20"
+                                                Click="NewsNext_Click" ToolTip="Следующая новость" Margin="2,0,0,0" />
+                                        <Button Content="✕" Style="{StaticResource TitleBarButton}" Width="20" Height="20"
+                                                Click="NewsClose_Click" ToolTip="Скрыть новости" Margin="4,0,0,0" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
                             <Button x:Name="VipButton" Content="VIP и Донат" Style="{StaticResource GlassSmallButton}"
                                     BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}"
                                     Margin="0,12,0,0" Click="VipButton_Click" />
@@ -854,6 +1019,45 @@
                     </Border>
                 </Grid>
             </Grid>
+
+            <!-- ═══ Onboarding Overlay (§4 п.4): при самом первом запуске (first_run в prefs.json)
+                 поверх затемнённого окна (#D907060D) — карточка обучения с прогрессом 3 шагов. ═══ -->
+            <Grid x:Name="OnboardingOverlay" Grid.RowSpan="2" Panel.ZIndex="90"
+                  Background="#D907060D" Visibility="Collapsed">
+                <Border MaxWidth="440" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="#F2161426" CornerRadius="14" Padding="22,18"
+                        BorderBrush="{StaticResource LogoGradient}" BorderThickness="1.5">
+                    <StackPanel>
+                        <TextBlock x:Name="OnboardingStepText" Text="Шаг 1 из 3" FontSize="11" FontWeight="Bold"
+                                   Foreground="{StaticResource NeonCyan}" Margin="0,0,0,6" />
+                        <TextBlock x:Name="OnboardingTitleText" Text="Шаг 1. Папка с игрой"
+                                   FontSize="15" FontWeight="Bold" TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextPrimary}" Margin="0,0,0,8" />
+                        <TextBlock x:Name="OnboardingBodyText" Text="" FontSize="12"
+                                   Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" />
+                        <Grid Margin="0,16,0,0">
+                            <Button x:Name="OnboardingNextButton" HorizontalAlignment="Right"
+                                    Content="Далее →" Style="{StaticResource CtaPinkButton}"
+                                    Height="34" Padding="18,0" Click="OnboardingNext_Click" />
+                            <Button x:Name="OnboardingSkipButton" HorizontalAlignment="Left"
+                                    Content="Пропустить" Style="{StaticResource GlassSmallButton}"
+                                    Height="34" Click="OnboardingSkip_Click" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Popup настроек ⚙: тумблер Ambient Cursor Glow (StaysOpen=False — гаснет по клику вне). -->
+            <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}"
+                   Placement="Bottom" StaysOpen="False" AllowsTransparency="True" HorizontalOffset="-120">
+                <Border Background="#F2161426" BorderBrush="{StaticResource FocusEdge}"
+                        BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,4,0,0">
+                    <CheckBox x:Name="GlowToggle" Style="{StaticResource NeonToggle}"
+                              IsChecked="True" Checked="GlowToggle_Changed"
+                              Unchecked="GlowToggle_Changed"
+                              Content="Неоновое свечение за курсором" />
+                </Border>
+            </Popup>
 
             <!-- Toast-хост: неоновые уведомления поверх всего окна (низ, по центру).
                  Плашки строятся в code-behind (ShowToast), автоскрытие 3.5s. -->

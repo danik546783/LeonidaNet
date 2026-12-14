@@ -14,5 +14,9 @@
     { "host": "169.40.37.158", "port": 27021 }
   ],
   "telegram_url": "https://t.me/nok01101",
-  "donate_url": "https://www.donationalerts.com/r/djkidxd"
+  "donate_url": "https://www.donationalerts.com/r/djkidxd",
+  "news": [
+    { "date": "2026-12-10", "title_ru": "Релеи переехали на выделенный VPS 169.40.37.158", "title_en": "Relays moved to dedicated VPS 169.40.37.158", "url": "https://t.me/nok01101" },
+    { "date": "2026-12-01", "title_ru": "Умный VRAM-профиль NVIDIA в один клик", "title_en": "One-click smart NVIDIA VRAM profile", "url": "https://t.me/nok01101" }
+  ]
 }

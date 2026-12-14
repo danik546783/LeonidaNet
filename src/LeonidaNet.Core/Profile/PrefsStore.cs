@@ -20,6 +20,18 @@ public sealed class LauncherPrefs
 
     /// <summary>Язык интерфейса: 'ru' (по умолчанию) или 'en' — сохраняется между перезапусками.</summary>
     public string? Language { get; set; }
+
+    /// <summary>
+    /// Профиль консоли ('series-s' / 'series-x') для прямого запуска игры.
+    /// null — авто: лаунчер ставит Series S при ≤8 ГБ VRAM и Series X при &gt;8 ГБ.
+    /// </summary>
+    public string? ConsoleProfile { get; set; }
+
+    /// <summary>Первый запуск ещё не пройден (onboarding-оверлей показывается один раз).</summary>
+    public bool FirstRun { get; set; } = true;
+
+    /// <summary>Неоновое свечение за курсором включено (тумблер в настройках ⚙).</summary>
+    public bool CursorGlowEnabled { get; set; } = true;
 }
 
 /// <summary>Хранилище prefs: JSON-файл; отсутствующий/битый файл → дефолтные prefs (лаунчер не падает).</summary>

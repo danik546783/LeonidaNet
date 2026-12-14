@@ -132,6 +132,62 @@ public static class UiText
         ["skin.tab.police"] = ("Полиция", "Police"),
         ["skin.tab.swat"] = ("Спецназ", "SWAT"),
         ["skin.tab.exclusive"] = ("Эксклюзив", "Exclusive"),
+
+        // ── VRAM-профиль NVIDIA (nv-profile) ──
+        ["btn.vram_profile"] = ("⚡ Применить VRAM-профиль ({0} МБ)", "⚡ Apply VRAM profile ({0} MB)"),
+        ["tooltip.vram_profile"] = ("Тихо применит 'larp.exe nv-profile --mb {0}' (нужны права администратора)",
+            "Quietly runs 'larp.exe nv-profile --mb {0}' (admin rights required)"),
+        ["toast.nvprofile_ok"] = ("VRAM-профиль применён: nv-profile --mb {0}", "VRAM profile applied: nv-profile --mb {0}"),
+        ["toast.nvprofile_cancelled"] = ("Запрос прав отменён — VRAM-профиль не применён.", "Admin prompt cancelled — VRAM profile not applied."),
+        ["toast.nvprofile_failed"] = ("Не удалось применить VRAM-профиль: {0}", "Failed to apply VRAM profile: {0}"),
+        ["toast.nvprofile_no_larp"] = ("larp.exe не найден в папке сборки — сначала укажи папку готовой сборки.",
+            "larp.exe not found in the build folder — point to an installed build first."),
+
+        // ── Подсказка по ОЗУ ──
+        ["hint.low_ram"] = ("Обнаружено ≤16 ГБ ОЗУ — рекомендуется профиль Series S и файл подкачки от 16 ГБ",
+            "≤16 GB RAM detected — Series S profile and a 16 GB+ page file are recommended"),
+
+        // ── Профиль консоли Series S / Series X ──
+        ["label.console_profile"] = ("Профиль консоли", "Console profile"),
+        ["console.series_s"] = ("Series S", "Series S"),
+        ["console.series_x"] = ("Series X", "Series X"),
+        ["tooltip.console_profile"] = ("Профиль графики для прямого запуска: S — экономный (≤8 ГБ VRAM), X — полный (>8 ГБ VRAM)",
+            "Graphics profile for direct launch: S — light (≤8 GB VRAM), X — full (>8 GB VRAM)"),
+        ["status.console_selected"] = ("Профиль консоли: {0}", "Console profile: {0}"),
+
+        // ── Проверка места на диске ──
+        ["toast.disk_low"] = ("На диске {0} мало места: не хватает {1} ГБ (нужно ≥10 ГБ свободно). Освободите место и повторите.",
+            "Drive {0} is low on space: missing {1} GB (≥10 GB free required). Free up space and retry."),
+
+        // ── Каталог скинов: чипы-фильтры ──
+        ["skin.filter.all"] = ("Все", "All"),
+        ["skin.filter.male"] = ("Мужчины", "Male"),
+        ["skin.filter.female"] = ("Женщины", "Female"),
+        ["skin.filter.gang"] = ("Бандиты", "Gangs"),
+        ["skin.filter.gov"] = ("Гос. служащие", "Government"),
+        ["skin.filter.vip"] = ("VIP", "VIP"),
+        ["badge.creator"] = ("[CREATOR]", "[CREATOR]"),
+        ["toast.skin_locked"] = ("Эксклюзив доступен только создателю (creator.key рядом с лаунчером).",
+            "Exclusive is creator-only (creator.key next to the launcher)."),
+
+        // ── Мини-лента новостей ──
+        ["card.news"] = ("НОВОСТИ", "NEWS"),
+
+        // ── Onboarding (первый запуск, 3 шага) ──
+        ["settings.glow"] = ("Неоновое свечение за курсором", "Neon cursor glow"),
+        ["onboarding.step"] = ("Шаг {0} из 3", "Step {0} of 3"),
+        ["onboarding.next"] = ("Далее →", "Next →"),
+        ["onboarding.start"] = ("Начать игру", "Start playing"),
+        ["onboarding.skip"] = ("Пропустить", "Skip"),
+        ["onboarding.1.title"] = ("Шаг 1. Папка с игрой", "Step 1. Game folder"),
+        ["onboarding.1.body"] = ("Нажми «Обзор» и укажи папку, где лежит game_scarlett_master.exe. Статус-пилюли покажут, чего не хватает.",
+            "Press «Browse» and pick the folder containing game_scarlett_master.exe. Status pills show what's missing."),
+        ["onboarding.2.title"] = ("Шаг 2. Сборка и профиль", "Step 2. Build & profile"),
+        ["onboarding.2.body"] = ("Выбери LarpCity или Vodka. Кнопка «Применить VRAM-профиль» сама настроит пул видеопамяти под твою видеокарту.",
+            "Pick LarpCity or Vodka. «Apply VRAM profile» configures the video memory pool for your GPU in one click."),
+        ["onboarding.3.title"] = ("Шаг 3. ИГРАТЬ", "Step 3. PLAY"),
+        ["onboarding.3.body"] = ("Укажи ник (латиница), выбери скин и жми «ИГРАТЬ» — лаунчер сам подготовит ко-оп конфиг и запустит игру.",
+            "Set a nickname (latin), pick a skin and press PLAY — the launcher prepares the co-op config and starts the game."),
     };
 
     /// <summary>Все ключи словаря (для тестов полноты).</summary>

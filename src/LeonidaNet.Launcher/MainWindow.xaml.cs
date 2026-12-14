@@ -59,14 +59,34 @@ public partial class MainWindow : Window
     /// <summary>Текущий язык интерфейса (RU по умолчанию; сохраняется в prefs.json).</summary>
     private UiLanguage _lang = UiLanguage.Ru;
 
+    /// <summary>Каталог скинов (assets/skins.json; битый/отсутствующий файл → встроенный дефолт).</summary>
+    private IReadOnlyList<SkinCatalogEntry> _skins = SkinCatalog.DefaultCatalog;
+
+    /// <summary>Активный чип-фильтр каталога скинов ('all'/'male'/'female'/'gang'/'gov'/'vip') (§4 п.2).</summary>
+    private string _skinFilter = "all";
+
+    /// <summary>Создатель (creator.key рядом с .exe → бейдж [CREATOR] + вкладка «Эксклюзив»).</summary>
+    private bool _isCreator;
+
+    /// <summary>Лента новостей из manifest.json «news» (§4 п.3) + индекс текущей.</summary>
+    private IReadOnlyList<NewsItem> _news = Array.Empty<NewsItem>();
+    private int _newsIndex;
+
+    /// <summary>Onboarding-оверлей: текущий шаг 1..3 (§4 п.4).</summary>
+    private int _onboardingStep = 1;
+
+    /// <summary>VRAM игрока в байтах (для nv-profile и авто-профиля консоли); 0 — неизвестно.</summary>
+    private ulong _vramBytes;
+
     // Ссылки из manifest.json (§5 п.2: VIP/Telegram).
     private const string TelegramUrl = "https://t.me/nok01101";
     private const string DonateUrl = "https://www.donationalerts.com/r/djkidxd";
 
     public MainWindow()
     {
-        InitializeComponent();
+        // _prefs ДО InitializeComponent: Checked/Unchecked у GlowToggle срабатывают уже при загрузке XAML.
         _prefs = PrefsStore.CreateDefault();
+        InitializeComponent();
         _dev = DevModeConfig.LoadFromFile(AppContext.BaseDirectory);
         Loaded += OnLoaded;
     }
@@ -91,10 +111,26 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(prefs.Nickname))
             NicknameBox.Text = prefs.Nickname;
 
-        // §3.5: селектор скинов — каталог SkinList, выбор сохраняется в prefs.
+        // Ambient Cursor Glow (§4 п.1): тумблер в настройках ⚙, состояние в prefs.json.
+        GlowToggle.IsChecked = prefs.CursorGlowEnabled;
+        ApplyCursorGlow();
+        PreviewMouseMove += OnPreviewMouseMove; // плавно ведём неоновое пятно за курсором
+
+        // [CREATOR] (§4 п.2): creator.key рядом с .exe → бейдж + вкладка «Эксклюзив».
+        _isCreator = File.Exists(Path.Combine(AppContext.BaseDirectory, "creator.key"));
+        CreatorBadge.Visibility = _isCreator ? Visibility.Visible : Visibility.Collapsed;
+
+        // Каталог скинов (§4 п.2): assets/skins.json рядом с exe, fallback — встроенный дефолт.
+        _skins = SkinCatalog.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "assets", "skins.json"));
+        BuildSkinFilterChips();
         PopulateSkinBox(prefs.SkinId);
 
-        // §3.1 п.4: показать определённую карту (DXGI → fallback реестр).
+        // Лента новостей из manifest.json (§4 п.3).
+        try { _news = LoadManifest()?.News ?? (IReadOnlyList<NewsItem>)Array.Empty<NewsItem>(); }
+        catch (Exception) { _news = Array.Empty<NewsItem>(); }
+        RenderNewsItem();
+
+        // §3.1 п.4: показать определённую карту (DXGI → реестр → WMI Win32_VideoController — 100% фоллбэк).
         try
         {
             _gpu = CompositeGpuEnumerator.CreateDefault().Enumerate()
@@ -111,6 +147,15 @@ public partial class MainWindow : Window
             // Любой сбой GPU-детекта не должен ронять лаунчер (§3.1).
         }
 
+        // VRAM-профиль и авто-профиль консоли по объёму видеопамяти (§1, §2).
+        _vramBytes = _gpu?.DedicatedVideoMemory ?? 0UL;
+        ApplyVramProfileButton();
+        ApplyConsoleProfileUi(prefs);
+
+        // Мягкая янтарная подсказка: ОЗУ ≤ 16 ГБ → Series S + файл подкачки (§1).
+        LowRamHint.Text = T("hint.low_ram");
+        LowRamHint.Visibility = SystemMemoryInfo.IsLowRam() ? Visibility.Visible : Visibility.Collapsed;
+
         // LarpCity и Vodka работают на ВСЕХ картах (AMD и NVIDIA): рекомендация
         // и активная карточка ставятся всегда, даже если GPU не определён.
         ApplyRunnerRecommendation(prefs);
@@ -122,6 +167,10 @@ public partial class MainWindow : Window
 
         ApplyLanguage();
         UpdateStatusPills();
+
+        // Onboarding-оверлей при самом первом запуске (§4 п.4): first_run в prefs.json.
+        if (prefs.FirstRun)
+            ShowOnboardingStep();
 
         // Живой статус сервера: UDP-пробы релея раз в 2с (§2, AGENTS.md §Relay Protocol —
         // read-only статус-пакеты; dev.txt → 127.0.0.1, иначе релеи из manifest.json).
@@ -254,6 +303,7 @@ public partial class MainWindow : Window
         ProfileCardTitle.Text = T("card.profile");
         NicknameLabel.Text = T("label.nickname");
         SkinLabel.Text = T("label.skin");
+        CreatorBadgeText.Text = T("badge.creator");
 
         // Карточка 4.
         ServerCardTitle.Text = T("card.server");
@@ -262,9 +312,18 @@ public partial class MainWindow : Window
         TelegramButton.Content = T("btn.telegram");
         TrainerLabel.Text = T("toggle.trainer");
         CrashLogButton.Content = T("btn.crash_log");
+        NewsCard.ToolTip = T("card.news");
+
+        // VRAM-профиль + профиль консоли + ОЗУ-подсказка + настройки ⚙.
+        ConsoleProfileLabel.Text = T("label.console_profile");
+        LowRamHint.Text = T("hint.low_ram");
+        SettingsButton.ToolTip = T("settings.glow");
+        GlowToggle.Content = T("settings.glow");
+        ApplyVramProfileButton();
 
         UpdateGpuText();
         UpdateVersionLabels();
+        BuildSkinFilterChips();
         PopulateSkinBox(SkinBox.SelectedItem is ComboBoxItem { Tag: string id } ? id : null);
         if (string.IsNullOrWhiteSpace(StatusText.Text)
             || StatusText.Text == "Готов к запуску." || StatusText.Text == "Ready to launch.")
@@ -319,45 +378,133 @@ public partial class MainWindow : Window
         VodkaSelectedBadge.Visibility = RunnerVodkaCard.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // ---------- Каталог скинов: чипы-фильтры + бейдж роли (§4 п.2) ----------
+
+    /// <summary>Построить чипы-фильтры: Все / Мужчины / Женщины / Бандиты / Гос. служащие / VIP.</summary>
+    private void BuildSkinFilterChips()
+    {
+        var chips = new (string Key, string KeyRu)[]
+        {
+            ("all", "skin.filter.all"),
+            ("male", "skin.filter.male"),
+            ("female", "skin.filter.female"),
+            ("gang", "skin.filter.gang"),
+            ("gov", "skin.filter.gov"),
+            ("vip", "skin.filter.vip"),
+        };
+
+        SkinFilterPanel.Children.Clear();
+        var activeFill = new SolidColorBrush(Color.FromArgb(0x22, 0x00, 0xF0, 0xFF));
+        var innerFill = (Brush)FindResource("GlassInner");
+        foreach (var (key, labelKey) in chips)
+        {
+            bool active = key == _skinFilter;
+            var chip = new System.Windows.Controls.Button
+            {
+                Content = T(labelKey),
+                Tag = key,
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Padding = new Thickness(9, 3, 9, 3),
+                Margin = new Thickness(0, 0, 6, 0),
+                Foreground = (Brush)FindResource(active ? "NeonCyan" : "TextMuted"),
+                Background = active ? activeFill : innerFill,
+                BorderBrush = (Brush)FindResource(active ? "NeonCyan" : "GlassEdge"),
+                BorderThickness = new Thickness(1),
+            };
+            chip.Click += SkinFilterChip_Click;
+            SkinFilterPanel.Children.Add(chip);
+        }
+    }
+
+    private void SkinFilterChip_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: string key } || key == _skinFilter)
+            return;
+        _skinFilter = key;
+        BuildSkinFilterChips(); // перерисовать подсветку активного чипа
+        PopulateSkinBox(null);
+    }
+
+    /// <summary>Список скинов с учётом активного фильтра и роли создателя (creator.key).</summary>
     private void PopulateSkinBox(string? savedSkinId)
     {
         SkinBox.Items.Clear();
-        var groupKeys = new Dictionary<SkinGroup, string>
+
+        // Фильтр «VIP» — минимальная роль vip; остальные категории бандитов тоже скрыты, если фильтр = all.
+        var categoryOrder = new (SkinCategory Cat, string FilterKey)[]
         {
-            [SkinGroup.Civilian] = "skin.tab.civilian",
-            [SkinGroup.Vip] = "skin.tab.vip",
-            [SkinGroup.Police] = "skin.tab.police",
-            [SkinGroup.Swat] = "skin.tab.swat",
-            [SkinGroup.Exclusive] = "skin.tab.exclusive",
+            (SkinCategory.Male, "male"),
+            (SkinCategory.Female, "female"),
+            (SkinCategory.Gang, "gang"),
+            (SkinCategory.Gov, "gov"),
+            (SkinCategory.Exclusive, "vip"), // эксклюзив показываем под VIP-чипом/всем — если создатель.
         };
-        foreach (SkinGroup group in new[] { SkinGroup.Civilian, SkinGroup.Vip, SkinGroup.Police, SkinGroup.Swat, SkinGroup.Exclusive })
+
+        foreach (var (cat, filterKey) in categoryOrder)
         {
+            if (_skinFilter != "all" && _skinFilter != filterKey)
+                continue;
+
+            IEnumerable<SkinCatalogEntry> skins = _skins.Where(s => s.Category == cat);
+            if (_skinFilter == "all" && cat == SkinCategory.Exclusive && !_isCreator)
+                continue; // «Эксклюзив» без creator.key скрыт.
+
+            var visible = skins.Where(s => SkinCatalog.IsAvailableForRole(s, _isCreator ? SkinRoles.Creator : SkinRoles.Player)).ToList();
+            if (visible.Count == 0)
+                continue;
+
             var header = new ComboBoxItem
             {
-                Content = T(groupKeys[group]),
+                Content = CategoryHeader(cat),
                 IsEnabled = false,
                 Foreground = (Brush)FindResource("NeonCyan"),
             };
             SkinBox.Items.Add(header);
-            foreach (SkinItem skin in SkinList.ForGroup(group))
+            foreach (SkinCatalogEntry skin in visible)
             {
-                var item = new ComboBoxItem { Content = $"   {skin.Name}", Tag = skin.Id.ToString() };
+                var item = new ComboBoxItem { Content = $"   {skin.NameFor(_lang)}", Tag = skin.Id };
                 SkinBox.Items.Add(item);
             }
         }
 
-        // Восстановить сохранённый выбор (§3.5, prefs.json).
+        // Восстановить сохранённый выбор (§3.5, prefs.json); дефолт — первый доступный скин.
         foreach (var obj in SkinBox.Items)
-        {
             if (obj is ComboBoxItem { Tag: string tag } && tag == savedSkinId)
             {
                 SkinBox.SelectedItem = obj;
                 return;
             }
-        }
-        // Дефолт — первый гражданский скин.
         foreach (var obj in SkinBox.Items)
             if (obj is ComboBoxItem { Tag: not null }) { SkinBox.SelectedItem = obj; break; }
+
+        UpdateSkinPreview();
+    }
+
+    private string CategoryHeader(SkinCategory cat) => cat switch
+    {
+        SkinCategory.Male => T("skin.filter.male"),
+        SkinCategory.Female => T("skin.filter.female"),
+        SkinCategory.Gang => T("skin.filter.gang"),
+        SkinCategory.Gov => T("skin.filter.gov"),
+        SkinCategory.Exclusive => T("skin.tab.exclusive"),
+        _ => cat.ToString(),
+    };
+
+    /// <summary>Превью выбранного скина + бейдж минимальной роли.</summary>
+    private void UpdateSkinPreview()
+    {
+        if (SkinBox.SelectedItem is not ComboBoxItem { Tag: string skinId })
+        {
+            SkinPreviewText.Text = string.Empty;
+            SkinRoleBadgeText.Text = string.Empty;
+            return;
+        }
+
+        SkinCatalogEntry? skin = _skins.FirstOrDefault(s => s.Id == skinId);
+        SkinPreviewText.Text = skin?.NameFor(_lang) ?? skinId;
+        SkinRoleBadgeText.Text = skin?.MinRole ?? string.Empty;
     }
 
     private void UpdateStatusPills()
@@ -489,6 +636,7 @@ public partial class MainWindow : Window
         var prefs = _prefs.Load();
         prefs.SkinId = skinId;
         _prefs.Save(prefs);
+        UpdateSkinPreview();
     }
 
     // ---------- HWID (§5 п.1: клик копирует ID) ----------
@@ -589,6 +737,17 @@ public partial class MainWindow : Window
         if (runner is null || string.IsNullOrWhiteSpace(runner.Repo))
         {
             StatusText.Text = T("download.no_manifest");
+            return;
+        }
+
+        // Защита от дурака (§3 п.3): перед скачиванием — свободное место на диске.
+        // Меньше 10 ГБ свободных → отмена до старта + понятный Toast с нехваткой места.
+        var disk = DiskSpaceChecker.Check(folder);
+        if (!disk.IsEnough)
+        {
+            ShowToast(F("toast.disk_low",
+                Path.GetPathRoot(folder) ?? folder,
+                Math.Round((double)disk.MissingBytes / 1024 / 1024 / 1024, 1)), isError: true);
             return;
         }
 
@@ -891,30 +1050,278 @@ public partial class MainWindow : Window
 
     private void LaunchGame(string folder)
     {
-        // Выбранный раннер: LarpCity → bin\larp.exe / larp.exe; Vodka → vodka.exe / bin\vodka.exe.
-        // Fallback — базовый exe игры (game_scarlett_master.exe), если runner- exe нет.
+        // Прямой запуск без чужих лаунчеров (§2): паттерн bin\launch.ps1 / larp.rs —
+        //   larp.exe|vodka.exe run "<папка>\game_scarlett_master.exe" --execute --console series-s|x -- -skipToIIS
+        // Профиль Series S/X берётся из prefs (переключатель в карточке) или авто по VRAM.
         bool vodka = RunnerVodkaCard.IsChecked == true;
-        string[] candidates = vodka
-            ? new[]
-            {
-                Path.Combine(folder, "vodka.exe"),
-                Path.Combine(folder, "bin", "vodka.exe"),
-                Path.Combine(folder, "game_scarlett_master.exe"),
-            }
-            : new[]
-            {
-                Path.Combine(folder, "bin", "larp.exe"),
-                Path.Combine(folder, "larp.exe"),
-                Path.Combine(folder, "game_scarlett_master.exe"),
-            };
-        string? exe = candidates.FirstOrDefault(File.Exists);
-        if (exe is null)
+        string runnerName = vodka ? "Vodka" : "LarpCity";
+
+        // Runner-exe (larp.exe / vodka.exe) в папке игры или в родительской папке сборки.
+        string? runnerExe = DirectLaunchSpec.FindRunnerExe(folder)
+            is string rp && rp.EndsWith(vodka ? DirectLaunchSpec.VodkaExeName : DirectLaunchSpec.LarpExeName, StringComparison.OrdinalIgnoreCase)
+                ? DirectLaunchSpec.FindRunnerExe(folder)
+                : DirectLaunchSpec.FindRunnerExe(Directory.GetParent(folder.TrimEnd('\\'))?.FullName ?? string.Empty);
+
+        var prefs = _prefs.Load();
+        var profile = DirectLaunchSpec.ResolveProfile(prefs.ConsoleProfile, _vramBytes);
+        var spec = new DirectLaunchSpec(profile);
+
+        // 1) Прямой запуск через runner-exe с аргументами --console.
+        if (runnerExe is not null && File.Exists(Path.Combine(folder, DirectLaunchSpec.GameExeName)))
         {
-            StatusText.Text = T("status.game_not_found");
+            var psi = new ProcessStartInfo(runnerExe)
+            {
+                WorkingDirectory = Path.GetDirectoryName(runnerExe) ?? folder,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (string arg in spec.BuildArguments(runnerExe, folder))
+                psi.ArgumentList.Add(arg);
+            Process.Start(psi);
+            StatusText.Text = F("status.launched", runnerName, runnerExe);
             return;
         }
-        Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = folder, UseShellExecute = true });
-        StatusText.Text = F("status.launched", vodka ? "Vodka" : "LarpCity", exe);
+
+        // 2) Fallback — базовый exe игры (game_scarlett_master.exe) с теми же аргументами
+        //    (без 'run <exe>' — это синтаксис larp.exe; игре передаются --execute --console ...).
+        string gameExe = Path.Combine(folder, DirectLaunchSpec.GameExeName);
+        if (File.Exists(gameExe))
+        {
+            var psi = new ProcessStartInfo(gameExe) { WorkingDirectory = folder, UseShellExecute = true };
+            foreach (string arg in spec.BuildArguments(gameExe, folder).Skip(2))
+                psi.ArgumentList.Add(arg);
+            Process.Start(psi);
+            StatusText.Text = F("status.launched", runnerName, gameExe);
+            return;
+        }
+
+        StatusText.Text = T("status.game_not_found");
+    }
+
+    // ---------- VRAM-профиль NVIDIA: одна кнопка «nv-profile --mb <N>» (§1) ----------
+
+    /// <summary>Текст кнопки VRAM-профиля: рассчитанное число МБ для карты игрока.</summary>
+    private void ApplyVramProfileButton()
+    {
+        int poolMb = NvProfileAdvisor.RecommendedPoolMb(_vramBytes);
+        VramProfileButtonText.Text = F("btn.vram_profile", poolMb);
+        VramProfileButton.ToolTip = F("tooltip.vram_profile", poolMb);
+    }
+
+    /// <summary>
+    /// Кнопка «Применить VRAM-профиль»: тихий запуск 'larp.exe nv-profile --mb N'
+    /// с запросом прав администратора (UAC) + Toast об успехе.
+    /// </summary>
+    private void VramProfileButton_Click(object sender, RoutedEventArgs e)
+    {
+        int poolMb = NvProfileAdvisor.RecommendedPoolMb(_vramBytes);
+
+        string? larpExe = FindLarpExe();
+        if (larpExe is null)
+        {
+            ShowToast(T("toast.nvprofile_no_larp"), isError: true);
+            return;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo(larpExe, $"nv-profile --mb {poolMb}")
+            {
+                WorkingDirectory = Path.GetDirectoryName(larpExe),
+                UseShellExecute = true,      // Verb=runas → запрос UAC.
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden,
+            };
+            using var process = Process.Start(psi);
+            process?.WaitForExit(20_000);
+            ShowToast(F("toast.nvprofile_ok", poolMb), isError: false);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // Пользователь отклонил UAC-запрос.
+            ShowToast(T("toast.nvprofile_cancelled"), isError: true);
+        }
+        catch (Exception ex)
+        {
+            ShowToast(F("toast.nvprofile_failed", ex.Message), isError: true);
+        }
+    }
+
+    /// <summary>larp.exe в папке игры/родительской папке сборки (только LarpExeName).</summary>
+    private string? FindLarpExe()
+    {
+        string? folder = GameFolderBox.Text;
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+            return null;
+
+        foreach (string baseDir in new[]
+        {
+            folder,
+            Directory.GetParent(folder.TrimEnd('\\'))?.FullName ?? string.Empty,
+        })
+        {
+            foreach (string candidate in new[]
+            {
+                Path.Combine(baseDir, @"bin", DirectLaunchSpec.LarpExeName),
+                Path.Combine(baseDir, DirectLaunchSpec.LarpExeName),
+            })
+            {
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+        }
+        return null;
+    }
+
+    // ---------- Профиль консоли Series S | Series X (§2) ----------
+
+    private void ConsoleProfileButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: string tag })
+            return;
+        var prefs = _prefs.Load();
+        if (string.Equals(prefs.ConsoleProfile, tag, StringComparison.OrdinalIgnoreCase))
+            return;
+        prefs.ConsoleProfile = tag;
+        _prefs.Save(prefs);
+        ApplyConsoleProfileUi(prefs);
+        StatusText.Text = F("status.console_selected", tag == "series-x" ? "Series X" : "Series S");
+    }
+
+    /// <summary>Подсветить активный сегмент переключателя Series S/X (prefs или авто по VRAM).</summary>
+    private void ApplyConsoleProfileUi(LauncherPrefs prefs)
+    {
+        bool isS = DirectLaunchSpec.ResolveProfile(prefs.ConsoleProfile, _vramBytes) == ConsoleProfile.SeriesS;
+        ConsoleSButton.Foreground = (Brush)FindResource(isS ? "NeonCyan" : "TextMuted");
+        ConsoleXButton.Foreground = (Brush)FindResource(isS ? "TextMuted" : "NeonCyan");
+    }
+
+    // ---------- Ambient Cursor Glow (§4 п.1) + настройки ⚙ ----------
+
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        // Toggle попапа настроек ⚙ (тумблер Ambient Cursor Glow).
+        SettingsPopup.IsOpen = !SettingsPopup.IsOpen;
+    }
+
+    private void GlowToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        // XAML-инициализация: Checked/Unchecked срабатывают до инициализации _prefs в OnLoaded —
+        // guard: во время загрузки окна только применяем видимость, prefs не трогаем.
+        bool enabled = GlowToggle.IsChecked == true;
+        if (_prefs is null)
+        {
+            ApplyCursorGlow();
+            return;
+        }
+        var prefs = _prefs.Load();
+        prefs.CursorGlowEnabled = enabled;
+        _prefs.Save(prefs);
+        ApplyCursorGlow();
+    }
+
+    private void ApplyCursorGlow()
+    {
+        CursorGlow.Visibility = GlowToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Неоновое пятно плавно следует за курсором (Canvas GlowLayer поверх фона).</summary>
+    private void OnPreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (CursorGlow.Visibility != Visibility.Visible)
+            return;
+        var pos = e.GetPosition(GlowLayer);
+        double targetLeft = pos.X - 250;
+        double targetTop = pos.Y - 250;
+
+        // Первый вызов: Canvas.Left/Top ещё не заданы (NaN) — ставим позицию мгновенно,
+        // иначе DoubleAnimation стартует с NaN и WPF роняет рендер.
+        if (double.IsNaN(Canvas.GetLeft(CursorGlow)) || double.IsNaN(Canvas.GetTop(CursorGlow)))
+        {
+            Canvas.SetLeft(CursorGlow, targetLeft);
+            Canvas.SetTop(CursorGlow, targetTop);
+            return;
+        }
+
+        CursorGlow.BeginAnimation(Canvas.LeftProperty,
+            new DoubleAnimation(targetLeft, TimeSpan.FromMilliseconds(220))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        CursorGlow.BeginAnimation(Canvas.TopProperty,
+            new DoubleAnimation(targetTop, TimeSpan.FromMilliseconds(220))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    // ---------- Мини-лента новостей (§4 п.3) ----------
+
+    private void RenderNewsItem()
+    {
+        if (_news.Count == 0)
+        {
+            NewsCard.Visibility = Visibility.Collapsed;
+            return;
+        }
+        NewsCard.Visibility = Visibility.Visible;
+        NewsItem item = _news[Math.Min(_newsIndex, _news.Count - 1)];
+        NewsTitleText.Text = _lang == UiLanguage.En && !string.IsNullOrWhiteSpace(item.TitleEn) ? item.TitleEn : item.TitleRu;
+        NewsDateText.Text = item.Date;
+    }
+
+    private void NewsPrev_Click(object sender, RoutedEventArgs e)
+    {
+        if (_news.Count == 0) return;
+        _newsIndex = (_newsIndex - 1 + _news.Count) % _news.Count;
+        RenderNewsItem();
+    }
+
+    private void NewsNext_Click(object sender, RoutedEventArgs e)
+    {
+        if (_news.Count == 0) return;
+        _newsIndex = (_newsIndex + 1) % _news.Count;
+        RenderNewsItem();
+    }
+
+    private void NewsClose_Click(object sender, RoutedEventArgs e) => NewsCard.Visibility = Visibility.Collapsed;
+
+    private void NewsItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (_news.Count == 0) return;
+        NewsItem item = _news[Math.Min(_newsIndex, _news.Count - 1)];
+        if (!string.IsNullOrWhiteSpace(item.Url))
+            OpenUrl(item.Url);
+    }
+
+    // ---------- Onboarding Overlay (§4 п.4): 3 шага при самом первом запуске ----------
+
+    private void ShowOnboardingStep()
+    {
+        OnboardingStepText.Text = F("onboarding.step", _onboardingStep);
+        OnboardingTitleText.Text = T($"onboarding.{_onboardingStep}.title");
+        OnboardingBodyText.Text = T($"onboarding.{_onboardingStep}.body");
+        OnboardingNextButton.Content = _onboardingStep >= 3 ? T("onboarding.start") : T("onboarding.next");
+        OnboardingSkipButton.Content = T("onboarding.skip");
+        OnboardingOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void OnboardingNext_Click(object sender, RoutedEventArgs e)
+    {
+        if (_onboardingStep >= 3)
+        {
+            FinishOnboarding();
+            return;
+        }
+        _onboardingStep++;
+        ShowOnboardingStep();
+    }
+
+    private void OnboardingSkip_Click(object sender, RoutedEventArgs e) => FinishOnboarding();
+
+    /// <summary>Закрыть обучение и больше никогда не показывать (first_run=false в prefs.json).</summary>
+    private void FinishOnboarding()
+    {
+        var prefs = _prefs.Load();
+        prefs.FirstRun = false;
+        _prefs.Save(prefs);
+        OnboardingOverlay.Visibility = Visibility.Collapsed;
     }
 
     private void RepairButton_Click(object sender, RoutedEventArgs e)

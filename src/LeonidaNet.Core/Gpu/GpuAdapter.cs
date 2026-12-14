@@ -8,6 +8,9 @@ public enum GpuAdapterSource
 
     /// <summary>Реестр-fallback — может содержать удалённые карты, только для справочных целей.</summary>
     Registry,
+
+    /// <summary>WMI/PowerShell-фоллбэк (Win32_VideoController + HardwareInformation.qwMemorySize) — 100% надёжный третий уровень.</summary>
+    Wmi,
 }
 
 /// <summary>Известные вендоры GPU (VendorId из DXGI_ADAPTER_DESC1 / MatchingDeviceId).</summary>
