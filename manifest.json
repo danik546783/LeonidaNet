@@ -1,41 +1,18 @@
 {
-  "launcher_version": "3.0.0",
-  "launcher_url": "https://github.com/danik546783/LeonidaNet/releases/download/v3.0.0/LeonidaNet.exe",
-  "relays": [
-    {"name": "Server #1", "host": "169.40.37.158", "port": 27019, "room_code": null, "local_port": 27019},
-    {"name": "Server #2", "host": "169.40.37.158", "port": 27020, "room_code": null, "local_port": 27020},
-    {"name": "Server #3", "host": "169.40.37.158", "port": 27021, "room_code": null, "local_port": 27021}
-  ],
-  "mod_version": "3.6.0",
-  "mod_zip_url": "https://github.com/joeplenty/menyoo-dx12/releases/download/v3.6.0/Menyoo-DX12-v3.6.0-Windows-x64.zip",
-  "mod_size": 84969068,
-  "mod_sha256": "DE4FC0A990809E92D1479A8E40FD90F5ED7CEB440DD4FA3E60097F0B4755F8C8",
-  "game_build_version": "larp-v1.3.0",
-  "game_build_url": "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-windows-FULL.zip",
-  "game_build_platform": "Windows · NVIDIA",
+  "manifest_version": 2,
+  "launcher": { "repo": "danik546783/LeonidaNet", "asset": "LeonidaNet.exe" },
+  "mod": { "repo": "joeplenty/menyoo-dx12", "asset_pattern": "Menyoo-DX12-*.zip", "proxy": "version" },
   "runners": [
-    {
-      "title": "Larp",
-      "compatibility": "Recommended Windows runner. Choose the full package for your graphics card.",
-      "builds": [
-        {"version": "v1.3.0", "platform": "NVIDIA", "url": "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-windows-FULL.zip", "fallback_url": "https://git.larpcity.xyz/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-windows-FULL.zip"},
-        {"version": "v1.3.0", "platform": "AMD", "url": "https://github.com/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-amd-windows-amd-FULL.zip", "fallback_url": "https://git.larpcity.xyz/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-amd-windows-amd-FULL.zip"},
-        {"version": "v1.2.4", "platform": "NVIDIA", "url": "https://github.com/larpcity/larp/releases/download/v1.2.4/larp-v1.2.4-windows-FULL.zip", "fallback_url": "https://git.larpcity.xyz/larpcity/larp/releases/download/v1.2.4/larp-v1.2.4-windows-FULL.zip"},
-        {"version": "v1.2.4", "platform": "AMD", "url": "https://github.com/larpcity/larp/releases/download/v1.2.4-amd/larp-v1.2.4-amd-windows-amd-FULL.zip", "fallback_url": "https://git.larpcity.xyz/larpcity/larp/releases/download/v1.2.4-amd/larp-v1.2.4-amd-windows-amd-FULL.zip"}
-      ]
-    },
-    {
-      "title": "Vodka",
-      "compatibility": "Alternative Windows runner with DX12 shader replacement. Downloaded from GitHub releases (GTAHub mirror as fallback).",
-      "builds": [{"version": "v0.5.5", "url": "https://github.com/skuza-oss/vodka/releases/download/v0.5.5/vodka-win64.zip", "fallback_url": "https://git.gtahub.st/skuza/vodka/releases/download/v0.5.5/vodka-win64.zip"}]
-    },
-    {
-      "title": "CNF",
-      "compatibility": "Lightweight original CNF runner for Windows. Extract the ZIP before setup.",
-      "builds": [{"version": "v2026.12.05.11.18", "url": "https://git.gtahub.st/recklessfish/CNF-Larp/releases/download/v2026.12.05.11.18/larp.zip"}]
-    }
+    { "id": "larpcity", "repo": "larpcity/larp", "platforms": ["nvidia", "amd"] },
+    { "id": "vodka", "repo": "skuza-oss/vodka", "platforms": ["amd"] }
+  ],
+  "addon": { "repo": "danik546783/LeonidaNet-Addon", "asset": "LeonidaNet_Addon.dll" },
+  "clean_save": { "repo": "danik546783/LeonidaNet", "asset": "jason_house_save.zip", "sha256": "<фикс>" },
+  "relays": [
+    { "host": "169.40.37.158", "port": 27019 },
+    { "host": "169.40.37.158", "port": 27020 },
+    { "host": "169.40.37.158", "port": 27021 }
   ],
   "telegram_url": "https://t.me/nok01101",
-  "discord_url": "https://discord.gg/HeSWdmhFJ",
   "donate_url": "https://www.donationalerts.com/r/djkidxd"
 }

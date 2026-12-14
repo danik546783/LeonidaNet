@@ -1,4 +1,5 @@
 __pycache__/
+/_ref_repos/
 relay-*.metrics*
 relay-*.log
 status-live.json

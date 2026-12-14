@@ -1,5 +1,0 @@
-customtkinter==5.2.2
-Pillow>=11,<14
-packaging>=24,<27
-psutil>=6,<8
-PyInstaller>=6.16,<7
