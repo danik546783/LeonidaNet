@@ -101,6 +101,10 @@ public static class UiText
         ["pill.no_local_files"] = ("Нет локальных файлов — нажми «Обновить» для скачивания.",
             "No local files — press «Update» to download."),
 
+        // ── Toast-кнопки подтверждения ──
+        ["toast.yes"] = ("Да", "Yes"),
+        ["toast.no"] = ("Нет", "No"),
+
         // ── Диалоги ──
         ["dialog.pick_game_folder"] = ("Укажи папку с игрой", "Select the game folder"),
         ["dialog.pick_build_folder"] = ("Укажи папку с готовой сборкой (LarpCity или Vodka)",

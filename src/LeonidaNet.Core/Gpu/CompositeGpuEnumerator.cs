@@ -27,10 +27,20 @@ public sealed class CompositeGpuEnumerator : IGpuEnumerator
             if (primaryResult.Count > 0)
                 return primaryResult;
         }
-        catch (GpuDetectionException)
+        catch (Exception)
         {
-            // DXGI недоступен — уходим в реестр-fallback.
+            // Любой сбой DXGI (GpuDetectionException, COM, P/Invoke, DllNotFound) —
+            // уходим в реестр-fallback; UI обязан получить реальное имя карты.
         }
-        return _fallback.Enumerate();
+
+        try
+        {
+            return _fallback.Enumerate();
+        }
+        catch (Exception)
+        {
+            // Реестр тоже недоступен — пустой список вместо падения лаунчера.
+            return Array.Empty<GpuAdapter>();
+        }
     }
 }

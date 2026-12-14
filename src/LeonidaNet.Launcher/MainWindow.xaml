@@ -217,6 +217,7 @@
             <Setter Property="Width" Value="36" />
             <Setter Property="Height" Value="36" />
             <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="#F8F7FC" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -228,7 +229,7 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#3300F0FF" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource FocusEdge}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#00F0FF" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
@@ -429,7 +430,7 @@
                             </Border>
                             <Popup Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
                                    AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
-                                <Border Background="#1A1728" BorderBrush="{StaticResource FocusEdge}"
+                                <Border Background="#F2161426" BorderBrush="{StaticResource FocusEdge}"
                                         BorderThickness="1" CornerRadius="8" Margin="0,4,0,0"
                                         MinWidth="{TemplateBinding ActualWidth}" MaxHeight="240">
                                     <ScrollViewer>
@@ -448,9 +449,10 @@
             </Setter>
         </Style>
 
-        <!-- Элемент выпадающего списка ComboBox -->
+        <!-- Элемент выпадающего списка ComboBox: тёмное стекло #161426, белый текст,
+             неоновая cyan-подсветка при наведении, выбранный — розовый акцент -->
         <Style x:Key="DarkComboItem" TargetType="ComboBoxItem">
-            <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+            <Setter Property="Foreground" Value="#F8F7FC" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Padding" Value="10,6" />
             <Setter Property="Template">
@@ -462,22 +464,25 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#22FFFFFF" />
+                                <Setter TargetName="Bd" Property="Background" Value="#2E00F0FF" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#33FF2A85" />
-                                <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+        <DropShadowEffect x:Key="WindowShadow" Color="#000000" BlurRadius="28" Opacity="0.65"
+                          ShadowDepth="0" />
     </Window.Resources>
 
     <!-- ═════════ Корень: скруглённый холст с ночным градиентом (§1, §3) ═════════ -->
     <Border CornerRadius="14" Background="{StaticResource CanvasGradient}"
-            BorderBrush="{StaticResource GlassEdge}" BorderThickness="1">
+            BorderBrush="{StaticResource GlassEdge}" BorderThickness="1"
+            Effect="{StaticResource WindowShadow}" Margin="10">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="44" />
@@ -849,6 +854,12 @@
                     </Border>
                 </Grid>
             </Grid>
+
+            <!-- Toast-хост: неоновые уведомления поверх всего окна (низ, по центру).
+                 Плашки строятся в code-behind (ShowToast), автоскрытие 3.5s. -->
+            <StackPanel x:Name="ToastHost" Grid.RowSpan="2" Panel.ZIndex="100"
+                    VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                    Margin="0,0,0,18" />
         </Grid>
     </Border>
 </Window>

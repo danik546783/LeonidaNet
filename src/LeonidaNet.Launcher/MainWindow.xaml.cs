@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using LeonidaNet.Core.DevMode;
 using LeonidaNet.Core.Downloading;
 using LeonidaNet.Core.GameFolder;
@@ -14,6 +16,7 @@ using LeonidaNet.Core.Gpu;
 using LeonidaNet.Core.Identity;
 using LeonidaNet.Core.Localization;
 using LeonidaNet.Core.Manifest;
+using LeonidaNet.Core.Net;
 using LeonidaNet.Core.Profile;
 using LeonidaNet.Core.Saves;
 using LeonidaNet.Core.Skins;
@@ -45,6 +48,14 @@ public partial class MainWindow : Window
     private string? _larpVersion;
     private string? _vodkaVersion;
 
+    /// <summary>UDP-пробы релея: опрос раз в 2с (§2: живой статус + пинг в шапке).</summary>
+    private DispatcherTimer? _relayTimer;
+    private long _relayRequestId;
+    private bool _relayProbeRunning;
+
+    /// <summary>Таймер автоскрытия toast-плашки (3.5с).</summary>
+    private DispatcherTimer? _toastTimer;
+
     /// <summary>Текущий язык интерфейса (RU по умолчанию; сохраняется в prefs.json).</summary>
     private UiLanguage _lang = UiLanguage.Ru;
 
@@ -62,6 +73,11 @@ public partial class MainWindow : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // Плавное появление окна: Opacity 0 → 1 за 0.25s (§ DESIGN: дорогое ощущение старта).
+        Opacity = 0;
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(250)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        BeginAnimation(OpacityProperty, fade);
+
         // §3.6: DEV-бейдж, если dev.txt рядом с exe.
         if (_dev.Enabled)
             DevBadge.Visibility = Visibility.Visible;
@@ -106,6 +122,73 @@ public partial class MainWindow : Window
 
         ApplyLanguage();
         UpdateStatusPills();
+
+        // Живой статус сервера: UDP-пробы релея раз в 2с (§2, AGENTS.md §Relay Protocol —
+        // read-only статус-пакеты; dev.txt → 127.0.0.1, иначе релеи из manifest.json).
+        StartRelayPolling();
+        Closed += (_, _) => _relayTimer?.Stop();
+    }
+
+    // ---------- Живой UDP-статус сервера / пинг (§2) ----------
+
+    /// <summary>Эндпоинты для проб: dev.txt → локальный relay; иначе релеи manifest.json.</summary>
+    private IReadOnlyList<(string Host, int Port)> GetRelayEndpoints()
+    {
+        if (_dev.Enabled)
+            return new[] { (_dev.Host, _dev.RelayPort) };
+
+        LauncherManifest? manifest = LoadManifest();
+        if (manifest is { Relays.Count: > 0 })
+            return manifest.Relays.Select(r => (r.Host, r.Port)).ToList();
+
+        // Fallback — дефолтные релеи (§ AGENTS.md).
+        return new[] { ("169.40.37.158", 27019), ("169.40.37.158", 27020), ("169.40.37.158", 27021) };
+    }
+
+    private void StartRelayPolling()
+    {
+        var endpoints = GetRelayEndpoints();
+        _relayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _relayTimer.Tick += async (_, _) => await ProbeRelaysAsync(endpoints);
+        _relayTimer.Start();
+        _ = ProbeRelaysAsync(endpoints); // первый проб — сразу, без ожидания 2с.
+    }
+
+    /// <summary>Фоновый проб всех релеев параллельно; лучший пинг → UI (без блокировки потока).</summary>
+    private async Task ProbeRelaysAsync(IReadOnlyList<(string Host, int Port)> endpoints)
+    {
+        if (_relayProbeRunning || endpoints.Count == 0)
+            return;
+        _relayProbeRunning = true;
+        try
+        {
+            long id = Interlocked.Increment(ref _relayRequestId); // монотонный request_id (AGENTS.md)
+            var results = await Task.WhenAll(endpoints.Select(ep =>
+                Task.Run(() => RelayProbe.Probe(ep.Host, ep.Port, id))));
+
+            var online = results.Where(r => r.Online).ToList();
+            if (online.Count > 0)
+            {
+                long bestMs = online.Min(r => r.RoundtripMs);
+                ServerStatusDot.Fill = (Brush)FindResource("NeonMint");
+                ServerStatusText.Text = T("status.online");
+                PingText.Text = F("ping.value", bestMs);
+            }
+            else
+            {
+                ServerStatusDot.Fill = (Brush)FindResource("CrimsonRed");
+                ServerStatusText.Text = T("status.offline");
+                PingText.Text = T("ping");
+            }
+        }
+        catch (Exception)
+        {
+            // Проба не должна ронять UI — молча оставляем предыдущее состояние.
+        }
+        finally
+        {
+            _relayProbeRunning = false;
+        }
     }
 
     // ---------- Локализация RU/EN ----------
@@ -724,14 +807,14 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true)
             return;
 
-        // §3.2 п.3: автокоррекция пути с предложением.
+        // §3.2 п.3: автокоррекция пути — неоновый confirmation-toast вместо серого MessageBox.
         var correction = _corrector.Correct(dialog.FolderName);
         if (correction.Direction != GamePathCorrectionDirection.None && correction.CorrectedPath is not null)
         {
-            var answer = MessageBox.Show(this, correction.Suggestion, "LeonidaNet",
-                MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (answer == MessageBoxResult.Yes)
-                SetGameFolder(correction.CorrectedPath);
+            string correctedPath = correction.CorrectedPath;
+            ShowConfirmToast(correction.Suggestion,
+                onYes: () => SetGameFolder(correctedPath),
+                onNo: null);
             return;
         }
         SetGameFolder(dialog.FolderName);
@@ -890,5 +973,175 @@ public partial class MainWindow : Window
         {
             StatusText.Text = T("status.clipboard_busy");
         }
+    }
+
+    // ---------- Toast-уведомления (§2: вместо серых MessageBox) ----------
+
+    /// <summary>
+    /// Неоновая плашка-тост: стеклянная подложка + цветная полоса слева
+    /// (зелёная = успех, красная = ошибка), кнопка «✕», автоскрытие через 3.5с.
+    /// </summary>
+    private void ShowToast(string message, bool isError)
+    {
+        var accent = isError
+            ? (Brush)FindResource("CrimsonRed")
+            : (Brush)FindResource("NeonMint");
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var bar = new Border { Background = accent, CornerRadius = new CornerRadius(2, 0, 0, 2) };
+        Grid.SetColumn(bar, 0);
+        grid.Children.Add(bar);
+
+        var text = new TextBlock
+        {
+            Text = message,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("TextPrimary"),
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 8, 12, 8),
+            MaxWidth = 420,
+        };
+        Grid.SetColumn(text, 2);
+        grid.Children.Add(text);
+
+        // plate объявляется ДО close, чтобы lambda могла на него ссылаться.
+        var plate = new Border
+        {
+            Background = (Brush)FindResource("GlassInner"),
+            BorderBrush = accent,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(0, 0, 0, 6),
+            Opacity = 0,
+            Child = grid,
+        };
+
+        var close = new Button
+        {
+            Content = "✕",
+            FontSize = 11,
+            Foreground = (Brush)FindResource("TextMuted"),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(8, 4, 8, 4),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        close.Click += (_, _) => DismissToast(plate);
+        Grid.SetColumn(close, 3);
+        grid.Children.Add(close);
+
+        ToastHost.Children.Insert(0, plate);
+        plate.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+
+        _toastTimer?.Stop();
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer!.Stop();
+            DismissToast(plate);
+        };
+        _toastTimer.Start();
+    }
+
+    /// <summary>Плавное исчезновение и удаление плашки из ToastHost.</summary>
+    private void DismissToast(Border plate)
+    {
+        if (!ToastHost.Children.Contains(plate))
+            return;
+        var anim = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(250));
+        anim.Completed += (_, _) => ToastHost.Children.Remove(plate);
+        plate.BeginAnimation(OpacityProperty, anim);
+    }
+
+    /// <summary>
+    /// Toast с подтверждением: сообщение + кнопки «Да»/«Нет» (вместо MessageBox.Show YesNo).
+    /// Не автоскрывается — ждём решение пользователя.
+    /// </summary>
+    private void ShowConfirmToast(string message, Action? onYes, Action? onNo)
+    {
+        var accent = (Brush)FindResource("NeonCyan");
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var bar = new Border { Background = accent, CornerRadius = new CornerRadius(2, 0, 0, 2) };
+        Grid.SetColumn(bar, 0);
+        grid.Children.Add(bar);
+
+        var text = new TextBlock
+        {
+            Text = message,
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("TextPrimary"),
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 8, 12, 8),
+            MaxWidth = 380,
+        };
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+
+        // plate объявляется ДО кнопок, чтобы lambda могла на него ссылаться.
+        var plate = new Border
+        {
+            Background = (Brush)FindResource("GlassInner"),
+            BorderBrush = (Brush)FindResource("GlassEdge"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(0, 0, 0, 6),
+            Opacity = 0,
+            Child = grid,
+        };
+
+        var yes = new Button
+        {
+            Content = T("toast.yes"),
+            FontSize = 11.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = (Brush)FindResource("NeonMint"),
+            Background = (Brush)FindResource("GlassOuter"),
+            BorderBrush = (Brush)FindResource("NeonMint"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(12, 5, 12, 5),
+            Margin = new Thickness(0, 0, 6, 0),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        yes.Click += (_, _) => { DismissToast(plate); onYes?.Invoke(); };
+        Grid.SetColumn(yes, 2);
+        grid.Children.Add(yes);
+
+        var no = new Button
+        {
+            Content = T("toast.no"),
+            FontSize = 11.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = (Brush)FindResource("TextMuted"),
+            Background = (Brush)FindResource("GlassOuter"),
+            BorderBrush = (Brush)FindResource("GlassEdge"),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(12, 5, 12, 5),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        no.Click += (_, _) => { DismissToast(plate); onNo?.Invoke(); };
+        Grid.SetColumn(no, 3);
+        grid.Children.Add(no);
+
+        ToastHost.Children.Insert(0, plate);
+        plate.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
     }
 }
