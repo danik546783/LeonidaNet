@@ -1,0 +1,21 @@
+﻿<Window x:Class="LeonidaNet.Launcher.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:LeonidaNet.Launcher"
+        mc:Ignorable="d"
+        Title="LeonidaNet"
+        Height="640" Width="980"
+        WindowStartupLocation="CenterScreen"
+        Background="#0B0B14">
+    <Grid>
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock Text="LeonidaNet v2" FontSize="28" FontWeight="SemiBold"
+                       Foreground="#F2F0FA" HorizontalAlignment="Center" />
+            <TextBlock Text="Каркас Фазы 2 — полный UI по ROADMAP §3.7 / DESIGN.md"
+                       FontSize="14" Foreground="#A79FC4" Margin="0,10,0,0"
+                       HorizontalAlignment="Center" />
+        </StackPanel>
+    </Grid>
+</Window>

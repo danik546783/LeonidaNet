@@ -20,3 +20,9 @@ room_observer.log
 .pytest_cache/
 ~$*
 *~
+
+# .NET v2 (src/, tests/)
+bin/
+obj/
+.vs/
+*.user
