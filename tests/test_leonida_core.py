@@ -301,8 +301,8 @@ def test_production_wiring_registers_events_and_commands():
         assert stub.events[event] is not None, f"событие {event} не зарегистрировано"
     registered = set(_lua_entries(stub.cmd_names))
     expected_cmds = {
-        "help", "auth", "skin", "car", "tp_hub", "report", "pay",
-        "tp", "spectate", "warn", "kick", "mute", "freeze", "ban",
+        "help", "auth", "skin", "car", "tp_hub", "report", "pay", "balance",
+        "money", "tp", "spectate", "warn", "kick", "mute", "freeze", "ban",
         "weather", "time", "givecash", "setrole", "vanish", "streammode",
     }
     assert expected_cmds <= registered
@@ -633,3 +633,86 @@ def test_help_lists_role_commands(env):
     env.cmd("help", p, [])
     text = [t for _, t in env.chats(pid=1)][-1]
     assert "/setrole" in text and "/vanish" in text
+
+
+# ---------------------------------------------------------------------------
+# Экономика: персистентность баланса в KV leonida_economy (§4.5)
+# ---------------------------------------------------------------------------
+
+def test_balance_saved_on_leave(env):
+    env.join(1, "u-1", "Jason_V", is_new=True)           # старт $5000
+    env.lua.eval('players.give_money(1, 2500)')         # → $7500
+    env.core.on_player_leave(env.lua.globals()["players"].get(1), "quit")
+    saved = env.db_get(env.core.namespaces["econ"], "u-1")
+    assert saved and saved["cash"] == 7500 and saved["bank"] == 0
+    assert saved["ts"] > 0
+
+
+def test_rejoin_restores_balance_not_start_cash(env):
+    ns = env.core.namespaces
+    env.db_set(ns["econ"], "u-1", {"cash": 12345, "bank": 777, "ts": 1})
+    env.core.on_player_join(env.add_player(1, "u-1", "Jason_V"), False)
+    cash, bank = env.lua.eval('players.get_money(1)')
+    assert (cash, bank) == (12345, 777)   # не стартовые $5000
+
+
+def test_new_player_gets_start_cash(env):
+    env.core.on_player_join(env.add_player(1, "u-1", "Jason_V"), True)
+    cash, _ = env.lua.eval('players.get_money(1)')
+    assert cash == env.core.start_cash == 5000
+
+
+def test_tick_saves_balances_periodically(env):
+    env.join(1, "u-1", "Jason_V", is_new=True)
+    env.lua.eval('players.give_money(1, 100)')
+    for _ in range(59):
+        env.core.on_tick(1000)
+    assert env.db_get(env.core.namespaces["econ"], "u-1") is None
+    env.core.on_tick(2000)
+    saved = env.db_get(env.core.namespaces["econ"], "u-1")
+    assert saved and saved["cash"] == 5100
+
+
+def test_pay_persists_both_balances(env):
+    p1 = env.join(1, "u-1", "Jason_V")
+    env.join(2, "u-2", "Tommy_C")
+    env.set_role("u-1", "vip")
+    env.lua.eval('players.set_money(1, 9000, 0)')
+    env.lua.eval('players.set_money(2, 1000, 0)')
+    env.cmd("pay", p1, ["2", "3000"])
+    econ = env.core.namespaces["econ"]
+    assert env.db_get(econ, "u-1")["cash"] == 6000
+    assert env.db_get(econ, "u-2")["cash"] == 4000
+
+
+def test_kick_and_ban_persist_balance(env):
+    mod = env.join(1, "u-1", "Mike_T")
+    env.set_role("u-1", "moder")
+    victim = env.join(2, "u-2", "Jason_V")
+    env.lua.eval('players.set_money(2, 4242, 0)')
+    env.cmd("kick", mod, ["2", "afk"])
+    assert env.db_get(env.core.namespaces["econ"], "u-2")["cash"] == 4242
+    env.set_role("u-1", "admin")
+    env.join(2, "u-2", "Jason_V")
+    env.lua.eval('players.set_money(2, 8888, 0)')
+    env.cmd("ban", mod, ["u-2", HEX_HWID, "cheat"])
+    assert env.db_get(env.core.namespaces["econ"], "u-2")["cash"] == 8888
+
+
+def test_givecash_persists_balance(env):
+    admin = env.join(1, "u-1", "Mike_T")
+    env.set_role("u-1", "admin")
+    env.join(2, "u-2", "Jason_V")
+    env.lua.eval('players.set_money(2, 500, 0)')
+    env.cmd("givecash", admin, ["2", "1500"])
+    assert env.db_get(env.core.namespaces["econ"], "u-2")["cash"] == 2000
+
+
+def test_balance_and_money_commands(env):
+    p = env.join(1, "u-1", "Jason_V")
+    env.lua.eval('players.set_money(1, 3100, 200)')
+    env.cmd("balance", p, [])
+    env.cmd("money", p, [])
+    chats = [t for _, t in env.chats(pid=1)]
+    assert any("$3100" in t and "банк: $200" in t for t in chats)
+    assert any("В KV:" in t for t in chats)   # money показывает KV-статус

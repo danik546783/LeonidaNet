@@ -30,6 +30,7 @@ local NS_API_TOKEN = "api_tokens"         -- uid -> токен, подписан
 local NS_HUBS      = "hubs"               -- "jason_house" -> {x,y,z} (§6.1 п.3)
 local NS_CARS      = "leonida_cars"       -- "cooldown:<uid>" -> unix-время
 local NS_REPORTS   = "leonida_reports"    -- "list" -> журнал жалоб (§6.1 п.4)
+local NS_ECON      = "leonida_economy"    -- uid -> {cash, bank, ts} (§4.5 персистентность)
 
 -- ------------------------------ Роли и доступ (§4.1) ------------------------
 local ROLE_LEVELS = { player = 0, vip = 1, moder = 2, admin = 3, creator = 4 }
@@ -232,6 +233,32 @@ local function mute_until(uid)
     return nil
 end
 
+-- ------------------------------ Экономика: персистентность баланса (§4.5) -----
+-- Баланс игрока хранится в KV leonida_economy (ключ — uid): сохраняется при
+-- выходе/кике/бане, после переводов и раз в 60 с (tick); при повторном входе
+-- восстанавливается. Стартовый кэш — $5,000 (как freeroam-core).
+local START_CASH = 5000
+
+local function save_balance(pid)
+    local rec = online[pid]
+    if not rec or not rec.uid then return end
+    local cash, bank = players.get_money(pid)
+    db.set(NS_ECON, rec.uid, {
+        cash = cash or 0,
+        bank = bank or 0,
+        ts = os.time(),
+    })
+end
+
+-- Возвращает сохранённые cash/bank для uid или nil, если баланса ещё нет.
+local function load_balance(uid)
+    local saved = db.get(NS_ECON, uid)
+    if type(saved) == "table" and type(saved.cash) == "number" then
+        return saved.cash, saved.bank or 0
+    end
+    return nil
+end
+
 -- ------------------------------ События (§2 LUA_SCRIPTING.md) ---------------
 local function handle_player_join(player, is_new)
     local role = get_role(player.uid)
@@ -252,14 +279,20 @@ local function handle_player_join(player, is_new)
         server.log("[hwid-ban] отклонён вход: " .. player.name .. " hwid=" .. tostring(saved_hwid))
         return
     end
-    -- 3. Кэш онлайна + стартовый кэш ($5,000 как freeroam-core, §4.5).
+    -- 3. Кэш онлайна + стартовый кэш ($5,000 как freeroam-core, §4.5) либо
+    --    восстановление сохранённого баланса из leonida_economy.
     online[player.id] = {
         uid = player.uid, name = player.name, role = role,
         x = player.x, y = player.y, z = player.z, heading = 0,
         car_active = false, hwid = saved_hwid,
     }
     if is_new then
-        players.set_money(player.id, 5000, 0)
+        players.set_money(player.id, START_CASH, 0)
+    else
+        local saved_cash, saved_bank = load_balance(player.uid)
+        if saved_cash then
+            players.set_money(player.id, saved_cash, saved_bank)
+        end
     end
     -- 4. Телепорт: последняя позиция, иначе дом Джейсона.
     local x, y, z = load_spawn(player.uid)
@@ -278,6 +311,7 @@ end
 local function handle_player_leave(player, _reason)
     local rec = online[player.id]
     save_position(rec or { uid = player.uid, x = player.x, y = player.y, z = player.z })
+    save_balance(player.id) -- баланс — в KV до очистки кэша (§4.5)
     online[player.id] = nil
     service_broadcast(player.name .. " вышел с сервера.")
     server.log("Leave: " .. player.name .. " (" .. tostring(player.uid) .. ")")
@@ -329,7 +363,10 @@ local function handle_tick(dt_ms)
     local all = players.all()
     for i = 1, #all do
         local rec = online[all[i].id]
-        if rec then save_position(rec) end
+        if rec then
+            save_position(rec)
+            save_balance(all[i].id) -- баланс — раз в 60 с (§4.5)
+        end
     end
 end
 
@@ -356,7 +393,7 @@ reg("help", "Список доступных команд: /help")
 commands_table.help = function(player, _args)
     local role = get_role(player.uid)
     local lines = { "LeonidaNet " .. VERSION .. " — команды роли " .. role .. ":" }
-    local base = { "/help", "/skin <id>", "/car [модель]", "/tp_hub", "/report <ник> <причина>" }
+    local base = { "/help", "/skin <id>", "/car [модель]", "/tp_hub", "/balance", "/report <ник> <причина>" }
     for _, c in ipairs(base) do lines[#lines + 1] = "  " .. c end
     if role_level(role) >= role_level("vip") then
         lines[#lines + 1] = "  /pay <id> <сумма> (vip)"
@@ -528,8 +565,34 @@ commands_table.pay = function(player, args)
     end
     players.give_money(player.id, -amount)
     players.give_money(target_id, amount)
+    save_balance(player.id)  -- балансы обеих сторон — сразу в KV (§4.5)
+    save_balance(target_id)
     players.notify(player.id, "Перевод отправлен", "Отправлено $" .. amount .. " → " .. target.name)
     players.notify(target_id, "Перевод получен", player.name .. " отправил вам $" .. amount)
+end
+
+-- /balance — быстрый обзор баланса (§4.5)
+reg("balance", "Проверить баланс: /balance")
+commands_table.balance = function(player, _args)
+    local cash, bank = players.get_money(player.id)
+    players.chat(player.id, string.format("Баланс: $%.0f (банк: $%.0f)", cash or 0, bank or 0))
+end
+
+-- /money — детализация: текущий баланс + последняя сохранённая запись KV
+reg("money", "Детали баланса: /money (текущий + сохранённый в KV)")
+commands_table.money = function(player, _args)
+    local cash, bank = players.get_money(player.id)
+    local saved = db.get(NS_ECON, player.uid)
+    local lines = {
+        string.format("Сейчас:  $%.0f (банк $%.0f)", cash or 0, bank or 0),
+    }
+    if type(saved) == "table" and type(saved.cash) == "number" then
+        lines[#lines + 1] = string.format("В KV:     $%.0f (банк $%.0f, сохранено %s)",
+            saved.cash, saved.bank or 0, os.date("%Y-%m-%d %H:%M", saved.ts or os.time()))
+    else
+        lines[#lines + 1] = "В KV:     нет записи (будет сохранено при выходе)"
+    end
+    players.chat(player.id, table.concat(lines, "\n"))
 end
 
 -- ------------------------------ Команды moder/admin/creator ------------------
@@ -610,8 +673,9 @@ commands_table.kick = function(player, args)
     for i = 2, #args do reason_parts[#reason_parts + 1] = args[i] end
     local reason = table.concat(reason_parts, " ")
     if reason == "" then reason = "Кик модерацией" end
-    -- Сохраняем позицию перед киком (§6.1 п.5).
+    -- Сохраняем позицию и баланс перед киком (§6.1 п.5, §4.5).
     save_position(online[target_id])
+    save_balance(target_id)
     players.kick(target_id, reason)
     server.log("[kick] " .. player.name .. " → " .. target.name .. ": " .. reason)
 end
@@ -695,6 +759,7 @@ commands_table.ban = function(player, args)
     for i = 1, #all do
         if all[i].uid == uid then
             save_position(online[all[i].id])
+            save_balance(all[i].id) -- баланс — в KV до бана (§4.5)
             players.ban(all[i].id, reason)
             break
         end
@@ -755,6 +820,7 @@ commands_table.givecash = function(player, args)
         return
     end
     players.give_money(target_id, amount)
+    save_balance(target_id) -- начисление — сразу в KV (§4.5)
     players.notify(target_id, "Начисление", player.name .. " выдал вам $" .. amount)
     players.chat(player.id, "Выдано $" .. amount .. " → " .. target.name)
 end
@@ -834,7 +900,9 @@ local Core = {
         warn = NS_WARN, mute = NS_MUTE, freeze = NS_FREEZE, vanish = NS_VANISH,
         stream = NS_STREAM, hwid_reg = NS_HWID_REG, hwid_ban = NS_HWID_BAN,
         api_token = NS_API_TOKEN, hubs = NS_HUBS, cars = NS_CARS, reports = NS_REPORTS,
+        econ = NS_ECON,
     },
+    start_cash = START_CASH,
     -- чистая логика
     role_level = role_level,
     get_role = get_role,
@@ -851,6 +919,8 @@ local Core = {
     load_spawn = load_spawn,
     mute_until = mute_until,
     find_by_name = find_by_name,
+    save_balance = save_balance,
+    load_balance = load_balance,
     -- обработчики событий
     on_player_join = handle_player_join,
     on_player_leave = handle_player_leave,
