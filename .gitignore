@@ -19,6 +19,9 @@ room_observer.log
 *.py[cod]
 .pytest_cache/
 .pytest_deps/
+.deploy_deps/
+tools/vps_key*
+tools/vps_pass*
 ~$*
 *~
 
