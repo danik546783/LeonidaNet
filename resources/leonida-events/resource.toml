@@ -1,0 +1,6 @@
+name = "leonida-events"
+version = "0.1.0"
+author = "LeonidaNet (danik546783)"
+description = "Random events bank: 10 auto events (15-20 min gap, >=2 players), 6 chaos/donate events, rewards with $50k daily cap, world-state restore, /event /eventlist /eventstop /eventwebhook (ROADMAP 4.4 phase 3.2)."
+entry = "server.lua"
+enabled = true
