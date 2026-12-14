@@ -19,8 +19,9 @@
   - ✅ 3.0.1 Загрузчик сборок: GitHub Releases API (releases/latest → fallback releases?per_page=20 + фильтр стабильных), AssetPicker (точное имя/glob), Sha256Sums-парсер, BuildDownloader (HTTPS-only, temp-файл + SHA-256-сверка, карантин при несовпадении) — готов, 62/62 тестов (14.12.2026)
   - ✅ 3.1 GPU-детект: DXGI EnumAdapters1 (raw P/Invoke, vtable-слоты, фильтр SOFTWARE) + реестр-fallback (Class\{4d36e968-...}, advapi32 P/Invoke), UserGpuPreferences (GpuPreference=2, существующее значение не перезаписываем), GpuPlatformDetector (nvidia/amd по VendorId, NVIDIA приоритет), CompositeGpuEnumerator DXGI→реестр — готов, 85/85 тестов, живой реестр-тест: RTX 5060 найден (14.12.2026). UI-отображение — шаг 3.7
   - 🔄 3.2 Быстрый поиск папки игры + автокоррекция пути — следующий шаг
-  - ⬜ 3.3 Автоустановка чистого сейва (assets/saves/jason_house)
-  - ⬜ 3.4 Strict Co-Op Only (online-режим, SHA-256-сверка, карантин)
+  - ✅ 3.2 Поиск папки игры (GameFolderScanner: корни дисков + Games, 1 уровень, маркеры game-dir.txt/bin\larp.exe/series-s.cmd/options.ini/game_scarlett_master.exe) + автокоррекция (GamePathCorrector: вверх/вниз с предложением) — готов, 94/94 тестов (14.12.2026)
+  - ✅ 3.3 Сейвы (SaveLayout §1.2): FNV-1a64-имена папок (safe-name ≤100 + '~' + hex), XGame-manifest (u32 LE + UTF-8), поиск полной vN-версии, SyncManager push/pull с manifest.csum (SHA-256) — готов, 110/110 тестов (14.12.2026). UI-часть — шаг 3.7
+  - ⬜ 3.4 Strict Co-Op Only (online-режим, SHA-256-сверка, карантин) — логика загрузчика готова (карантин в BuildDownloader), интеграция с установкой — шаг 3.4/3.7
   - ⬜ 3.5 Селектор скинов по группам ролей
   - ⬜ 3.6 Режим dev.txt (локальное тестирование)
   - ⬜ 3.7 Главный экран: 3 кнопки + ник + скин + краш-лог
