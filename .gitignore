@@ -18,6 +18,7 @@ room_observer.log
 *.temp
 *.py[cod]
 .pytest_cache/
+.pytest_deps/
 ~$*
 *~
 
