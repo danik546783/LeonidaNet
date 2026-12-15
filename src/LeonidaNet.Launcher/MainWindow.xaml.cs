@@ -310,6 +310,7 @@ public partial class MainWindow : Window
         RunnerCardTitle.Text = T("card.runner");
         RunnerSubtitleText.Text = T("card.runner.subtitle");
         CleanSaveToggle.Content = T("toggle.clean_save");
+        CleanSaveToggle.ToolTip = T("tooltip.clean_save");
         PickBuildFolderText.Text = T("btn.pick_build_folder");
 
         // Action dock + статус.
@@ -328,6 +329,8 @@ public partial class MainWindow : Window
         ProfileCardTitle.Text = T("card.profile");
         NicknameLabel.Text = T("label.nickname");
         SkinLabel.Text = T("label.skin");
+        WeightLabel.Text = T("label.weight");
+        StyleLabel.Text = T("label.style");
         CreatorBadgeText.Text = T("badge.creator");
 
         // Карточка 4.
@@ -352,6 +355,7 @@ public partial class MainWindow : Window
         UpdateServerInfoText();
         BuildSkinFilterChips();
         PopulateSkinBox(SkinBox.SelectedItem is ComboBoxItem { Tag: string id } ? id : null);
+        PopulateWeightStyleBoxes();
         if (string.IsNullOrWhiteSpace(StatusText.Text)
             || StatusText.Text == "Готов к запуску." || StatusText.Text == "Ready to launch.")
             StatusText.Text = T("status.ready");
@@ -841,6 +845,62 @@ public partial class MainWindow : Window
         prefs.SkinId = skinId;
         _prefs.Save(prefs);
         UpdateSkinPreview();
+    }
+
+    // ---------- Телосложение / стиль одежды (§7.2: пресеты 1–5, синк через /weight и /style) ----------
+
+    private bool _suppressWeightStyleSave;
+
+    private static readonly (int Value, string Key)[] WeightPresets =
+    {
+        (1, "weight.1"), (2, "weight.2"), (3, "weight.3"), (4, "weight.4"), (5, "weight.5"),
+    };
+
+    private static readonly (int Value, string Key)[] StylePresets =
+    {
+        (1, "style.1"), (2, "style.2"), (3, "style.3"), (4, "style.4"), (5, "style.5"),
+    };
+
+    /// <summary>
+    /// Заполнить оба комбобокса пресетами 1–5 и восстановить выбор из prefs.json
+    /// (BodyWeight / ClothStyle); нет сохранения — дефолт «3».
+    /// </summary>
+    private void PopulateWeightStyleBoxes()
+    {
+        var prefs = _prefs.Load();
+        _suppressWeightStyleSave = true;
+        try
+        {
+            FillPresetBox(WeightBox, WeightPresets, prefs.BodyWeight);
+            FillPresetBox(StyleBox, StylePresets, prefs.ClothStyle);
+        }
+        finally
+        {
+            _suppressWeightStyleSave = false;
+        }
+    }
+
+    private void FillPresetBox(ComboBox box, (int Value, string Key)[] presets, int? saved)
+    {
+        int target = saved is int s && s >= 1 && s <= 5 ? s : 3;
+        box.Items.Clear();
+        foreach (var (value, key) in presets)
+            box.Items.Add(new ComboBoxItem { Content = T(key), Tag = value });
+        box.SelectedItem = box.Items.Cast<ComboBoxItem>().First(i => (int)i.Tag == target);
+    }
+
+    private void WeightBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        => OnPresetSelectionChanged(prefs => prefs.BodyWeight = (WeightBox.SelectedItem as ComboBoxItem)?.Tag as int?);
+
+    private void StyleBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        => OnPresetSelectionChanged(prefs => prefs.ClothStyle = (StyleBox.SelectedItem as ComboBoxItem)?.Tag as int?);
+
+    private void OnPresetSelectionChanged(Action<LauncherPrefs> apply)
+    {
+        if (_suppressWeightStyleSave) return;
+        var prefs = _prefs.Load();
+        apply(prefs);
+        _prefs.Save(prefs);
     }
 
     // ---------- HWID (§5 п.1: клик копирует ID) ----------

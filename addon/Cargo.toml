@@ -1,0 +1,23 @@
+[package]
+name = "leonidanet-addon"
+version = "3.3.7"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+description = "LeonidaNet companion native plugin for Menyoo DX12: colored role tag, vanish, auto profile apply, F7 creator HUD."
+
+# Standalone workspace: never absorbed into a parent Cargo workspace.
+[workspace]
+
+[lib]
+name = "LeonidaNet_Addon"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+menyoo-plugin-sdk = { path = "../_ref_repos/menyoo-dx12/crates/menyoo-plugin-sdk" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3

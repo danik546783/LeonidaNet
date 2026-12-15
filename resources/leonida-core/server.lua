@@ -52,22 +52,23 @@ end
 
 -- ------------------------------ Скины (§3.5, §4.1) ---------------------------
 -- Каталог синхронизирован с src/LeonidaNet.Core/Skins/SkinList.cs.
-local SKIN_GROUPS = {
-    [1] = "civilian", [2] = "civilian", [3] = "civilian", [4] = "civilian",
-    [10] = "vip", [11] = "vip",
-    [20] = "police", [21] = "police",
-    [30] = "swat", [31] = "swat",
-    [40] = "exclusive", [41] = "exclusive",
-}
-local ALL_GROUPS = { "civilian", "vip", "police", "swat", "exclusive" }
--- Матрица §4.1: player → гражданские, vip → VIP-пак, moder → полиция/охрана,
+-- Каталог скинов = assets/skins.json (48 записей): 1–16 гражданские, 101–112 VIP,
+-- 201–206 гос. служащие, 301–306 SWAT, 401–408 эксклюзив (creator.key).
+local SKIN_GROUPS = {}
+for id = 1, 16 do SKIN_GROUPS[id] = "civilian" end
+for id = 101, 112 do SKIN_GROUPS[id] = "vip" end
+for id = 201, 206 do SKIN_GROUPS[id] = "gov" end
+for id = 301, 306 do SKIN_GROUPS[id] = "swat" end
+for id = 401, 408 do SKIN_GROUPS[id] = "exclusive" end
+local ALL_GROUPS = { "civilian", "vip", "gov", "swat", "exclusive" }
+-- Матрица §4.1: player → гражданские, vip → VIP-пак, moder → гос. служащие (gov),
 -- admin → SWAT/спецслужбы, creator → эксклюзив + доступ ко всем группам.
 local SKIN_ALLOWED = {
     player  = { civilian = true },
     vip     = { vip = true },
-    moder   = { police = true },
+    moder   = { gov = true },
     admin   = { swat = true },
-    creator = { civilian = true, vip = true, police = true, swat = true, exclusive = true },
+    creator = { civilian = true, vip = true, gov = true, swat = true, exclusive = true },
 }
 
 local function validate_skin(role, skin_id)
@@ -393,7 +394,7 @@ reg("help", "Список доступных команд: /help")
 commands_table.help = function(player, _args)
     local role = get_role(player.uid)
     local lines = { "LeonidaNet " .. VERSION .. " — команды роли " .. role .. ":" }
-    local base = { "/help", "/skin <id>", "/car [модель]", "/tp_hub", "/balance", "/report <ник> <причина>" }
+    local base = { "/help", "/skin <id>", "/weight <1-5>", "/style <1-5>", "/car [модель]", "/tp_hub", "/balance", "/report <ник> <причина>" }
     for _, c in ipairs(base) do lines[#lines + 1] = "  " .. c end
     if role_level(role) >= role_level("vip") then
         lines[#lines + 1] = "  /pay <id> <сумма> (vip)"
@@ -436,14 +437,14 @@ commands_table.auth = function(player, args)
 end
 
 -- /skin <id> — смена скина с валидацией группы (§4.1; синк через PED_APPEARANCE)
-reg("skin", "Сменить скин: /skin <id> (1-4, 10-11, 20-21, 30-31, 40-41)")
+reg("skin", "Сменить скин: /skin <id> (1-16, 101-112, 201-206, 301-306, 401-408)")
 commands_table.skin = function(player, args)
     local id = math.floor(tonumber(args[1]) or -1)
     local role = get_role(player.uid)
     local ok, group, err = validate_skin(role, id)
     if not ok then
         if err == "unknown" then
-            players.chat(player.id, "Неизвестный скин. Доступно: 1-4, 10-11, 20-21, 30-31, 40-41")
+            players.chat(player.id, "Неизвестный скин. Доступно: 1-16, 101-112, 201-206, 301-306, 401-408")
         else
             players.chat(player.id, "Скин #" .. id .. " недоступен для роли " .. role .. ".")
         end
@@ -455,6 +456,36 @@ commands_table.skin = function(player, args)
     db.set(NS_PROFILES, player.uid, profile)
     players.broadcast("[skin] " .. player.name .. " → модель #" .. id .. " (" .. group .. ")")
     players.notify(player.id, "Скин применён", "Модель #" .. id .. " синхронизирована со всеми игроками.")
+end
+
+-- /weight <1-5> — пресет телосложения (§7.2; лаунчер синхронизирует выбором в карточке профиля)
+reg("weight", "Пресет телосложения: /weight <1-5>")
+commands_table.weight = function(player, args)
+    local w = math.floor(tonumber(args[1]) or -1)
+    if w < 1 or w > 5 then
+        players.chat(player.id, "Использование: /weight <1-5>")
+        return
+    end
+    local profile = db.get(NS_PROFILES, player.uid) or {}
+    profile.weight = w
+    db.set(NS_PROFILES, player.uid, profile)
+    players.broadcast("[weight] " .. player.name .. " → телосложение " .. w)
+    players.notify(player.id, "Телосложение применено", "Пресет " .. w .. " синхронизирован со всеми игроками.")
+end
+
+-- /style <1-5> — пресет стиля одежды (§7.2; лаунчер синхронизирует выбором в карточке профиля)
+reg("style", "Пресет стиля одежды: /style <1-5>")
+commands_table.style = function(player, args)
+    local s = math.floor(tonumber(args[1]) or -1)
+    if s < 1 or s > 5 then
+        players.chat(player.id, "Использование: /style <1-5>")
+        return
+    end
+    local profile = db.get(NS_PROFILES, player.uid) or {}
+    profile.cloth_style = s
+    db.set(NS_PROFILES, player.uid, profile)
+    players.broadcast("[style] " .. player.name .. " → стиль одежды " .. s)
+    players.notify(player.id, "Стиль одежды применён", "Пресет " .. s .. " синхронизирован со всеми игроками.")
 end
 
 -- /car [модель] — базовый транспорт: кулдаун 5 мин, лимит 1 авто (§6.1 п.1)

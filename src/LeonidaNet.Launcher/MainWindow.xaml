@@ -701,7 +701,7 @@
                                     <!-- Toggle: авто-установка чистого сейва (§5 п.2, вкл. по умолчанию) -->
                                     <CheckBox x:Name="CleanSaveToggle" Style="{StaticResource NeonToggle}"
                                               IsChecked="True"
-                                              Content="Авто-установка чистого сейва (без тюрьмы)" />
+                                              Content="Авто-установка чистого сейва" />
 
                                     <!-- Toggle: запустить игру сразу после установки сборки (по умолчанию ВЫКЛ,
                                          состояние в prefs.json → RunAfterInstall) -->
@@ -828,6 +828,30 @@
                             <ComboBox x:Name="SkinBox" Style="{StaticResource DarkCombo}"
                                       ItemContainerStyle="{StaticResource DarkComboItem}"
                                       SelectionChanged="SkinBox_SelectionChanged" />
+
+                            <!-- Пресеты телосложения и стиля одежды (1–5): синхронизируются с сервером
+                                 командами /weight и /style (§7.2); выбор сохраняется в prefs.json -->
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock x:Name="WeightLabel" Text="Телосложение" FontSize="11" FontWeight="Medium"
+                                               Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
+                                    <ComboBox x:Name="WeightBox" Style="{StaticResource DarkCombo}"
+                                              ItemContainerStyle="{StaticResource DarkComboItem}"
+                                              SelectionChanged="WeightBox_SelectionChanged" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock x:Name="StyleLabel" Text="Стиль одежды" FontSize="11" FontWeight="Medium"
+                                               Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
+                                    <ComboBox x:Name="StyleBox" Style="{StaticResource DarkCombo}"
+                                              ItemContainerStyle="{StaticResource DarkComboItem}"
+                                              SelectionChanged="StyleBox_SelectionChanged" />
+                                </StackPanel>
+                            </Grid>
 
                             <!-- Превью скина: квадратный портрет 72×72 (реальное фото из assets/skins_img/<id>.png
                                  рядом с exe; если файла нет — стилизованный силуэт с иконкой категории),

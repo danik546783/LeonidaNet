@@ -276,7 +276,7 @@ public class SkinCatalogTests
     }
 
     [Fact]
-    public void LoadFromFile_RealAssetFile_LoadsTenSkins()
+    public void LoadFromFile_RealAssetFile_LoadsFortyEightSkins()
     {
         // assets/skins.json лежит в корне репозитория (относительно bin-каталога тестов — поднимаемся).
         string? dir = AppContext.BaseDirectory;
@@ -285,8 +285,9 @@ public class SkinCatalogTests
         Assert.NotNull(dir);
 
         var skins = SkinCatalog.LoadFromFile(Path.Combine(dir!, "assets", "skins.json"));
-        Assert.Equal(10, skins.Count);
-        Assert.Contains(skins, s => s.Id == "40" && s.Category == SkinCategory.Exclusive);
+        Assert.Equal(48, skins.Count);
+        Assert.Contains(skins, s => s.Id == "401" && s.Category == SkinCategory.Exclusive);
+        Assert.All(skins, s => Assert.False(string.IsNullOrWhiteSpace(s.Model)));
     }
 
     [Fact]
@@ -301,8 +302,8 @@ public class SkinCatalogTests
         // Нет поля preview → дефолт assets/skins_img/<id>.png (в т.ч. во встроенном каталоге).
         var bare = SkinCatalog.Parse("""{"skins":[{"id":"8","name_ru":"Тест","category":"male"}]}""");
         Assert.Equal("assets/skins_img/8.png", bare[0].PreviewPath);
-        var def = SkinCatalog.DefaultCatalog.First(s => s.Id == "40");
-        Assert.Equal("assets/skins_img/40.png", def.PreviewPath);
+        var def = SkinCatalog.DefaultCatalog.First(s => s.Id == "401");
+        Assert.Equal("assets/skins_img/401.png", def.PreviewPath);
 
         // Реальный assets/skins.json: у каждого скина прописан preview-путь.
         string? dir = AppContext.BaseDirectory;
@@ -316,7 +317,7 @@ public class SkinCatalogTests
     public void SkinList_PreviewPath_PerId()
     {
         // SkinList.cs: необязательный preview + дефолтный путь (список обратно совместим).
-        Assert.Equal("assets/skins_img/30.png", SkinList.All.First(s => s.Id == 30).PreviewPath);
+        Assert.Equal("assets/skins_img/301.png", SkinList.All.First(s => s.Id == 301).PreviewPath);
         var custom = new SkinItem(99, "Тест", SkinGroup.Exclusive, "assets/skins_img/custom.png");
         Assert.Equal("assets/skins_img/custom.png", custom.PreviewPath);
     }
@@ -324,7 +325,7 @@ public class SkinCatalogTests
     [Fact]
     public void IsAvailableForRole_RoleGates()
     {
-        var gang = SkinCatalog.DefaultCatalog.First(s => s.Id == "10"); // min_role=vip.
+        var gang = SkinCatalog.DefaultCatalog.First(s => s.Id == "101"); // min_role=vip.
         Assert.False(SkinCatalog.IsAvailableForRole(gang, SkinRoles.Player));
         Assert.True(SkinCatalog.IsAvailableForRole(gang, SkinRoles.Vip));
 

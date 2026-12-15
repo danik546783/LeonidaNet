@@ -34,3 +34,6 @@ obj/
 crash_launcher.log
 captures/
 tools/capture_out/
+
+# Rust addon (LeonidaNet_Addon.dll)
+/addon/target/

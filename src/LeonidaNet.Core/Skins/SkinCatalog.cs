@@ -11,6 +11,7 @@ public enum SkinCategory
     Female,
     Gang,
     Gov,
+    Swat,
     Exclusive,
 }
 
@@ -34,6 +35,10 @@ public sealed class SkinCatalogEntry
     /// <summary>Минимальная роль для выбора скина (player/vip/moder/admin/creator).</summary>
     [JsonPropertyName("min_role")]
     public string MinRole { get; set; } = SkinRoles.Player;
+
+    /// <summary>Имя ped-модели (joaat считается аддоном LeonidaNet_Addon.dll при синхронизации §4).</summary>
+    [JsonPropertyName("model")]
+    public string Model { get; set; } = "";
 
     /// <summary>
     /// Путь к фото-превью персонажа относительно папки лаунчера (например
@@ -121,15 +126,58 @@ public static class SkinCatalog
     /// <summary>Встроенный каталог — совпадает со skins.json в assets (fallback при битом файле).</summary>
     public static IReadOnlyList<SkinCatalogEntry> DefaultCatalog { get; } = new List<SkinCatalogEntry>
     {
-        new() { Id = "1",  NameRu = "Гражданка-1", NameEn = "Citizen 1", Category = SkinCategory.Female, MinRole = SkinRoles.Player },
-        new() { Id = "2",  NameRu = "Гражданка-2", NameEn = "Citizen 2", Category = SkinCategory.Female, MinRole = SkinRoles.Player },
-        new() { Id = "3",  NameRu = "Гражданин-1", NameEn = "Citizen 3", Category = SkinCategory.Male,   MinRole = SkinRoles.Player },
-        new() { Id = "4",  NameRu = "Гражданин-2", NameEn = "Citizen 4", Category = SkinCategory.Male,   MinRole = SkinRoles.Player },
-        new() { Id = "10", NameRu = "Бандит-1",    NameEn = "Gangster 1", Category = SkinCategory.Gang,  MinRole = SkinRoles.Vip },
-        new() { Id = "11", NameRu = "Бандит-2",    NameEn = "Gangster 2", Category = SkinCategory.Gang,  MinRole = SkinRoles.Vip },
-        new() { Id = "20", NameRu = "Полиция",     NameEn = "Police",     Category = SkinCategory.Gov,   MinRole = SkinRoles.Moder },
-        new() { Id = "21", NameRu = "ФБР",         NameEn = "FBI",        Category = SkinCategory.Gov,   MinRole = SkinRoles.Admin },
-        new() { Id = "40", NameRu = "Эксклюзив «Ночной Майами»", NameEn = "Exclusive 'Night Miami'", Category = SkinCategory.Exclusive, MinRole = SkinRoles.Creator },
-        new() { Id = "41", NameRu = "Эксклюзив «Закат»",        NameEn = "Exclusive 'Sunset'",        Category = SkinCategory.Exclusive, MinRole = SkinRoles.Creator },
+        // Гражданские скины (1–16): доступны всем игрокам
+        new() { Id = "1",  NameRu = "Гражданка-1", NameEn = "Citizen 1", Category = SkinCategory.Female, MinRole = SkinRoles.Player, Model = "a_f_y_beach_01" },
+        new() { Id = "2",  NameRu = "Гражданка-2", NameEn = "Citizen 2", Category = SkinCategory.Female, MinRole = SkinRoles.Player, Model = "a_f_y_beachtats_01" },
+        new() { Id = "3",  NameRu = "Гражданин-1", NameEn = "Citizen 3", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "a_m_m_beach_01" },
+        new() { Id = "4",  NameRu = "Гражданин-2", NameEn = "Citizen 4", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "a_m_m_armchair_01" },
+        new() { Id = "5",  NameRu = "Уличный бизнесмен", NameEn = "Street businessman", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "a_m_m_business_01" },
+        new() { Id = "6",  NameRu = "Офисный клерк", NameEn = "Office clerk", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "s_m_m_office_01" },
+        new() { Id = "7",  NameRu = "Повар", NameEn = "Cook", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "s_m_m_linecook" },
+        new() { Id = "8",  NameRu = "Автомастер", NameEn = "Mechanic", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "s_m_m_autoshop_01" },
+        new() { Id = "9",  NameRu = "Промоутер", NameEn = "Promoter", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "s_m_m_prolhost_01" },
+        new() { Id = "10", NameRu = "Деловая леди", NameEn = "Business lady", Category = SkinCategory.Female, MinRole = SkinRoles.Player, Model = "a_f_y_business_01" },
+        new() { Id = "11", NameRu = "Туристка", NameEn = "Tourist", Category = SkinCategory.Female, MinRole = SkinRoles.Player, Model = "a_f_y_hiker_01" },
+        new() { Id = "12", NameRu = "Студент-скейтер", NameEn = "Skater student", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "a_m_y_skater_01" },
+        new() { Id = "13", NameRu = "Спортсмен", NameEn = "Athlete", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "a_m_y_golfer_01" },
+        new() { Id = "14", NameRu = "Продавец", NameEn = "Shopkeeper", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "s_m_m_armenian_01" },
+        new() { Id = "15", NameRu = "Бомж", NameEn = "Tramp", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "a_m_m_tramp_01" },
+        new() { Id = "16", NameRu = "Охранник", NameEn = "Security guard", Category = SkinCategory.Male, MinRole = SkinRoles.Player, Model = "s_m_m_prolsec_02" },
+        // VIP-скины (101–112): роль ≥ vip
+        new() { Id = "101", NameRu = "Дон «Круговорота»", NameEn = "Don of the Circle", Category = SkinCategory.Gang, MinRole = SkinRoles.Vip, Model = "a_m_m_business_01" },
+        new() { Id = "102", NameRu = "Консольере", NameEn = "Fixer", Category = SkinCategory.Gang, MinRole = SkinRoles.Vip, Model = "s_m_m_office_01" },
+        new() { Id = "103", NameRu = "Телохранитель", NameEn = "Bodyguard", Category = SkinCategory.Gang, MinRole = SkinRoles.Vip, Model = "a_m_m_armchair_01" },
+        new() { Id = "104", NameRu = "Водитель картеля", NameEn = "Cartel driver", Category = SkinCategory.Gang, MinRole = SkinRoles.Vip, Model = "a_m_m_beach_01" },
+        new() { Id = "105", NameRu = "Барон портовый", NameEn = "Docks baron", Category = SkinCategory.Gang, MinRole = SkinRoles.Vip, Model = "s_m_m_prolhost_01" },
+        new() { Id = "106", NameRu = "Криптомагнат", NameEn = "Crypto magnate", Category = SkinCategory.Female, MinRole = SkinRoles.Vip, Model = "a_f_y_business_01" },
+        new() { Id = "107", NameRu = "Переговорщик", NameEn = "Negotiator", Category = SkinCategory.Gang, MinRole = SkinRoles.Vip, Model = "s_m_m_office_01" },
+        new() { Id = "108", NameRu = "Ночной клерк", NameEn = "Night clerk", Category = SkinCategory.Gang, MinRole = SkinRoles.Vip, Model = "a_m_m_armchair_01" },
+        new() { Id = "109", NameRu = "Старый клан", NameEn = "Old clan", Category = SkinCategory.Gang, MinRole = SkinRoles.Vip, Model = "s_m_m_autoshop_01" },
+        new() { Id = "110", NameRu = "Мессир", NameEn = "Messer", Category = SkinCategory.Gang, MinRole = SkinRoles.Vip, Model = "a_m_m_business_01" },
+        new() { Id = "111", NameRu = "Тень порта", NameEn = "Shadow of the docks", Category = SkinCategory.Female, MinRole = SkinRoles.Vip, Model = "a_f_y_metro_01" },
+        new() { Id = "112", NameRu = "Легенда квартала", NameEn = "Legend of the quarter", Category = SkinCategory.Female, MinRole = SkinRoles.Vip, Model = "a_f_y_beachtats_01" },
+        // Полицейские/гос (201–206): роль ≥ moder
+        new() { Id = "201", NameRu = "Полицейский", NameEn = "Police officer", Category = SkinCategory.Gov, MinRole = SkinRoles.Moder, Model = "s_m_m_prolsec_01" },
+        new() { Id = "202", NameRu = "Частный охранник", NameEn = "Private security", Category = SkinCategory.Gov, MinRole = SkinRoles.Moder, Model = "s_m_m_security_01" },
+        new() { Id = "203", NameRu = "Инспектор", NameEn = "Inspector", Category = SkinCategory.Gov, MinRole = SkinRoles.Moder, Model = "s_m_m_cop_01" },
+        new() { Id = "204", NameRu = "Агент федеральной службы", NameEn = "Federal agent", Category = SkinCategory.Gov, MinRole = SkinRoles.Admin, Model = "s_m_m_armoured_01" },
+        new() { Id = "205", NameRu = "Кинолог", NameEn = "K-9 handler", Category = SkinCategory.Gov, MinRole = SkinRoles.Moder, Model = "s_m_m_k9_01" },
+        new() { Id = "206", NameRu = "Полномочный агент", NameEn = "Special agent", Category = SkinCategory.Gov, MinRole = SkinRoles.Admin, Model = "s_m_m_fiboffice_01" },
+        // SWAT/спецназ (301–306): роль ≥ admin
+        new() { Id = "301", NameRu = "Штурмовик SWAT", NameEn = "SWAT operative", Category = SkinCategory.Swat, MinRole = SkinRoles.Admin, Model = "s_m_y_swat_01" },
+        new() { Id = "302", NameRu = "Спецназовец", NameEn = "Task force", Category = SkinCategory.Swat, MinRole = SkinRoles.Admin, Model = "s_m_y_blackops_01" },
+        new() { Id = "303", NameRu = "Снайпер", NameEn = "Sniper", Category = SkinCategory.Swat, MinRole = SkinRoles.Admin, Model = "s_m_y_blackops_02" },
+        new() { Id = "304", NameRu = "Диверсант", NameEn = "Demolition", Category = SkinCategory.Swat, MinRole = SkinRoles.Admin, Model = "s_m_y_armychief_01" },
+        new() { Id = "305", NameRu = "Командир SWAT", NameEn = "SWAT commander", Category = SkinCategory.Swat, MinRole = SkinRoles.Admin, Model = "s_m_y_swat_02" },
+        new() { Id = "306", NameRu = "Агент IAA", NameEn = "IAA agent", Category = SkinCategory.Swat, MinRole = SkinRoles.Creator, Model = "s_m_y_agent_01" },
+        // Эксклюзив (401–408): только creator
+        new() { Id = "401", NameRu = "Эксклюзив «Ночной Майами»", NameEn = "Exclusive 'Night Miami'", Category = SkinCategory.Exclusive, MinRole = SkinRoles.Creator, Model = "a_f_y_beach_01" },
+        new() { Id = "402", NameRu = "Эксклюзив «Рубин»", NameEn = "Exclusive 'Ruby'", Category = SkinCategory.Exclusive, MinRole = SkinRoles.Creator, Model = "a_f_y_business_02" },
+        new() { Id = "403", NameRu = "Эксклюзив «Закат»", NameEn = "Exclusive 'Sunset'", Category = SkinCategory.Exclusive, MinRole = SkinRoles.Creator, Model = "a_m_beach_01" },
+        new() { Id = "404", NameRu = "Эксклюзив «Неон»", NameEn = "Exclusive 'Neon'", Category = SkinCategory.Exclusive, MinRole = SkinRoles.Creator, Model = "a_f_y_thrift_01" },
+        new() { Id = "405", NameRu = "Эксклюзив «Волна»", NameEn = "Exclusive 'Wave'", Category = SkinCategory.Exclusive, MinRole = SkinRoles.Creator, Model = "a_f_y_vinewood_03" },
+        new() { Id = "406", NameRu = "Эксклюзив «Пальмы»", NameEn = "Exclusive 'Palm'", Category = SkinCategory.Exclusive, MinRole = SkinRoles.Creator, Model = "a_m_y_beach_01" },
+        new() { Id = "407", NameRu = "Эксклюзив «Легенда»", NameEn = "Exclusive 'Legend'", Category = SkinCategory.Exclusive, MinRole = SkinRoles.Creator, Model = "a_m_y_vinewood_01" },
+        new() { Id = "408", NameRu = "Эксклюзив «Тень города»", NameEn = "Exclusive 'City Shadow'", Category = SkinCategory.Exclusive, MinRole = SkinRoles.Creator, Model = "a_m_y_skater_02" },
     };
 }

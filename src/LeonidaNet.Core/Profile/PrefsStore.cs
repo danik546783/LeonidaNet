@@ -13,6 +13,11 @@ public sealed class LauncherPrefs
     public string? GameFolder { get; set; }
 
     /// <summary>Выбранный скин персонажа (§3.5).</summary>
+    /// <summary>Пресет телосложения 1–5 (карточка профиля §7.2; синхронизируется с сервером командой /weight).</summary>
+    public int? BodyWeight { get; set; }
+
+    /// <summary>Пресет стиля одежды 1–5 (карточка профиля §7.2; синхронизируется с сервером командой /style).</summary>
+    public int? ClothStyle { get; set; }
     public string? SkinId { get; set; }
 
     /// <summary>Язык интерфейса: 'ru' (по умолчанию) или 'en' — сохраняется между перезапусками.</summary>

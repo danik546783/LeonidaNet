@@ -463,33 +463,45 @@ def test_skin_matrix(env):
     v = env.core.validate_skin
     ok, group, err = v("player", 1)
     assert ok and group == "civilian" and err == "ok"
-    ok, group, _ = v("player", 10)
+    ok, group, _ = v("player", 101)
     assert not ok and group == "vip"
-    ok, _, _ = v("vip", 11)
+    ok, _, _ = v("vip", 105)
     assert ok
-    ok, _, _ = v("moder", 20)
+    ok, _, _ = v("moder", 203)
     assert ok
-    ok, _, _ = v("admin", 31)
+    ok, _, _ = v("admin", 303)
     assert ok
-    ok, _, _ = v("creator", 41)
+    ok, _, _ = v("creator", 405)
     assert ok
-    ok, group, err = v("creator", 99)
+    ok, group, err = v("creator", 999)
     assert not ok and err == "unknown"
     # admin не может эксклюзив, creator может
-    ok, _, _ = v("admin", 40)
+    ok, _, _ = v("admin", 405)
     assert not ok
-    ok, _, _ = v("creator", 40)
+    ok, _, _ = v("creator", 405)
     assert ok
 
 
 def test_skin_command_persists(env):
     p = env.join(1, "u-1", "Jason_V")
-    env.cmd("skin", p, ["10"])  # роль player → vip-скин запрещён
+    env.cmd("skin", p, ["101"])  # роль player → vip-скин запрещён
     assert env.db_get(env.core.namespaces["profiles"], "u-1") is None
     env.set_role("u-1", "vip")
-    env.cmd("skin", p, ["10"])
+    env.cmd("skin", p, ["105"])
     prof = env.db_get(env.core.namespaces["profiles"], "u-1")
-    assert prof and prof["skin_id"] == 10 and prof["skin_group"] == "vip"
+    assert prof and prof["skin_id"] == 105 and prof["skin_group"] == "vip"
+
+
+def test_weight_style_presets(env):
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("weight", p, ["9"])  # вне диапазона 1-5 → отклонено
+    assert env.db_get(env.core.namespaces["profiles"], "u-1") is None
+    env.cmd("style", p, ["3"])
+    prof = env.db_get(env.core.namespaces["profiles"], "u-1")
+    assert prof and prof["cloth_style"] == 3
+    env.cmd("weight", p, ["2"])
+    prof = env.db_get(env.core.namespaces["profiles"], "u-1")
+    assert prof and prof["weight"] == 2 and prof["cloth_style"] == 3
 
 
 def test_car_pool_and_cooldown(env):

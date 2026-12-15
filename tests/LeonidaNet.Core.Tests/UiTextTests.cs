@@ -59,6 +59,17 @@ public class UiTextTests
     }
 
     [Fact]
+    public void WeightStyle_Keys_Present()
+    {
+        Assert.Contains("label.weight", UiText.Keys);
+        Assert.Contains("label.style", UiText.Keys);
+        Assert.Contains("weight.3", UiText.Keys);
+        Assert.Contains("style.5", UiText.Keys);
+        Assert.Equal("1 · Повседневный", UiText.T("style.1", UiLanguage.Ru));
+        Assert.Equal("4 · Heavy", UiText.T("weight.4", UiLanguage.En));
+    }
+
+    [Fact]
     public void PingValue_KeyExistsAndFormatsMilliseconds()
     {
         // Фикс бага: в шапке отображался ключ «ping.value» вместо числа миллисекунд.
