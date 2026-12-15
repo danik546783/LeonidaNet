@@ -3,7 +3,7 @@ namespace LeonidaNet.Core.Tests;
 using LeonidaNet.Core.GameFolder;
 using LeonidaNet.Core.StrictCoOp;
 
-/// <summary>«Подкладка» Co-Op файлов в папку готовой сборки LarpCity/Vodka.</summary>
+/// <summary>«Подкладка» Co-Op файлов в папку готовой сборки Vodka.</summary>
 public class InstalledBuildApplierTests : IDisposable
 {
     private readonly TempDir _temp = new();

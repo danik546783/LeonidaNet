@@ -36,6 +36,30 @@
 ---
 
 
+## Инфраструктура — наш сервер (справка для агентов)
+
+> Актуально на 15.12.2026. Единственный официальный раннер лаунчера — **Vodka** (LarpCity удалён из кода и manifest).
+
+**VPS:** `82.24.145.109` (Ubuntu, Германия, H1Cloud; 1 vCPU 2.0 GHz / 1 GB RAM / 200 Мбит/с), SSH `root@82.24.145.109`.
+Ранее использовались `169.40.37.158` и Playit.gg-туннели — **выведены из эксплуатации, не использовать**.
+
+**Сервисы (systemd):**
+- `leonidanet-relay@1/2/3.service` — menyoo-relay v4.1.1 (MYRL v1), UDP **27019/27020/27021** на `0.0.0.0`, авто-рестарт;
+- `leonida-relay-monitor` — MYRL PING-проба каждого релея каждые 2 с + авто-рестарт упавшего;
+- `menyoo-server.service` — dedicated-сервер v4.3.0, UDP **27025**, `User=menyoo`, `MemoryMax=384M`, ресурс `leonida-core`; локальный аналог для отладки — `server-local/server.toml` (127.0.0.1:27025).
+
+**Файлы на VPS:** `/opt/leonidanet/` — `menyoo-relay.exe`, бандл `deploy_vps/` (`relay_monitor.py`, `leonidanet-relay@.service`, `setup.sh` — идемпотентная установка 24/7).
+
+**Сеть/безопасность:** ufw (22/tcp LIMIT; 27019–27021 + 27025 udp ALLOW), fail2ban (jail sshd), swap 2 ГБ (`/swapfile` + fstab), `vm.swappiness=10`.
+
+**Доступ из лаунчера:** релеи в `manifest.json` (`relays`: `82.24.145.109:27019-27021`) и fallback `GetRelayEndpoints` в `MainWindow.xaml.cs`; gameplay-сервер — UDP 27025. Статус-пробы каждые 2 с (read-only UDP, `request_id` монотонно) НЕ регистрируют пиров (правило AGENTS.md); таймаут неактивного пира — 25 с.
+
+**Инструменты:** `tools/probe_relay.py` — внешняя UDP-проба релеев (PONG + RTT); `tools/deploy_vps.ps1` — деплой чанками через ssh; `tools/fake_client.py` — боты для нагрузочных тестов (direct/relay/чит-кейсы).
+
+**Репозиторий/контакты:** GitHub `danik546783/LeonidaNet`; Telegram `@nok01101`. Публикация GitHub Releases — только по прямой команде владельца (AGENTS.md §5).
+
+---
+
 ## 0. Принципы перезапуска
 
 1. **Старый код — только справка.** Из текущего проекта забираем **единственное**: готовый чистый сейв `jason_house_save\` (слоты `Player~333dc56ddffd8ea0`, `SARC0015~f3ad35e1a05a7da0`, `SettingsProfileSettings~0b4e25fca06268d0`). Он переносится в новый репозиторий как `assets/saves/jason_house/`.

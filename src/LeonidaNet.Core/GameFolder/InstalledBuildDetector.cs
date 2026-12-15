@@ -1,11 +1,10 @@
 namespace LeonidaNet.Core.GameFolder;
 
-/// <summary>Тип готовой сборки, найденной в папке (строго LarpCity/Vodka).</summary>
+/// <summary>Тип готовой сборки, найденной в папке (Vodka — единственный официальный раннер).</summary>
 public enum InstalledBuildKind
 {
     /// <summary>Сборка не найдена или папка отклонена.</summary>
     None,
-    LarpCity,
     Vodka,
 }
 
@@ -18,7 +17,7 @@ public enum BuildRejectReason
     EmptyFolder,
     /// <summary>Чужой порт (Victory/sixmoon и т.п.) — не поддерживается.</summary>
     ForeignPort,
-    /// <summary>Папка есть, но ни одного маркера LarpCity/Vodka.</summary>
+    /// <summary>Папка есть, но ни одного маркера Vodka.</summary>
     NoBuildExe,
 }
 
@@ -28,27 +27,18 @@ public sealed record InstalledBuildReport(
     string? ExePath,
     BuildRejectReason RejectReason)
 {
-    /// <summary>Папка содержит рабочую структуру LarpCity или Vodka.</summary>
+    /// <summary>Папка содержит рабочую структуру сборки Vodka.</summary>
     public bool IsReady => Kind != InstalledBuildKind.None;
 }
 
 /// <summary>
 /// Строгий детект уже установленной сборки в папке (без .zip-архивов):
-/// LarpCity — 'bin\larp.exe' или 'larp.exe'; Vodka — 'vodka.exe' или 'bin\vodka.exe'.
+/// Vodka — 'vodka.exe' или 'bin\vodka.exe' (в т.ч. стандартный layout _LeonidaNet\Vodka).
 /// Чужие порты (Victory/sixmoon) и пустые папки отклоняются с понятной причиной.
 /// </summary>
 public static class InstalledBuildDetector
 {
-    /// <summary>Маркеры LarpCity (в порядке приоритета): стандартный layout _LeonidaNet — первым.</summary>
-    public static readonly string[] LarpCityMarkers =
-    {
-        @"_LeonidaNet\LarpCity\bin\larp.exe",
-        @"_LeonidaNet\LarpCity\larp.exe",
-        @"bin\larp.exe",
-        "larp.exe",
-    };
-
-    /// <summary>Маркеры Vodka (в порядке приоритета): стандартный layout _LeonidaNet — первым.</summary>
+    /// <summary>Маркеры сборки Vodka (в порядке приоритета): стандартный layout _LeonidaNet — первым.</summary>
     public static readonly string[] VodkaMarkers =
     {
         @"_LeonidaNet\Vodka\vodka.exe",
@@ -57,7 +47,7 @@ public static class InstalledBuildDetector
         @"bin\vodka.exe",
     };
 
-    /// <summary>Известные чужие порты/раннеры — отклоняются с сообщением «только LarpCity/Vodka».</summary>
+    /// <summary>Известные чужие порты/раннеры — отклоняются с сообщением «только Vodka».</summary>
     public static readonly string[] ForeignMarkers =
     {
         "victory.exe",
@@ -66,7 +56,7 @@ public static class InstalledBuildDetector
         @"bin\sixmoon.exe",
     };
 
-    /// <summary>Проверить папку: найдена ли готовая сборка LarpCity/Vodka.</summary>
+    /// <summary>Проверить папку: найдена ли готовая сборка Vodka.</summary>
     public static InstalledBuildReport Detect(string folder, IGameFolderProbe? probe = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
@@ -75,15 +65,7 @@ public static class InstalledBuildDetector
         if (!probe.DirectoryExists(folder))
             return new InstalledBuildReport(InstalledBuildKind.None, null, BuildRejectReason.EmptyFolder);
 
-        // 1) LarpCity: bin\larp.exe или larp.exe.
-        foreach (string marker in LarpCityMarkers)
-        {
-            string path = Path.Combine(folder, marker);
-            if (probe.FileExists(path))
-                return new InstalledBuildReport(InstalledBuildKind.LarpCity, path, BuildRejectReason.None);
-        }
-
-        // 2) Vodka: vodka.exe или bin\vodka.exe.
+        // 1) Vodka: vodka.exe или bin\vodka.exe (включая _LeonidaNet\Vodka).
         foreach (string marker in VodkaMarkers)
         {
             string path = Path.Combine(folder, marker);

@@ -17,7 +17,7 @@ public class UiTextTests
     {
         Assert.Equal("Ready to launch.", UiText.T("status.ready", UiLanguage.En));
         Assert.Equal("▶  PLAY", UiText.T("btn.play", UiLanguage.En));
-        Assert.Equal("Only ready LarpCity or Vodka builds are supported",
+        Assert.Equal("Only ready Vodka builds are supported",
             UiText.T("status.build_rejected", UiLanguage.En));
     }
 
@@ -31,8 +31,8 @@ public class UiTextTests
     [Fact]
     public void Format_SubstitutesArguments()
     {
-        Assert.Equal("Папка игры: C:\\Games\\Larp",
-            UiText.Format("status.folder_set", UiLanguage.Ru, @"C:\Games\Larp"));
+        Assert.Equal("Папка игры: C:\\Games\\Vodka",
+            UiText.Format("status.folder_set", UiLanguage.Ru, @"C:\Games\Vodka"));
         Assert.Equal("GPU: NVIDIA GeForce RTX 5060 (8 ГБ VRAM)",
             UiText.Format("gpu.found", UiLanguage.Ru, "NVIDIA GeForce RTX 5060", 8));
         Assert.Equal("GPU: NVIDIA GeForce RTX 5060 (8 GB VRAM)",
@@ -55,7 +55,7 @@ public class UiTextTests
         Assert.NotEmpty(UiText.Keys);
         Assert.Contains("btn.play", UiText.Keys);
         Assert.Contains("toggle.trainer", UiText.Keys);
-        Assert.Contains("badge.selected", UiText.Keys);
+        Assert.Contains("card.runner.subtitle", UiText.Keys);
     }
 
     [Fact]

@@ -2,8 +2,8 @@ namespace LeonidaNet.Core.GameFolder;
 
 /// <summary>
 /// Мгновенный скан папки игры (ROADMAP §3.2 п.1): корни дисков + папка 'Games',
-/// только 1 уровень вглубь; маркеры runner-папки: game-dir.txt, bin\larp.exe, series-s.cmd,
-/// options.ini (+ game_scarlett_master.exe из подсказки §3.2 п.2).
+/// только 1 уровень вглубь; маркеры runner-папки: game-dir.txt, bin\vodka.exe,
+/// vodka.exe, series-s.cmd, options.ini (+ game_scarlett_master.exe из подсказки §3.2 п.2).
 /// </summary>
 public sealed class GameFolderScanner
 {
@@ -11,7 +11,8 @@ public sealed class GameFolderScanner
     public static readonly string[] FileMarkers =
     {
         "game-dir.txt",
-        @"bin\larp.exe",
+        @"bin\vodka.exe",
+        "vodka.exe",
         "series-s.cmd",
         "options.ini",
         "game_scarlett_master.exe",

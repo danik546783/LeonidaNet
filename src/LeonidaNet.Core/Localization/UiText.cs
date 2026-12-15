@@ -34,14 +34,13 @@ public static class UiText
         ["pill.coop"] = (" Menyoo Co-Op", " Menyoo Co-Op"),
         ["pill.save"] = (" Чистый сейв", " Clean save"),
 
-        // ── Карточка 2: сборка и раннер ──
-        ["card.runner"] = ("СБОРКА И РАННЕР", "BUILD & RUNNER"),
+        // ── Карточка 2: сборка VODKA (единственный официальный раннер) ──
+        ["card.runner"] = ("СБОРКА", "BUILD"),
+        ["card.runner.brand"] = ("VODKA", "VODKA"),
+        ["card.runner.subtitle"] = ("Официальный раннер · AMD и NVIDIA", "Official runner · AMD & NVIDIA"),
         ["gpu.unknown"] = ("GPU: не определена", "GPU: not detected"),
         ["gpu.found"] = ("GPU: {0} ({1} ГБ VRAM)", "GPU: {0} ({1} GB VRAM)"),
-        ["runner.larp.desc"] = ("Альтернативный раннер — AMD и NVIDIA", "Alternative runner — AMD & NVIDIA"),
-        ["runner.vodka.desc"] = ("Лучший выбор — работает на всех картах (AMD и NVIDIA)", "Best pick — works on all cards (AMD & NVIDIA)"),
-        ["badge.recommended"] = ("Рекомендуемо", "Recommended"),
-        ["badge.selected"] = ("ВЫБРАНО", "SELECTED"),
+        ["tooltip.version"] = ("Версия сборки Vodka", "Vodka build version"),
         ["label.version"] = ("Версия: {0}", "Version: {0}"),
         ["toggle.clean_save"] = ("Авто-установка чистого сейва (без тюрьмы)", "Auto-install clean save (no jail)"),
         ["toggle.run_after_install"] = ("Запустить после установки", "Launch after install"),
@@ -67,8 +66,8 @@ public static class UiText
         ["status.folder_set"] = ("Папка игры: {0}", "Game folder: {0}"),
         ["status.build_detected"] = ("Сборка готова: {0} — карточка активирована, скачивание не требуется.",
             "Build ready: {0} — card activated, no download needed."),
-        ["status.build_rejected"] = ("Поддерживаются только готовые сборки LarpCity или Vodka",
-            "Only ready LarpCity or Vodka builds are supported"),
+        ["status.build_rejected"] = ("Поддерживается только готовая сборка Vodka",
+            "Only ready Vodka builds are supported"),
         ["status.build_attached"] = ("Готовая сборка привязана: {0}. Co-Op: {1}",
             "Installed build attached: {0}. Co-Op: {1}"),
         ["status.runner_selected"] = ("Выбран раннер: {0}", "Runner selected: {0}"),
@@ -122,8 +121,8 @@ public static class UiText
 
         // ── Диалоги ──
         ["dialog.pick_game_folder"] = ("Укажи папку с игрой", "Select the game folder"),
-        ["dialog.pick_build_folder"] = ("Укажи папку с готовой сборкой (LarpCity или Vodka)",
-            "Select a folder with an installed build (LarpCity or Vodka)"),
+        ["dialog.pick_build_folder"] = ("Укажи папку с готовой сборкой Vodka",
+            "Select a folder with an installed Vodka build"),
         ["dialog.pick_download_folder"] = ("Выбери папку для скачивания сборки",
             "Choose a folder to download the build to"),
         ["coop.no_files"] = ("локальные Co-Op файлы не найдены", "local Co-Op files not found"),
@@ -150,15 +149,19 @@ public static class UiText
         ["skin.tab.swat"] = ("Спецназ", "SWAT"),
         ["skin.tab.exclusive"] = ("Эксклюзив", "Exclusive"),
 
-        // ── VRAM-профиль NVIDIA (nv-profile) ──
+        // ── VRAM-профиль NVIDIA (vodka.exe nvprofile) ──
         ["btn.vram_profile"] = ("⚡ Применить VRAM-профиль ({0} МБ)", "⚡ Apply VRAM profile ({0} MB)"),
-        ["tooltip.vram_profile"] = ("Тихо применит 'larp.exe nv-profile --mb {0}' (нужны права администратора)",
-            "Quietly runs 'larp.exe nv-profile --mb {0}' (admin rights required)"),
-        ["toast.nvprofile_ok"] = ("VRAM-профиль применён: nv-profile --mb {0}", "VRAM profile applied: nv-profile --mb {0}"),
+        ["tooltip.vram_profile"] = ("Тихо применит 'vodka.exe nvprofile' (нужны права администратора)",
+            "Quietly runs 'vodka.exe nvprofile' (admin rights required)"),
+        ["toast.nvprofile_need_admin"] = ("Нужны права администратора — подтверди запрос UAC и нажми ещё раз.",
+            "Admin rights required — confirm the UAC prompt and click again."),
+        ["toast.nvprofile_ok"] = ("VRAM-профиль применён: vodka.exe nvprofile", "VRAM profile applied: vodka.exe nvprofile"),
         ["toast.nvprofile_cancelled"] = ("Запрос прав отменён — VRAM-профиль не применён.", "Admin prompt cancelled — VRAM profile not applied."),
         ["toast.nvprofile_failed"] = ("Не удалось применить VRAM-профиль: {0}", "Failed to apply VRAM profile: {0}"),
-        ["toast.nvprofile_no_larp"] = ("larp.exe не найден в папке сборки — сначала укажи папку готовой сборки.",
-            "larp.exe not found in the build folder — point to an installed build first."),
+        ["toast.nvprofile_no_build"] = ("vodka.exe не найден — сначала скачай сборку Vodka кнопкой «⬇ Скачать».",
+            "vodka.exe not found — download the Vodka build with «⬇ Download» first."),
+        ["toast.nvprofile_nothing"] = ("Нечего применять — VRAM-профиль уже настроен для этой видеокарты.",
+            "Nothing to do — the VRAM profile is already set for this GPU."),
 
         // ── Подсказка по ОЗУ ──
         ["hint.low_ram"] = ("Обнаружено ≤16 ГБ ОЗУ — рекомендуется профиль Series S и файл подкачки от 16 ГБ",
@@ -199,8 +202,8 @@ public static class UiText
         ["onboarding.1.body"] = ("Нажми «Обзор» и укажи папку, где лежит game_scarlett_master.exe. Статус-пилюли покажут, чего не хватает.",
             "Press «Browse» and pick the folder containing game_scarlett_master.exe. Status pills show what's missing."),
         ["onboarding.2.title"] = ("Шаг 2. Сборка и профиль", "Step 2. Build & profile"),
-        ["onboarding.2.body"] = ("Выбери LarpCity или Vodka. Кнопка «Применить VRAM-профиль» сама настроит пул видеопамяти под твою видеокарту.",
-            "Pick LarpCity or Vodka. «Apply VRAM profile» configures the video memory pool for your GPU in one click."),
+        ["onboarding.2.body"] = ("Выбери версию сборки Vodka. Кнопка «Применить VRAM-профиль» сама настроит пул видеопамяти под твою видеокарту.",
+            "Pick the Vodka build version. «Apply VRAM profile» configures the video memory pool for your GPU in one click."),
         ["onboarding.3.title"] = ("Шаг 3. ИГРАТЬ", "Step 3. PLAY"),
         ["onboarding.3.body"] = ("Укажи ник (латиница), выбери скин и жми «ИГРАТЬ» — лаунчер сам подготовит ко-оп конфиг и запустит игру.",
             "Set a nickname (latin), pick a skin and press PLAY — the launcher prepares the co-op config and starts the game."),

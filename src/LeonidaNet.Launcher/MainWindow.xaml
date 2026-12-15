@@ -314,60 +314,6 @@
             </Setter>
         </Style>
 
-        <!-- Radio-карточка выбора сборки (LarpCity / Vodka): выбранная — неоновая
-             градиентная рамка #FF2A85→#00F0FF (2px) + полупрозрачная заливка #1AFF2A85.
-             Плавная анимация рамки 200ms (Ring-оверлей,Opacity 0→1 при выборе) — §4 визуальный лоск. -->
-        <Style x:Key="RunnerRadioCard" TargetType="RadioButton">
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{StaticResource TextPrimary}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Grid>
-                            <Border x:Name="Bd" CornerRadius="10" Background="{StaticResource GlassInner}"
-                                    BorderBrush="{StaticResource GlassEdge}" BorderThickness="1" Padding="12,10">
-                                <ContentPresenter />
-                            </Border>
-                            <!-- Неоновое кольцо: плавно проявляется при выборе (200ms) -->
-                            <Border x:Name="Ring" CornerRadius="10" Opacity="0" IsHitTestVisible="False"
-                                    BorderBrush="{StaticResource LogoGradient}" BorderThickness="2" />
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource FocusEdge}" />
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource LogoGradient}" />
-                                <Setter TargetName="Bd" Property="BorderThickness" Value="2" />
-                                <Setter TargetName="Bd" Property="Background" Value="#1AFF2A85" />
-                                <Trigger.EnterActions>
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="Ring"
-                                                             Storyboard.TargetProperty="Opacity"
-                                                             From="0" To="1" Duration="0:0:0.2" />
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </Trigger.EnterActions>
-                                <Trigger.ExitActions>
-                                    <BeginStoryboard>
-                                        <Storyboard>
-                                            <DoubleAnimation Storyboard.TargetName="Ring"
-                                                             Storyboard.TargetProperty="Opacity"
-                                                             From="1" To="0" Duration="0:0:0.2" />
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </Trigger.ExitActions>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <!-- Стеклянный неоновый тумблер (аналог ToggleSwitch) -->
         <Style x:Key="NeonToggle" TargetType="CheckBox">
             <Setter Property="Cursor" Value="Hand" />
@@ -679,83 +625,34 @@
                             </UniformGrid>
                         </StackPanel>
                     </Border>
-                    <!-- Карточка 2: Выбор сборки / раннера (§5 п.2) -->
+                    <!-- Карточка 2: сборка VODKA — единственный официальный раннер (§5 п.2) -->
                     <Border Grid.Row="2" Style="{StaticResource GlassCardStyle}">
                         <StackPanel>
-                            <TextBlock x:Name="RunnerCardTitle" Text="СБОРКА И РАННЕР" Style="{StaticResource CardTitle}" Margin="0,0,0,10" />
-                            <TextBlock x:Name="GpuText" FontSize="12" Foreground="{StaticResource TextSecondary}"
-                                       Margin="0,0,0,10" Text="GPU: определяется…" />
+                            <TextBlock x:Name="RunnerCardTitle" Text="СБОРКА" Style="{StaticResource CardTitle}" Margin="0,0,0,10" />
 
-                            <!-- Radio-карточки LarpCity / Vodka -->
+                            <!-- Акроним-бренд VODKA + ComboBox версии рядом -->
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="12" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <RadioButton x:Name="RunnerLarpCard" Grid.Column="0" GroupName="Runner"
-                                             Style="{StaticResource RunnerRadioCard}" Checked="RunnerCard_Checked">
-                                    <StackPanel>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="LarpCity" FontSize="17" FontWeight="Bold"
-                                                       Foreground="{StaticResource TextPrimary}" />
-                                            <!-- Бейдж «Рекомендуемо» (основной раннер: AMD и NVIDIA) -->
-                                            <Border x:Name="LarpRecBadge" Visibility="Collapsed" Background="#33FFB300"
-                                                    CornerRadius="6" Padding="6,1" Margin="8,0,0,0"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock x:Name="LarpRecBadgeText" Text="Рекомендуемо" FontSize="10"
-                                                           FontWeight="Medium" Foreground="{StaticResource AmberGold}" />
-                                            </Border>
-                                            <!-- Бейдж «ВЫБРАНО» (активная карточка) -->
-                                            <Border x:Name="LarpSelectedBadge" Visibility="Collapsed"
-                                                    Background="{StaticResource LogoGradient}" CornerRadius="6"
-                                                    Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock x:Name="LarpSelectedBadgeText" Text="ВЫБРАНО" FontSize="10"
-                                                           FontWeight="Bold" Foreground="#FFFFFF" />
-                                            </Border>
-                                        </StackPanel>
-                                        <TextBlock x:Name="LarpDescText" Text="Альтернативный раннер — AMD и NVIDIA" FontSize="11"
-                                                   Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"
-                                                   TextWrapping="Wrap" />
-                                        <!-- Список версий сборки: автообновление из GitHub API (per_page=15)
-                                             + локальная история versions_history.json; выбор игрока — в prefs.json -->
-                                        <ComboBox x:Name="LarpVersionBox" Style="{StaticResource DarkCombo}"
-                                                  Height="30" FontSize="11.5" Margin="0,6,0,0"
-                                                  ItemContainerStyle="{StaticResource DarkComboItem}"
-                                                  SelectionChanged="LarpVersionBox_SelectionChanged" />
-                                    </StackPanel>
-                                </RadioButton>
-                                <RadioButton x:Name="RunnerVodkaCard" Grid.Column="2" GroupName="Runner"
-                                             Style="{StaticResource RunnerRadioCard}" Checked="RunnerCard_Checked">
-                                    <StackPanel>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="Vodka" FontSize="17" FontWeight="Bold"
-                                                       Foreground="{StaticResource TextPrimary}" />
-                                            <Border x:Name="VodkaRecBadge" Visibility="Collapsed" Background="#33FFB300"
-                                                    CornerRadius="6" Padding="6,1" Margin="8,0,0,0"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock x:Name="VodkaRecBadgeText" Text="Рекомендуемо" FontSize="10"
-                                                           FontWeight="Medium" Foreground="{StaticResource AmberGold}" />
-                                            </Border>
-                                            <Border x:Name="VodkaSelectedBadge" Visibility="Collapsed"
-                                                    Background="{StaticResource LogoGradient}" CornerRadius="6"
-                                                    Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock x:Name="VodkaSelectedBadgeText" Text="ВЫБРАНО" FontSize="10"
-                                                           FontWeight="Bold" Foreground="#FFFFFF" />
-                                            </Border>
-                                        </StackPanel>
-                                        <TextBlock x:Name="VodkaDescText" Text="Лучший выбор — работает на всех картах (AMD и NVIDIA)" FontSize="11"
-                                                   Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"
-                                                   TextWrapping="Wrap" />
-                                        <!-- Список версий сборки (см. LarpVersionBox); Vodka — рекомендуемая сборка -->
-                                        <ComboBox x:Name="VodkaVersionBox" Style="{StaticResource DarkCombo}"
-                                                  Height="30" FontSize="11.5" Margin="0,6,0,0"
-                                                  ItemContainerStyle="{StaticResource DarkComboItem}"
-                                                  SelectionChanged="VodkaVersionBox_SelectionChanged" />
-                                    </StackPanel>
-                                </RadioButton>
+                                <TextBlock Grid.Column="0" Text="VODKA" FontSize="24" FontWeight="ExtraBold"
+                                           Foreground="{StaticResource LogoGradient}"
+                                           VerticalAlignment="Center" />
+                                <!-- Список версий сборки: автообновление из GitHub API (per_page=30)
+                                     + локальная история versions_history.json; выбор игрока — в prefs.json -->
+                                <ComboBox x:Name="VodkaVersionBox" Grid.Column="2" Style="{StaticResource DarkCombo}"
+                                          Height="32" FontSize="12" VerticalAlignment="Center"
+                                          ItemContainerStyle="{StaticResource DarkComboItem}"
+                                          ToolTip="Версия сборки Vodka"
+                                          SelectionChanged="VodkaVersionBox_SelectionChanged" />
                             </Grid>
-
+                            <TextBlock x:Name="RunnerSubtitleText" Text="Официальный раннер · AMD и NVIDIA"
+                                       FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,4,0,8"
+                                       TextWrapping="Wrap" />
+                            <TextBlock x:Name="GpuText" FontSize="12" Foreground="{StaticResource TextSecondary}"
+                                       Margin="0,0,0,10" Text="GPU: определяется…" />
                             <!-- Переключатель профиля консоли Series S | Series X (§4 п.2):
                                  сохраняется в prefs.json; по умолчанию — S для ≤8 ГБ VRAM, X для >8 ГБ. -->
                             <Grid Margin="0,12,0,0">
@@ -781,11 +678,11 @@
                                        TextWrapping="Wrap" Visibility="Collapsed"
                                        Text="Обнаружено ≤16 ГБ ОЗУ — рекомендуется профиль Series S и файл подкачки от 16 ГБ" />
 
-                            <!-- VRAM-профиль NVIDIA одной кнопкой: larp.exe nv-profile (аргумент «mb»), UAC, тихо, Toast -->
+                            <!-- VRAM-профиль NVIDIA одной кнопкой: vodka.exe nvprofile (без аргументов), UAC, тихо, Toast -->
                             <Button x:Name="VramProfileButton" Style="{StaticResource GlassActionButton}"
                                     Height="36" Margin="0,12,0,0" Click="VramProfileButton_Click"
                                     BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}"
-                                    ToolTip="Тихо применит 'larp.exe nv-profile --mb N' (нужны права администратора)">
+                                    ToolTip="Тихо применит 'vodka.exe nvprofile' (нужны права администратора)">
                                 <TextBlock x:Name="VramProfileButtonText" Text="⚡ Применить VRAM-профиль"
                                            FontSize="12" HorizontalAlignment="Center" />
                             </Button>
@@ -803,7 +700,7 @@
                                       Unchecked="RunAfterInstallToggle_Changed"
                                       Content="Запустить после установки" />
 
-                            <!-- Кнопка привязки уже установленной сборки (LarpCity/Vodka, без .zip) -->
+                            <!-- Кнопка привязки уже установленной сборки (Vodka, без .zip) -->
                             <Button x:Name="PickBuildFolderButton" Style="{StaticResource GlassSmallButton}"
                                     Height="36" Margin="0,12,0,0"
                                     BorderBrush="{StaticResource GlassEdge}" Foreground="{StaticResource TextSecondary}"

@@ -3,7 +3,7 @@ namespace LeonidaNet.Core.GameFolder;
 using LeonidaNet.Core.StrictCoOp;
 
 /// <summary>
-/// «Подкладка» Co-Op файлов в папку уже установленной сборки LarpCity/Vodka:
+/// «Подкладка» Co-Op файлов в папку уже установленной сборки Vodka:
 /// копирует локально найденные файлы раннера/мода (LeonidaNet_Addon.dll и др.)
 /// из исходной директории в папку игры и включает строгий online-режим
 /// (install_mode.txt). Отсутствующие файлы пропускаются без ошибки.

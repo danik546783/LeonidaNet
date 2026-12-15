@@ -15,16 +15,14 @@ public class PrefsStoreTests : IDisposable
         store.Save(new LauncherPrefs
         {
             Nickname = "danik",
-            GameFolder = @"C:\Games\Larp",
-            RunnerBranch = "nvidia",
+            GameFolder = @"C:\Games\Vodka",
             SkinId = "30",
         });
 
         var loaded = store.Load();
 
         Assert.Equal("danik", loaded.Nickname);
-        Assert.Equal(@"C:\Games\Larp", loaded.GameFolder);
-        Assert.Equal("nvidia", loaded.RunnerBranch);
+        Assert.Equal(@"C:\Games\Vodka", loaded.GameFolder);
         Assert.Equal("30", loaded.SkinId);
     }
 

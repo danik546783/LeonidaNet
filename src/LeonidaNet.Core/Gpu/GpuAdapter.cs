@@ -51,7 +51,7 @@ public sealed record GpuAdapter(
     ulong AdapterLuid,
     GpuAdapterSource Source)
 {
-    /// <summary>True для NVIDIA (VendorId 0x10DE): ROADMAP §3.1 п.2 — любая NVIDIA в системе → ветка LarpCity.</summary>
+    /// <summary>True для NVIDIA (VendorId 0x10DE): ROADMAP §3.1 п.2 — любая NVIDIA в системе → профиль NVIDIA (vodka.exe nvprofile).</summary>
     public bool IsNvidia => VendorId == GpuVendors.NvidiaVendorId;
 
     /// <summary>Платформа раннера ('nvidia'/'amd') или null, если вендор не поддерживается раннерами.</summary>

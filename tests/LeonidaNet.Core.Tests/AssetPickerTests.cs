@@ -25,7 +25,7 @@ public class AssetPickerTests
     [Fact]
     public void Pick_GlobStar_MatchesSingleAsset()
     {
-        var assets = new[] { A("Menyoo-DX12-1.0.0.zip", 7), A("README.txt"), A("larp-nvidia.zip") };
+        var assets = new[] { A("Menyoo-DX12-1.0.0.zip", 7), A("README.txt"), A("vodka.zip") };
 
         var picked = AssetPicker.Pick(assets, "Menyoo-DX12-*.zip", "mod");
 

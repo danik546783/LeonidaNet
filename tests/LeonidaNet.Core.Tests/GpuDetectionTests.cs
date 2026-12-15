@@ -45,7 +45,7 @@ public class GpuPlatformDetectorTests
     [Fact]
     public void Detect_AnyNvidiaEvenAsSecondAdapter_ReturnsNvidia()
     {
-        // ROADMAP §3.1 п.2: любая NVIDIA в системе (даже вторая dGPU ноутбука) → ветка LarpCity.
+        // ROADMAP §3.1 п.2: любая NVIDIA в системе (даже вторая dGPU ноутбука) → профиль NVIDIA (vodka.exe nvprofile).
         var adapters = new[]
         {
             Adapter(0x1002, "AMD Radeon RX 6800", 16UL * 1024 * 1024 * 1024),

@@ -91,14 +91,12 @@ public class VersionsHistoryTests
         store.Save(new Dictionary<string, List<VersionEntry>>(StringComparer.OrdinalIgnoreCase)
         {
             ["vodka"] = [Stored("v0.7.1"), Stored("v0.6.9")],
-            ["larpcity"] = [Stored("v1.3.0")],
         });
 
         var loaded = store.Load();
         // Сохранённые записи — первыми; в хвост дописаны встроенные дефолты без дублей.
-        Assert.Equal(["v0.7.1", "v0.6.9", "v0.5.5"], loaded["vodka"].Select(e => e.TagName));
+        Assert.Equal(["v0.7.1", "v0.6.9", "v0.7.4", "v0.7.3", "v0.5.5"], loaded["vodka"].Select(e => e.TagName));
         Assert.Equal("old-url", loaded["vodka"][0].Assets[0].Url);
-        Assert.Equal(["v1.3.0", "v1.3.1", "v1.2.4"], loaded["larpcity"].Select(e => e.TagName));
     }
 
     [Fact]
@@ -108,11 +106,10 @@ public class VersionsHistoryTests
         var store = new VersionsHistoryStore(tmp.Root);
 
         // Файла нет: стартовый список проверенных версий — сразу несколько на выбор.
-        Assert.Equal(["v1.3.1", "v1.3.0", "v1.2.4"], store.Load()["larpcity"].Select(e => e.TagName));
-        Assert.Equal(["v0.7.1", "v0.5.5"], store.Load()["vodka"].Select(e => e.TagName));
+        Assert.Equal(["v0.7.4", "v0.7.3", "v0.7.1", "v0.5.5"], store.Load()["vodka"].Select(e => e.TagName));
 
         File.WriteAllText(Path.Combine(tmp.Root, VersionsHistoryStore.FileName), "{ битый json");
-        Assert.Equal(["v0.7.1", "v0.5.5"], store.Load()["vodka"].Select(e => e.TagName)); // битый файл — тоже дефолты
+        Assert.Equal(["v0.7.4", "v0.7.3", "v0.7.1", "v0.5.5"], store.Load()["vodka"].Select(e => e.TagName)); // битый файл — тоже дефолты
     }
 
     [Fact]
@@ -122,8 +119,7 @@ public class VersionsHistoryTests
         var store = new VersionsHistoryStore(tmp.Root);
 
         // Первая самая свежая непроходная (не prerelease) запись и есть latest.
-        Assert.Equal("v1.3.1", VersionsHistoryStore.LatestStableTag(store.Load()["larpcity"]));
-        Assert.Equal("v0.7.1", VersionsHistoryStore.LatestStableTag(store.Load()["vodka"]));
+        Assert.Equal("v0.7.4", VersionsHistoryStore.LatestStableTag(store.Load()["vodka"]));
     }
 
     [Fact]
@@ -137,7 +133,7 @@ public class VersionsHistoryTests
     }
 
     [Fact]
-    public async Task Resolver_FetchReleaseList_UsesPerPage15_AndSkipsDrafts()
+    public async Task Resolver_FetchReleaseList_UsesPerPage30_AndSkipsDrafts()
     {
         const string listJson = """
         [
@@ -154,7 +150,7 @@ public class VersionsHistoryTests
 
         Assert.Equal(["v0.7.1", "v0.6.9"], releases.Select(r => r.TagName));
         var request = Assert.Single(handler.Requests);
-        Assert.Equal("https://api.github.com/repos/skuza-oss/vodka/releases?per_page=15", request.Uri.ToString());
+        Assert.Equal("https://api.github.com/repos/skuza-oss/vodka/releases?per_page=30", request.Uri.ToString());
     }
 
     [Fact]
@@ -173,7 +169,7 @@ public class VersionsHistoryTests
         using var http = new HttpClient(handler);
         var resolver = new ReleaseResolver(http);
 
-        var releases = await resolver.FetchReleaseListAsync("skuza-oss/larpcity");
+        var releases = await resolver.FetchReleaseListAsync("skuza-oss/vodka");
 
         Assert.Equal(["v1.4.0-rc1", "v1.3.1", "v1.2.4"], releases.Select(r => r.TagName));
     }

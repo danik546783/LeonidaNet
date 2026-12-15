@@ -75,10 +75,11 @@ public sealed class ReleaseResolver
     /// Список релизов репозитория (для автообновляемого списка версий): API отдаёт их
     /// от новых к старым; отбрасываются ТОЛЬКО draft — prerelease разрешены (многие старые
     /// версии сборки помечены как Pre-release и обязаны попадать в список версий).
-    /// По умолчанию — 15 последних (per_page=15).
+    /// По умолчанию — 30 последних (per_page=30), чтобы в выпадающем списке было
+    /// абсолютно все актуальные релизы без потерь.
     /// </summary>
     public async Task<List<GitHubRelease>> FetchReleaseListAsync(
-        string repo, int perPage = 15, CancellationToken ct = default)
+        string repo, int perPage = 30, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repo);
         if (!RepoRegex.IsMatch(repo))

@@ -12,9 +12,6 @@ public sealed class LauncherPrefs
     public string? Nickname { get; set; }
     public string? GameFolder { get; set; }
 
-    /// <summary>Выбранная ветка раннера ('nvidia'/'amd') или null — авто по GPU (§3.1 п.2).</summary>
-    public string? RunnerBranch { get; set; }
-
     /// <summary>Выбранный скин персонажа (§3.5).</summary>
     public string? SkinId { get; set; }
 
@@ -34,7 +31,7 @@ public sealed class LauncherPrefs
     public bool RunAfterInstall { get; set; }
 
     /// <summary>
-    /// Зафиксированная игроком версия сборки: runnerId ('larpcity'/'vodka') → тег GitHub-релиза.
+    /// Зафиксированная игроком версия сборки: runnerId ('vodka') → тег GitHub-релиза.
     /// Отсутствует ключ = авто: лаунчер всегда берёт самую свежую версию.
     /// </summary>
     public Dictionary<string, string>? SelectedVersions { get; set; }

@@ -55,22 +55,22 @@ public class GameFolderScannerTests
     {
         var probe = new FakeGameFolderProbe()
             .AddDrive(@"C:\")
-            .AddFile(@"C:\Games\LarpCity\game-dir.txt")
+            .AddFile(@"C:\Games\VodkaCity\game-dir.txt")
             .AddFile(@"C:\Games\Other\readme.txt");
 
         var result = new GameFolderScanner(probe).Scan();
 
-        Assert.Contains(@"C:\Games\LarpCity", result);
+        Assert.Contains(@"C:\Games\VodkaCity", result);
         Assert.DoesNotContain(@"C:\Games\Other", result);
     }
 
     [Fact]
-    public void Scan_FindsCandidateWithBinLarpMarkerAndOptionsIni()
+    public void Scan_FindsCandidateWithBinVodkaMarkerAndOptionsIni()
     {
         var probe = new FakeGameFolderProbe()
             .AddDrive(@"C:\")
             .AddDrive(@"D:\")
-            .AddFile(@"C:\Games\Runner\bin\larp.exe")
+            .AddFile(@"C:\Games\Runner\bin\vodka.exe")
             .AddFile(@"D:\Vodka\series-s.cmd");
 
         var result = new GameFolderScanner(probe).Scan();
@@ -144,12 +144,12 @@ public class GamePathCorrectorTests
     public void Correct_MarkersInNestedFolder_SuggestsDown()
     {
         var probe = new FakeGameFolderProbe()
-            .AddFile(@"C:\Game\LarpCity\series-s.cmd");
+            .AddFile(@"C:\Game\VodkaBuild\series-s.cmd");
 
         var result = new GamePathCorrector(probe).Correct(@"C:\Game");
 
         Assert.Equal(GamePathCorrectionDirection.Down, result.Direction);
-        Assert.Equal(@"C:\Game\LarpCity", result.CorrectedPath);
+        Assert.Equal(@"C:\Game\VodkaBuild", result.CorrectedPath);
     }
 
     [Fact]

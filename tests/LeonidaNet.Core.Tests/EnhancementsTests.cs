@@ -7,7 +7,7 @@ using LeonidaNet.Core.Manifest;
 using LeonidaNet.Core.Profile;
 using LeonidaNet.Core.Skins;
 
-/// <summary>§1: умный VRAM-профиль NVIDIA (nv-profile --mb) и пороги консоли Series S/X.</summary>
+/// <summary>§1: умный VRAM-профиль NVIDIA (vodka.exe nvprofile) и пороги консоли Series S/X.</summary>
 public class NvProfileAdvisorTests
 {
     private static readonly ulong Gb = 1024UL * 1024 * 1024;
@@ -34,10 +34,10 @@ public class NvProfileAdvisorTests
     }
 
     [Fact]
-    public void BuildNvProfileCommand_FormatsArguments()
+    public void NvProfileCommand_IsArgumentless()
     {
-        Assert.Equal("nv-profile --mb 1024", NvProfileAdvisor.BuildNvProfileCommand(8 * Gb));
-        Assert.Equal("nv-profile --mb 4096", NvProfileAdvisor.BuildNvProfileCommand(16 * Gb));
+        // vodka.exe nvprofile принимает ноль аргументов — константа единый источник команды.
+        Assert.Equal("nvprofile", NvProfileAdvisor.NvProfileCommand);
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public class WmiGpuEnumeratorTests
     }
 }
 
-/// <summary>§2: прямой запуск Vodka/LarpCity без чужих лаунчеров.</summary>
+/// <summary>§2: прямой запуск Vodka без чужих лаунчеров.</summary>
 public class DirectLaunchSpecTests : IDisposable
 {
     private readonly TempDir _temp = new();
@@ -151,10 +151,10 @@ public class DirectLaunchSpecTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     [Fact]
-    public void BuildArguments_LarpPatternWithConsole()
+    public void BuildArguments_VodkaPatternWithConsole()
     {
         var spec = new DirectLaunchSpec(ConsoleProfile.SeriesS);
-        var args = spec.BuildArguments(@"C:\build\bin\larp.exe", @"C:\GTA6 209GB");
+        var args = spec.BuildArguments(@"C:\build\bin\vodka.exe", @"C:\GTA6 209GB");
 
         Assert.Equal(
             new[]
@@ -187,20 +187,17 @@ public class DirectLaunchSpecTests : IDisposable
     }
 
     [Fact]
-    public void FindRunnerExe_LocatesLarpOrVodkaInBuildFolder()
+    public void FindRunnerExe_LocatesVodkaInBuildFolder()
     {
         Directory.CreateDirectory(Path.Combine(_temp.Root, "bin"));
         Assert.Null(DirectLaunchSpec.FindRunnerExe(_temp.Root));
 
-        File.WriteAllText(Path.Combine(_temp.Root, "bin", "larp.exe"), "x");
-        Assert.Equal(Path.Combine(_temp.Root, "bin", "larp.exe"), DirectLaunchSpec.FindRunnerExe(_temp.Root));
-
-        // Приоритет у bin\larp.exe — vodka.exe в корне не вытесняет larp.
+        // Приоритет у bin\vodka.exe; затем vodka.exe в корне папки сборки.
+        File.WriteAllText(Path.Combine(_temp.Root, "bin", "vodka.exe"), "x");
         File.WriteAllText(Path.Combine(_temp.Root, "vodka.exe"), "x");
-        Assert.Equal(Path.Combine(_temp.Root, "bin", "larp.exe"), DirectLaunchSpec.FindRunnerExe(_temp.Root));
+        Assert.Equal(Path.Combine(_temp.Root, "bin", "vodka.exe"), DirectLaunchSpec.FindRunnerExe(_temp.Root));
 
-        // Без larp.exe находится vodka.exe (в корне или bin).
-        File.Delete(Path.Combine(_temp.Root, "bin", "larp.exe"));
+        File.Delete(Path.Combine(_temp.Root, "bin", "vodka.exe"));
         Assert.Equal(Path.Combine(_temp.Root, "vodka.exe"), DirectLaunchSpec.FindRunnerExe(_temp.Root));
     }
 
@@ -213,12 +210,6 @@ public class DirectLaunchSpecTests : IDisposable
         Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka", "vodka.exe"),
             DirectLaunchSpec.FindRunnerExeIn(_temp.Root, "vodka.exe"));
 
-        // bin\-вариант внутри _LeonidaNet\LarpCity.
-        Directory.CreateDirectory(Path.Combine(_temp.Root, "_LeonidaNet", "LarpCity", "bin"));
-        File.WriteAllText(Path.Combine(_temp.Root, "_LeonidaNet", "LarpCity", "bin", "larp.exe"), "x");
-        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "LarpCity", "bin", "larp.exe"),
-            DirectLaunchSpec.FindRunnerExeIn(_temp.Root, "larp.exe"));
-
         // Legacy (без _LeonidaNet): раннер в корне папки игры.
         Directory.Delete(Path.Combine(_temp.Root, "_LeonidaNet"), recursive: true);
         File.WriteAllText(Path.Combine(_temp.Root, "vodka.exe"), "x");
@@ -228,9 +219,8 @@ public class DirectLaunchSpecTests : IDisposable
         // Нет раннера → null (лаунчер покажет «сначала нажмите Скачать»).
         Assert.Null(DirectLaunchSpec.FindRunnerExeIn(_temp.Root, "sixmoon.exe"));
 
-        // GetBuildDir: <папка игры>\_LeonidaNet\{Vodka,LarpCity}.
-        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka"), DirectLaunchSpec.GetBuildDir(_temp.Root, true));
-        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "LarpCity"), DirectLaunchSpec.GetBuildDir(_temp.Root, false));
+        // GetBuildDir: <папка игры>\_LeonidaNet\Vodka.
+        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka"), DirectLaunchSpec.GetBuildDir(_temp.Root));
     }
 }
 

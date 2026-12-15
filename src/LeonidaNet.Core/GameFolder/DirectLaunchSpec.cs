@@ -1,20 +1,19 @@
-namespace LeonidaNet.Core.GameFolder;
+﻿namespace LeonidaNet.Core.GameFolder;
 
 using LeonidaNet.Core.Gpu;
 
 /// <summary>
-/// Прямой запуск игры без чужих лаунчеров: паттерн из bin\launch.ps1 сборок LarpCity/Vodka
+/// Прямой запуск игры без чужих лаунчеров: паттерн из bin\launch.ps1 сборок Vodka
 /// и _ref_repos/revived-mp/launcher/src/larp.rs:
-///   larp.exe run "&lt;папка игры&gt;\game_scarlett_master.exe" --execute --console series-s|x -- -skipToIIS
+///   vodka.exe run "&lt;папка игры&gt;\game_scarlett_master.exe" --execute --console series-s|x -- -skipToIIS
 /// Профиль консоли (Series S/X) передаётся аргументом '--console', а не через options.ini.
 /// </summary>
 public sealed class DirectLaunchSpec
 {
-    /// <summary>Имя исполняемого файла игры в папке LarpCity/Vodka.</summary>
+    /// <summary>Имя исполняемого файла игры в папке сборки.</summary>
     public const string GameExeName = "game_scarlett_master.exe";
 
-    /// <summary>Исполняемый файл раннера в папке сборки.</summary>
-    public const string LarpExeName = "larp.exe";
+    /// <summary>Исполняемый файл раннера в папке сборки (Vodka — единственный официальный раннер).</summary>
     public const string VodkaExeName = "vodka.exe";
 
     /// <summary>Изолированный каталог скачанных сборок внутри папки игры.</summary>
@@ -22,7 +21,6 @@ public sealed class DirectLaunchSpec
 
     /// <summary>Подпапки _LeonidaNet: сборка раннера / файлы Menyoo Co-Op.</summary>
     public const string VodkaSubDir = "Vodka";
-    public const string LarpSubDir = "LarpCity";
     public const string MenyooSubDir = "Menyoo";
 
     /// <summary>Профиль консоли ('series-s' / 'series-x').</summary>
@@ -48,8 +46,8 @@ public sealed class DirectLaunchSpec
     }
 
     /// <summary>
-    /// Полный аргумент-лист запуска. RunnerExe — bin\larp.exe или bin\vodka.exe (vodka.exe принимает
-    /// те же команды larp); gameFolder — папка с game_scarlett_master.exe.
+    /// Полный аргумент-лист запуска. RunnerExe — bin\vodka.exe или vodka.exe
+    /// (vodka.exe принимает те же команды larp); gameFolder — папка с game_scarlett_master.exe.
     /// </summary>
     public IReadOnlyList<string> BuildArguments(string runnerExePath, string gameFolder)
     {
@@ -70,16 +68,16 @@ public sealed class DirectLaunchSpec
         return args;
     }
 
-    /// <summary>Стандартная папка сборки раннера: &lt;gameFolder&gt;\_LeonidaNet\{Vodka,LarpCity}.</summary>
-    public static string GetBuildDir(string gameFolder, bool vodka)
+    /// <summary>Стандартная папка сборки раннера: &lt;gameFolder&gt;\_LeonidaNet\Vodka.</summary>
+    public static string GetBuildDir(string gameFolder)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gameFolder);
-        return Path.Combine(gameFolder.TrimEnd('\\', '/'), LeonidaNetDirName, vodka ? VodkaSubDir : LarpSubDir);
+        return Path.Combine(gameFolder.TrimEnd('\\', '/'), LeonidaNetDirName, VodkaSubDir);
     }
 
     /// <summary>
     /// Найти исполняемый файл раннера для папки игры: сначала стандартный layout
-    /// &lt;gameFolder&gt;\_LeonidaNet\{Vodka,LarpCity}\(bin\)\&lt;runnerExeName&gt;, затем legacy-locations
+    /// &lt;gameFolder&gt;\_LeonidaNet\Vodka\(bin\)\&lt;runnerExeName&gt;, затем legacy-locations
     /// (корень папки игры и родительская папка сборки). null — раннер не установлен.
     /// </summary>
     public static string? FindRunnerExeIn(string gameFolder, string runnerExeName)
@@ -88,8 +86,8 @@ public sealed class DirectLaunchSpec
             || !Directory.Exists(gameFolder))
             return null;
 
-        // 1) Стандартный layout: _LeonidaNet\Vodka и _LeonidaNet\LarpCity (корень + bin).
-        foreach (string sub in new[] { VodkaSubDir, LarpSubDir })
+        // 1) Стандартный layout: _LeonidaNet\Vodka (корень + bin).
+        foreach (string sub in new[] { VodkaSubDir })
         {
             string baseDir = Path.Combine(gameFolder, LeonidaNetDirName, sub);
             foreach (string candidate in new[]
@@ -125,7 +123,7 @@ public sealed class DirectLaunchSpec
         return null;
     }
 
-    /// <summary>Найти исполняемый файл раннера в папке сборки (larp.exe/bin\larp.exe, vodka.exe/bin\vodka.exe).</summary>
+    /// <summary>Найти исполняемый файл раннера в папке сборки (vodka.exe/bin\vodka.exe).</summary>
     public static string? FindRunnerExe(string buildFolder)
     {
         if (string.IsNullOrWhiteSpace(buildFolder) || !Directory.Exists(buildFolder))
@@ -133,8 +131,6 @@ public sealed class DirectLaunchSpec
 
         foreach (string candidate in new[]
         {
-            Path.Combine(buildFolder, @"bin", LarpExeName),
-            Path.Combine(buildFolder, LarpExeName),
             Path.Combine(buildFolder, @"bin", VodkaExeName),
             Path.Combine(buildFolder, VodkaExeName),
         })

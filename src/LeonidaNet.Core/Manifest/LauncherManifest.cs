@@ -4,7 +4,7 @@ namespace LeonidaNet.Core.Manifest;
 
 /// <summary>
 /// Внешний manifest.json (ROADMAP.md §0, manifest_version 2) — единый реестр ссылок
-/// на сборки: лаунчер, мод, раннеры (LarpCity/Vodka), аддон, чистый сейв, релеи.
+/// на сборки: лаунчер, мод, раннер (Vodka), аддон, чистый сейв, релеи.
 /// Обновить сборку = отредактировать manifest, перекомпиляция лаунчера не нужна.
 /// </summary>
 public sealed class LauncherManifest
@@ -90,7 +90,7 @@ public sealed class RepoRef
         (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
-/// <summary>Игровой раннер: LarpCity или Vodka (оба работают на AMD и NVIDIA) — ROADMAP §1.1, §3.1.</summary>
+/// <summary>Игровой раннер: Vodka (работает на AMD и NVIDIA) — ROADMAP §1.1, §3.1.</summary>
 public sealed class RunnerRef
 {
     [JsonPropertyName("id")]

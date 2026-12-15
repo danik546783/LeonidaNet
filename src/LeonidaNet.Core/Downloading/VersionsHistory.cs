@@ -81,8 +81,7 @@ public sealed class VersionsHistoryStore
     public static IReadOnlyDictionary<string, string[]> BuiltInVersions { get; } =
         new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
-            ["larpcity"] = ["v1.3.1", "v1.3.0", "v1.2.4"],
-            ["vodka"] = ["v0.7.1", "v0.5.5"],
+            ["vodka"] = ["v0.7.4", "v0.7.3", "v0.7.1", "v0.5.5"],
         };
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };

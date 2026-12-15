@@ -2,7 +2,7 @@ namespace LeonidaNet.Core.Gpu;
 
 /// <summary>
 /// Выбор ветки раннера (ROADMAP §3.1 п.2): если найдена хоть одна NVIDIA (VendorId 0x10DE,
-/// даже вторая dGPU на ноутбуке) → 'nvidia' (ветка LarpCity); иначе при наличии AMD → 'amd' (Vodka);
+/// даже вторая dGPU на ноутбуке) → 'nvidia' (профиль NVIDIA); иначе при наличии AMD → 'amd' (Vodka);
 /// иначе null (вендор не поддерживается раннерами — UI решает, что показывать).
 /// </summary>
 public static class GpuPlatformDetector

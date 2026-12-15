@@ -10,8 +10,9 @@ public enum ConsoleProfile
 }
 
 /// <summary>
-/// Умный VRAM-профиль NVIDIA: расчёт аргумента 'nv-profile --mb &lt;N&gt;' по объёму видеопамяти.
-/// ≤8 ГБ (включая 6–8) → 1024 МБ; 10–12 ГБ → 2048 МБ; 16+ ГБ → 4096 МБ.
+/// Умный VRAM-профиль NVIDIA: команда 'vodka.exe nvprofile' автоматически записывает
+/// настройки shader heap NVIDIA в драйвер-профиль раннера (аргументы не принимает —
+/// проверено на Vodka v0.7.4). RecommendedPoolMb используется только для подписи кнопки.
 /// Используется кнопкой «Применить VRAM-профиль» и авто-профилем консоли при первом запуске.
 /// </summary>
 public static class NvProfileAdvisor
@@ -23,7 +24,7 @@ public static class NvProfileAdvisor
     public const ulong SixteenGb = 16UL * 1024 * 1024 * 1024;
 
     /// <summary>
-    /// Рекомендуемый размер пула VRAM для 'larp.exe nv-profile --mb &lt;N&gt;' по объёму VRAM (байты).
+    /// Рекомендуемый размер пула VRAM для подписи кнопки «Применить VRAM-профиль» по объёму VRAM (байты).
     /// 0/неизвестно → 1024 (консервативный профиль для карт ≤8 ГБ).
     /// </summary>
     public static int RecommendedPoolMb(ulong vramBytes)
@@ -39,16 +40,20 @@ public static class NvProfileAdvisor
     public static ConsoleProfile DefaultConsoleProfile(ulong vramBytes) =>
         vramBytes > EightGb ? ConsoleProfile.SeriesX : ConsoleProfile.SeriesS;
 
-    /// <summary>Аргумент '--console' для larp.exe по профилю консоли ('series-s' / 'series-x').</summary>
+    /// <summary>Аргумент '--console' для vodka.exe по профилю консоли ('series-s' / 'series-x').</summary>
     public static string ConsoleArgument(ConsoleProfile profile) => profile switch
     {
         ConsoleProfile.SeriesX => "series-x",
         _ => "series-s",
     };
 
-    /// <summary>Полная команда аргументов 'nv-profile --mb N' (для подсказки в UI и запуска).</summary>
-    public static string BuildNvProfileCommand(ulong vramBytes) =>
-        $"nv-profile --mb {RecommendedPoolMb(vramBytes)}";
+    /// <summary>
+    /// Команда 'vodka.exe nvprofile' — записывает настройки shader heap NVIDIA в драйвер-профиль
+    /// программы. Аргументов не принимает: профиль настраивается автоматически по видеокарте
+    /// (проверено на Vodka v0.7.4). Коды выхода: 0 — применён, 1 — ошибка,
+    /// 2 — нужны права администратора, 3 — нечего делать (профиль уже применён).
+    /// </summary>
+    public const string NvProfileCommand = "nvprofile";
 }
 
 /// <summary>

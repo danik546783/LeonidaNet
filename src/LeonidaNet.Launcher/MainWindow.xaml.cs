@@ -38,7 +38,6 @@ public partial class MainWindow : Window
     private readonly DevModeConfig _dev;
     private readonly HttpClient _http = new();
     private GpuAdapter? _gpu;
-    private bool _suppressRunnerSave;
 
     /// <summary>Активное скачивание сборки: отмена + защита от повторного запуска.</summary>
     private CancellationTokenSource? _downloadCts;
@@ -77,7 +76,7 @@ public partial class MainWindow : Window
     /// <summary>Onboarding-оверлей: текущий шаг 1..3 (§4 п.4).</summary>
     private int _onboardingStep = 1;
 
-    /// <summary>VRAM игрока в байтах (для nv-profile и авто-профиля консоли); 0 — неизвестно.</summary>
+    /// <summary>VRAM игрока в байтах (для vodka.exe nvprofile и авто-профиля консоли); 0 — неизвестно.</summary>
     private ulong _vramBytes;
 
     // Ссылки из manifest.json (§5 п.2: VIP/Telegram).
@@ -156,18 +155,16 @@ public partial class MainWindow : Window
         LowRamHint.Text = T("hint.low_ram");
         LowRamHint.Visibility = SystemMemoryInfo.IsLowRam() ? Visibility.Visible : Visibility.Collapsed;
 
-        // LarpCity и Vodka работают на ВСЕХ картах (AMD и NVIDIA): рекомендация
-        // и активная карточка ставятся всегда, даже если GPU не определён.
-        ApplyRunnerRecommendation(prefs);
+        // Vodka работает на ВСЕХ картах (AMD и NVIDIA) — GPU-подпись без рекомендаций.
+        UpdateGpuText();
 
-        // Список версий сборок (Vodka/LarpCity): локальная история → комбобоксы сразу (даже офлайн),
-        // затем фоновый опрос GitHub API (releases?per_page=15) + слияние с versions_history.json.
+        // Список версий сборок (Vodka): локальная история → комбобокс сразу (даже офлайн),
+        // затем фоновый опрос GitHub API (releases?per_page=30) + слияние с versions_history.json.
         // Menyoo Co-Op версий не имеет — только releases/latest (сетевой протокол сервера).
         LoadVersionCatalogOffline();
         _ = RefreshVersionCatalogAsync();
 
-        // Папка игры — после рекомендации GPU: авто-детект готовой сборки LarpCity/Vodka
-        // имеет приоритет над сохранённой веткой раннера (§ «уже установленная сборка»).
+        // Папка игры — авто-детект готовой сборки Vodka (§ «уже установленная сборка»).
         if (!string.IsNullOrWhiteSpace(prefs.GameFolder))
             SetGameFolder(prefs.GameFolder!);
 
@@ -301,12 +298,7 @@ public partial class MainWindow : Window
 
         // Карточка 2.
         RunnerCardTitle.Text = T("card.runner");
-        LarpRecBadgeText.Text = T("badge.recommended");
-        VodkaRecBadgeText.Text = T("badge.recommended");
-        LarpSelectedBadgeText.Text = T("badge.selected");
-        VodkaSelectedBadgeText.Text = T("badge.selected");
-        LarpDescText.Text = T("runner.larp.desc");
-        VodkaDescText.Text = T("runner.vodka.desc");
+        RunnerSubtitleText.Text = T("card.runner.subtitle");
         CleanSaveToggle.Content = T("toggle.clean_save");
         PickBuildFolderText.Text = T("btn.pick_build_folder");
 
@@ -381,12 +373,11 @@ public partial class MainWindow : Window
         {
             // Битая история — комбобоксы обновит фоновый опрос GitHub API.
         }
-        PopulateVersionBox("larpcity");
         PopulateVersionBox("vodka");
     }
 
     /// <summary>
-    /// Фоновый опрос GitHub API (releases?per_page=15) для каждого раннера: слияние со
+    /// Фоновый опрос GitHub API (releases?per_page=30) для сборок Vodka: слияние со
     /// свежей локальной историей (старые ссылки не теряются), сохранение и обновление комбобоксов.
     /// </summary>
     private async Task RefreshVersionCatalogAsync()
@@ -404,11 +395,12 @@ public partial class MainWindow : Window
 
             foreach (var runner in manifest.Runners)
             {
-                if (runner.Id is not ("larpcity" or "vodka") || string.IsNullOrWhiteSpace(runner.Repo))
+                if (!string.Equals(runner.Id, "vodka", StringComparison.OrdinalIgnoreCase)
+                    || string.IsNullOrWhiteSpace(runner.Repo))
                     continue;
                 try
                 {
-                    var fetched = await resolver.FetchReleaseListAsync(runner.Repo, 15);
+                    var fetched = await resolver.FetchReleaseListAsync(runner.Repo, 30);
                     history.TryGetValue(runner.Id, out List<VersionEntry>? stored);
                     history[runner.Id] = VersionsHistoryStore.Merge(fetched, stored);
                     _versionCatalog[runner.Id] = history[runner.Id];
@@ -424,11 +416,7 @@ public partial class MainWindow : Window
                 _versions.Save(history);
 
             // Продолжение после await — не в UI-потоке: комбобоксы обновляем через Dispatcher.
-            _ = Dispatcher.BeginInvoke(() =>
-            {
-                PopulateVersionBox("larpcity");
-                PopulateVersionBox("vodka");
-            });
+            _ = Dispatcher.BeginInvoke(() => PopulateVersionBox("vodka"));
         }
         catch (Exception)
         {
@@ -436,10 +424,9 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Комбобокс раннера ('larpcity'/'vodka') или null.</summary>
+    /// <summary>Комбобокс версий сборки Vodka или null для неизвестного раннера.</summary>
     private ComboBox? GetVersionBox(string runnerId) => runnerId switch
     {
-        "larpcity" => LarpVersionBox,
         "vodka" => VodkaVersionBox,
         _ => null,
     };
@@ -484,9 +471,6 @@ public partial class MainWindow : Window
     private string? GetSelectedVersionTag(string runnerId) =>
         GetVersionBox(runnerId)?.SelectedItem is ComboBoxItem { Tag: string tag } ? tag : null;
 
-    private void LarpVersionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        => OnVersionBoxSelectionChanged("larpcity");
-
     private void VodkaVersionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         => OnVersionBoxSelectionChanged("vodka");
 
@@ -512,32 +496,6 @@ public partial class MainWindow : Window
         else
             prefs.SelectedVersions[runnerId] = tag;    // зафиксировали старую версию
         _prefs.Save(prefs);
-    }
-
-    private void ApplyRunnerRecommendation(LauncherPrefs prefs)
-    {
-        // По решению владельца: Vodka — рекомендуемая сборка (обе раннера работают
-        // на всех картах — AMD и NVIDIA); выбор карточки — личный preference.
-        VodkaRecBadge.Visibility = Visibility.Visible;
-        LarpRecBadge.Visibility = Visibility.Collapsed;
-
-        _suppressRunnerSave = true;
-        string? branch = prefs.RunnerBranch;
-        if (branch == "larp" || branch == "nvidia") // 'nvidia' — legacy-значение prefs.json
-            RunnerLarpCard.IsChecked = true;
-        else
-            RunnerVodkaCard.IsChecked = true; // Vodka — выбор по умолчанию
-        _suppressRunnerSave = false;
-
-        UpdateSelectedBadge();
-        UpdateGpuText();
-    }
-
-    /// <summary>Бейдж «ВЫБРАНО» виден только на активной карточке сборки.</summary>
-    private void UpdateSelectedBadge()
-    {
-        LarpSelectedBadge.Visibility = RunnerLarpCard.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        VodkaSelectedBadge.Visibility = RunnerVodkaCard.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ---------- Каталог скинов: чипы-фильтры + бейдж роли (§4 п.2) ----------
@@ -674,7 +632,7 @@ public partial class MainWindow : Window
         string folder = GameFolderBox.Text;
         bool folderOk = !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder);
         bool gameExe = folderOk && (File.Exists(Path.Combine(folder, "game_scarlett_master.exe"))
-            || File.Exists(Path.Combine(folder, "bin", "larp.exe")));
+            || File.Exists(Path.Combine(folder, "vodka.exe")));
         bool buildExe = gameExe || (folderOk && InstalledBuildDetector.Detect(folder).IsReady);
         bool coopOk = folderOk && File.Exists(Path.Combine(folder, "install_mode.txt"));
         bool saveOk = SaveInstaller.MarkerExists(Path.Combine(AppContext.BaseDirectory, "profile"));
@@ -684,7 +642,7 @@ public partial class MainWindow : Window
         SetPill(PillCoopIcon, coopOk);
         SetPill(PillSaveIcon, saveOk);
 
-        // Пилюля «Сборка готова» — зелёный статус при найденной LarpCity/Vodka-структуре.
+        // Пилюля «Сборка готова» — зелёный статус при найденной структуре Vodka.
         PillBuildText.Text = buildExe ? T("pill.build_ready") : T("pill.build");
 
         // Кнопка «⬇ Скачать» / «✔ Скачано» следует за наличием сборки.
@@ -703,18 +661,6 @@ public partial class MainWindow : Window
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
 
-    // ---------- Раннер (§3.1 п.4: ручное переключение ветки) ----------
-
-    private void RunnerCard_Checked(object sender, RoutedEventArgs e)
-    {
-        UpdateSelectedBadge();
-        if (_suppressRunnerSave || sender is null) return;
-        var prefs = _prefs.Load();
-        prefs.RunnerBranch = ReferenceEquals(sender, RunnerVodkaCard) ? "vodka" : "larp";
-        _prefs.Save(prefs);
-        StatusText.Text = F("status.runner_selected", ReferenceEquals(sender, RunnerVodkaCard) ? "Vodka" : "LarpCity");
-    }
-
     // ---------- Готовая сборка: авто-детект + привязка папки («уже установленная сборка») ----------
 
     private void PickBuildFolderButton_Click(object sender, RoutedEventArgs e)
@@ -726,9 +672,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Авто-детект готовой сборки в папке игры: LarpCity (bin\larp.exe / larp.exe) или Vodka
-    /// (vodka.exe / bin\vodka.exe) → активация карточки + зелёный статус «Сборка готова»,
-    /// скачивание не предлагается.
+    /// Авто-детект готовой сборки Vodka в папке игры (vodka.exe / bin\vodka.exe) →
+    /// зелёный статус «Сборка готова», скачивание не предлагается.
     /// </summary>
     private void DetectInstalledBuild(string folder)
     {
@@ -739,18 +684,10 @@ public partial class MainWindow : Window
         if (!report.IsReady)
             return;
 
-        _suppressRunnerSave = true;
-        if (report.Kind == InstalledBuildKind.LarpCity)
-            RunnerLarpCard.IsChecked = true;
-        else
-            RunnerVodkaCard.IsChecked = true;
-        _suppressRunnerSave = false;
-        UpdateSelectedBadge();
-
-        StatusText.Text = F("status.build_detected", report.Kind == InstalledBuildKind.LarpCity ? "LarpCity" : "Vodka");
+        StatusText.Text = F("status.build_detected", "Vodka");
     }
 
-    /// <summary>Привязка папки готовой сборки: строгая проверка LarpCity/Vodka + подкладка Co-Op файлов.</summary>
+    /// <summary>Привязка папки готовой сборки: строгая проверка Vodka + подкладка Co-Op файлов.</summary>
     private void AttachInstalledBuild(string folder)
     {
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
@@ -762,7 +699,7 @@ public partial class MainWindow : Window
         InstalledBuildReport report = InstalledBuildDetector.Detect(folder);
         if (!report.IsReady)
         {
-            // Чужой порт (Victory/sixmoon), пустая папка или не-LarpCity/Vodka структура.
+            // Чужой порт (Victory/sixmoon), пустая папка или структура вне Vodka.
             StatusText.Text = T("status.build_rejected");
             return;
         }
@@ -782,14 +719,7 @@ public partial class MainWindow : Window
 
         StatusText.Text = F("status.build_attached", folder, coopSummary);
 
-        // Привязали сборку — активируем соответствующую карточку и обновляем пилюли.
-        _suppressRunnerSave = true;
-        if (report.Kind == InstalledBuildKind.LarpCity)
-            RunnerLarpCard.IsChecked = true;
-        else
-            RunnerVodkaCard.IsChecked = true;
-        _suppressRunnerSave = false;
-        UpdateSelectedBadge();
+        // Привязали сборку — обновляем пилюли.
         UpdateStatusPills();
     }
 
@@ -845,8 +775,7 @@ public partial class MainWindow : Window
             InstalledBuildReport report = InstalledBuildDetector.Detect(folder);
             if (report.IsReady)
             {
-                StatusText.Text = F("status.build_detected",
-                    report.Kind == InstalledBuildKind.LarpCity ? "LarpCity" : "Vodka");
+                StatusText.Text = F("status.build_detected", "Vodka");
                 return;
             }
         }
@@ -871,7 +800,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Скачивание выбранной сборки (LarpCity/Vodka) из GitHub-релиза: резолв тега версии,
+    /// Скачивание сборки Vodka из GitHub-релиза: резолв тега версии,
     /// прогресс в неоновую панель, отмена через CancellationTokenSource (BuildDownloader
     /// удаляет .part-файл при любой ошибке, включая отмену).
     /// </summary>
@@ -883,9 +812,8 @@ public partial class MainWindow : Window
         if (folder is null)
             return;
 
-        bool vodka = RunnerVodkaCard.IsChecked == true;
-        string runnerName = vodka ? "Vodka" : "LarpCity";
-        string runnerId = vodka ? "vodka" : "larpcity";
+        const string runnerName = "Vodka";
+        const string runnerId = "vodka";
 
         LauncherManifest? manifest = LoadManifest();
         RunnerRef? runner = manifest?.Runners.FirstOrDefault(r =>
@@ -931,9 +859,9 @@ public partial class MainWindow : Window
             var (release, asset) = await resolver.ResolveAssetAsync(
                 runner.Repo, pattern, _downloadCts.Token, selectedTag);
 
-            // Изоляция скачанного: сборка живёт в <папка игры>\_LeonidaNet\{Vodka,LarpCity}\,
+            // Изоляция скачанного: сборка живёт в <папка игры>\_LeonidaNet\Vodka\,
             // а не в корне папки игры (корень — только файлы самой игры и Co-Op-прослойка).
-            string buildRoot = DirectLaunchSpec.GetBuildDir(folder, vodka);
+            string buildRoot = DirectLaunchSpec.GetBuildDir(folder);
             Directory.CreateDirectory(buildRoot);
 
             string destination = Path.Combine(buildRoot, asset.Name);
@@ -991,7 +919,7 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Прогресс: ширина неоновой заливки + строка «Скачивание LarpCity v1.3.0: 45% (120 / 260 МБ)».</summary>
+    /// <summary>Прогресс: ширина неоновой заливки + строка «Скачивание Vodka v0.7.4: 45% (120 / 260 МБ)».</summary>
     private void UpdateDownloadProgress(long receivedBytes, long totalBytes, string runnerName, string version)
     {
         _downloadPercent = totalBytes > 0 ? Math.Min(100.0, receivedBytes * 100.0 / totalBytes) : 0;
@@ -1015,8 +943,7 @@ public partial class MainWindow : Window
         PlayButton.IsEnabled = !busy;
         UpdateButton.IsEnabled = !busy;
         RepairButton.IsEnabled = !busy;
-        RunnerLarpCard.IsEnabled = !busy;
-        RunnerVodkaCard.IsEnabled = !busy;
+        VodkaVersionBox.IsEnabled = !busy;
         PickBuildFolderButton.IsEnabled = !busy;
         PickFolderButton.IsEnabled = !busy;
         OpenFolderButton.IsEnabled = !busy;
@@ -1205,7 +1132,7 @@ public partial class MainWindow : Window
         StatusText.Text = F("status.folder_set", folder);
         UpdateStatusPills();
 
-        // Авто-детект уже установленной сборки в папке игры (LarpCity/Vodka).
+        // Авто-детект уже установленной сборки Vodka в папке игры.
         DetectInstalledBuild(folder);
     }
 
@@ -1271,12 +1198,10 @@ public partial class MainWindow : Window
         //   vodka.exe run "<папка игры>\game_scarlett_master.exe" --execute --console series-s|x -- -skipToIIS
         // WorkingDirectory = папка игры: vodka.exe резолвит SDL3.dll, dlss\, fsr\, xess\ и *.rpf относительно неё.
         // Жёсткое ограничение: голый game_scarlett_master.exe НИКОГДА не запускается без раннера.
-        bool vodka = RunnerVodkaCard.IsChecked == true;
-        string runnerName = vodka ? "Vodka" : "LarpCity";
-        string runnerExeName = vodka ? DirectLaunchSpec.VodkaExeName : DirectLaunchSpec.LarpExeName;
+        const string runnerName = "Vodka";
 
-        // Раннер: сначала стандартный layout <папка игры>\_LeonidaNet\{Vodka,LarpCity}, затем legacy.
-        string? runnerExe = DirectLaunchSpec.FindRunnerExeIn(folder, runnerExeName);
+        // Раннер: сначала стандартный layout <папка игры>\_LeonidaNet\Vodka, затем legacy.
+        string? runnerExe = DirectLaunchSpec.FindRunnerExeIn(folder, DirectLaunchSpec.VodkaExeName);
 
         var prefs = _prefs.Load();
         var profile = DirectLaunchSpec.ResolveProfile(prefs.ConsoleProfile, _vramBytes);
@@ -1303,7 +1228,7 @@ public partial class MainWindow : Window
         StatusText.Text = F("status.launched", runnerName, runnerExe);
     }
 
-    // ---------- VRAM-профиль NVIDIA: одна кнопка «nv-profile --mb <N>» (§1) ----------
+    // ---------- VRAM-профиль NVIDIA: одна кнопка «vodka.exe nvprofile» (§1) ----------
 
     /// <summary>Текст кнопки VRAM-профиля: рассчитанное число МБ для карты игрока.</summary>
     private void ApplyVramProfileButton()
@@ -1314,32 +1239,41 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Кнопка «Применить VRAM-профиль»: тихий запуск 'larp.exe nv-profile --mb N'
-    /// с запросом прав администратора (UAC) + Toast об успехе.
+    /// Кнопка «Применить VRAM-профиль»: тихий запуск 'vodka.exe nvprofile' (без аргументов)
+    /// с запросом прав администратора (UAC) + Toast по коду возврата.
+    /// Коды vodka.exe: 0 — применён, 1 — ошибка, 2 — нужны права администратора, 3 — нечего делать.
     /// </summary>
     private void VramProfileButton_Click(object sender, RoutedEventArgs e)
     {
-        int poolMb = NvProfileAdvisor.RecommendedPoolMb(_vramBytes);
-
-        string? larpExe = FindLarpExe();
-        if (larpExe is null)
+        string folder = GameFolderBox.Text;
+        string? vodkaExe = !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder)
+            ? DirectLaunchSpec.FindRunnerExeIn(folder, DirectLaunchSpec.VodkaExeName)
+            : null;
+        if (vodkaExe is null)
         {
-            ShowToast(T("toast.nvprofile_no_larp"), isError: true);
+            ShowToast(T("toast.nvprofile_no_build"), isError: true);
             return;
         }
 
         try
         {
-            var psi = new ProcessStartInfo(larpExe, $"nv-profile --mb {poolMb}")
+            var psi = new ProcessStartInfo(vodkaExe, NvProfileAdvisor.NvProfileCommand)
             {
-                WorkingDirectory = Path.GetDirectoryName(larpExe),
-                UseShellExecute = true,      // Verb=runas → запрос UAC.
+                WorkingDirectory = folder,        // профиль применяется к игре из папки игры.
+                UseShellExecute = true,           // Verb=runas → запрос UAC.
                 Verb = "runas",
                 WindowStyle = ProcessWindowStyle.Hidden,
             };
             using var process = Process.Start(psi);
             process?.WaitForExit(20_000);
-            ShowToast(F("toast.nvprofile_ok", poolMb), isError: false);
+            int exitCode = process?.HasExited == true ? process.ExitCode : 1;
+            ShowToast(exitCode switch
+            {
+                0 => T("toast.nvprofile_ok"),
+                2 => T("toast.nvprofile_need_admin"),
+                3 => T("toast.nvprofile_nothing"),
+                _ => F("toast.nvprofile_failed", $"exit code {exitCode}"),
+            }, isError: exitCode != 0);
         }
         catch (System.ComponentModel.Win32Exception)
         {
@@ -1350,33 +1284,6 @@ public partial class MainWindow : Window
         {
             ShowToast(F("toast.nvprofile_failed", ex.Message), isError: true);
         }
-    }
-
-    /// <summary>larp.exe в папке игры/родительской папке сборки (только LarpExeName).</summary>
-    private string? FindLarpExe()
-    {
-        string? folder = GameFolderBox.Text;
-        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-            return null;
-
-        foreach (string baseDir in new[]
-        {
-            Path.Combine(folder, DirectLaunchSpec.LeonidaNetDirName, DirectLaunchSpec.LarpSubDir),
-            folder,
-            Directory.GetParent(folder.TrimEnd('\\'))?.FullName ?? string.Empty,
-        })
-        {
-            foreach (string candidate in new[]
-            {
-                Path.Combine(baseDir, @"bin", DirectLaunchSpec.LarpExeName),
-                Path.Combine(baseDir, DirectLaunchSpec.LarpExeName),
-            })
-            {
-                if (File.Exists(candidate))
-                    return candidate;
-            }
-        }
-        return null;
     }
 
     // ---------- Профиль консоли Series S | Series X (§2) ----------
