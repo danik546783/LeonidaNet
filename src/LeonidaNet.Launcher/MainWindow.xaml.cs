@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LeonidaNet.Core.DevMode;
 using LeonidaNet.Core.Downloading;
@@ -623,19 +624,116 @@ public partial class MainWindow : Window
         _ => cat.ToString(),
     };
 
-    /// <summary>Превью выбранного скина + бейдж минимальной роли.</summary>
+    /// <summary>
+    /// Превью выбранного скина: квадратный портрет 72×72 (реальное фото из
+    /// assets/skins_img/&lt;id&gt;.png рядом с exe; если файла нет — стилизованный силуэт
+    /// с иконкой категории), неоновая рамка по цвету касты + имя + бейдж роли.
+    /// </summary>
     private void UpdateSkinPreview()
     {
         if (SkinBox.SelectedItem is not ComboBoxItem { Tag: string skinId })
         {
             SkinPreviewText.Text = string.Empty;
             SkinRoleBadgeText.Text = string.Empty;
+            SkinPortraitBorder.BorderBrush = NeonBrush("#00F0FF");
+            SkinSilhouetteIcon.Text = "👤";
+            SkinSilhouetteIcon.Foreground = NeonBrush("#5E587A");
+            LoadSkinPortrait(null);
             return;
         }
 
         SkinCatalogEntry? skin = _skins.FirstOrDefault(s => s.Id == skinId);
         SkinPreviewText.Text = skin?.NameFor(_lang) ?? skinId;
         SkinRoleBadgeText.Text = skin?.MinRole ?? string.Empty;
+
+        // Неоновая рамка портрета и иконка-силуэт — по цвету касты (категории скина).
+        SkinCategory cat = skin?.Category ?? SkinCategory.Male;
+        SkinPortraitBorder.BorderBrush = CategoryNeon(cat);
+        SkinSilhouetteIcon.Text = CategoryIcon(cat);
+        SkinSilhouetteIcon.Foreground = CategoryNeon(cat);
+
+        LoadSkinPortrait(skin?.PreviewPath);
+    }
+
+    /// <summary>Неоновый цвет рамки портрета по касты (категории скина) — палитра Dark Neon (DESIGN.md).</summary>
+    private static Brush CategoryNeon(SkinCategory cat) => cat switch
+    {
+        SkinCategory.Male => NeonBrush("#00F0FF"),      // cyan
+        SkinCategory.Female => NeonBrush("#FF2A85"),    // pink
+        SkinCategory.Gang => NeonBrush("#FF3D57"),      // red
+        SkinCategory.Gov => NeonBrush("#00E676"),       // mint
+        SkinCategory.Exclusive => NeonBrush("#B388FF"), // фиолетовый
+        _ => NeonBrush("#00F0FF"),
+    };
+
+    /// <summary>Иконка категории для силуэта-фоллбэка (фото скина ещё не отснято).</summary>
+    private static string CategoryIcon(SkinCategory cat) => cat switch
+    {
+        SkinCategory.Male => "👨",
+        SkinCategory.Female => "👩",
+        SkinCategory.Gang => "🕶",
+        SkinCategory.Gov => "👮",
+        SkinCategory.Exclusive => "⭐",
+        _ => "👤",
+    };
+
+    private static readonly Dictionary<string, Brush> NeonBrushCache = new(StringComparer.Ordinal);
+
+    private static Brush NeonBrush(string hex)
+    {
+        if (!NeonBrushCache.TryGetValue(hex, out Brush? brush))
+        {
+            brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            brush.Freeze();
+            NeonBrushCache[hex] = brush;
+        }
+        return brush;
+    }
+
+    /// <summary>
+    /// Загрузить фото скина (previewPath относительно папки лаунчера, обычно
+    /// assets/skins_img/&lt;id&gt;.png) в портрет 72×72. Нет файла/битый файл →
+    /// стилизованный силуэт с иконкой категории (UI не ломается, пока фотки не отсняты:
+    /// tools/capture_skins.lua + tools/crop_skins.py). Файл читается через MemoryStream —
+    /// BitmapImage не блокирует его на диске (crop_skins.py может перезаписать фото).
+    /// </summary>
+    private void LoadSkinPortrait(string? previewPath)
+    {
+        SkinPortraitImage.Source = null;
+        SkinPortraitImage.Visibility = Visibility.Collapsed;
+        SkinSilhouetteIcon.Visibility = Visibility.Visible;
+        if (string.IsNullOrWhiteSpace(previewPath))
+            return;
+
+        try
+        {
+            string full = Path.IsPathRooted(previewPath)
+                ? previewPath
+                : Path.Combine(AppContext.BaseDirectory, previewPath);
+            if (!File.Exists(full))
+                return; // фотка ещё не отснята — остаётся силуэт.
+
+            using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var ms = new MemoryStream();
+            fs.CopyTo(ms);
+            ms.Position = 0;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+
+            // Скругление портрета: внутренняя область 72 − 2×2 (рамка) = 68 px, радиус 8 px.
+            SkinPortraitImage.Clip = new RectangleGeometry(new Rect(0, 0, 68, 68), 8, 8);
+            SkinPortraitImage.Source = bmp;
+            SkinSilhouetteIcon.Visibility = Visibility.Collapsed;
+            SkinPortraitImage.Visibility = Visibility.Visible;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Битый/недоступный файл — не роняем UI, оставляем силуэт.
+        }
     }
 
     private void UpdateStatusPills()

@@ -35,6 +35,19 @@ public sealed class SkinCatalogEntry
     [JsonPropertyName("min_role")]
     public string MinRole { get; set; } = SkinRoles.Player;
 
+    /// <summary>
+    /// Путь к фото-превью персонажа относительно папки лаунчера (например
+    /// "assets/skins_img/10.png"). Файл может отсутствовать на диске — UI покажет
+    /// стилизованный силуэт; см. также <see cref="PreviewPath"/>.
+    /// </summary>
+    [JsonPropertyName("preview")]
+    public string Preview { get; set; } = "";
+
+    /// <summary>Итоговый путь к превью: явное поле preview из JSON или дефолт assets/skins_img/&lt;id&gt;.png.</summary>
+    [JsonIgnore]
+    public string PreviewPath =>
+        !string.IsNullOrWhiteSpace(Preview) ? Preview.Trim() : $"assets/skins_img/{Id}.png";
+
     /// <summary>Локализованное имя под язык интерфейса.</summary>
     public string NameFor(Core.Localization.UiLanguage lang) =>
         lang == Core.Localization.UiLanguage.En && !string.IsNullOrWhiteSpace(NameEn) ? NameEn : NameRu;

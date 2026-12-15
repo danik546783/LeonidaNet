@@ -32,3 +32,5 @@ obj/
 *.user
 /publish/
 crash_launcher.log
+captures/
+tools/capture_out/

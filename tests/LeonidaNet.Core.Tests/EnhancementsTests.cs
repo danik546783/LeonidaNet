@@ -290,6 +290,38 @@ public class SkinCatalogTests
     }
 
     [Fact]
+    public void Preview_JsonFieldAndDefaultPath()
+    {
+        // Явное поле preview из JSON.
+        var parsed = SkinCatalog.Parse(
+            """{"skins":[{"id":"7","name_ru":"Тест","category":"male","preview":"assets/skins_img/7.png"}]}""");
+        Assert.Equal("assets/skins_img/7.png", parsed[0].Preview);
+        Assert.Equal("assets/skins_img/7.png", parsed[0].PreviewPath);
+
+        // Нет поля preview → дефолт assets/skins_img/<id>.png (в т.ч. во встроенном каталоге).
+        var bare = SkinCatalog.Parse("""{"skins":[{"id":"8","name_ru":"Тест","category":"male"}]}""");
+        Assert.Equal("assets/skins_img/8.png", bare[0].PreviewPath);
+        var def = SkinCatalog.DefaultCatalog.First(s => s.Id == "40");
+        Assert.Equal("assets/skins_img/40.png", def.PreviewPath);
+
+        // Реальный assets/skins.json: у каждого скина прописан preview-путь.
+        string? dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "assets", "skins.json")))
+            dir = Path.GetDirectoryName(dir);
+        var skins = SkinCatalog.LoadFromFile(Path.Combine(dir!, "assets", "skins.json"));
+        Assert.All(skins, s => Assert.Equal($"assets/skins_img/{s.Id}.png", s.PreviewPath));
+    }
+
+    [Fact]
+    public void SkinList_PreviewPath_PerId()
+    {
+        // SkinList.cs: необязательный preview + дефолтный путь (список обратно совместим).
+        Assert.Equal("assets/skins_img/30.png", SkinList.All.First(s => s.Id == 30).PreviewPath);
+        var custom = new SkinItem(99, "Тест", SkinGroup.Exclusive, "assets/skins_img/custom.png");
+        Assert.Equal("assets/skins_img/custom.png", custom.PreviewPath);
+    }
+
+    [Fact]
     public void IsAvailableForRole_RoleGates()
     {
         var gang = SkinCatalog.DefaultCatalog.First(s => s.Id == "10"); // min_role=vip.

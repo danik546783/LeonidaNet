@@ -829,21 +829,37 @@
                                       ItemContainerStyle="{StaticResource DarkComboItem}"
                                       SelectionChanged="SkinBox_SelectionChanged" />
 
-                            <!-- Превью скина + бейдж роли -->
-                            <Border x:Name="SkinPreviewBorder" Background="{StaticResource GlassInner}"
-                                    BorderBrush="{StaticResource GlassEdge}" BorderThickness="1"
-                                    CornerRadius="8" Height="34" Margin="0,8,0,0" Padding="10,0">
-                                <Grid>
+                            <!-- Превью скина: квадратный портрет 72×72 (реальное фото из assets/skins_img/<id>.png
+                                 рядом с exe; если файла нет — стилизованный силуэт с иконкой категории),
+                                 неоновая рамка по цвету касты + имя + бейдж минимальной роли -->
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="SkinPortraitBorder" Grid.Column="0" Width="72" Height="72"
+                                        Background="{StaticResource GlassInner}" BorderThickness="2"
+                                        CornerRadius="10" BorderBrush="#00F0FF" ClipToBounds="True">
+                                    <Grid>
+                                        <Image x:Name="SkinPortraitImage" Stretch="UniformToFill"
+                                               Visibility="Collapsed"
+                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                        <TextBlock x:Name="SkinSilhouetteIcon" Text="👤" FontSize="30"
+                                                   Foreground="#5E587A" HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
                                     <TextBlock x:Name="SkinPreviewText" FontSize="11.5" FontWeight="Medium"
-                                               Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
+                                               Foreground="{StaticResource TextSecondary}"
                                                TextTrimming="CharacterEllipsis" />
-                                    <Border x:Name="SkinRoleBadge" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    <Border x:Name="SkinRoleBadge" HorizontalAlignment="Left" Margin="0,6,0,0"
                                             Background="#3300F0FF" CornerRadius="6" Padding="6,1">
                                         <TextBlock x:Name="SkinRoleBadgeText" Text="player" FontSize="10"
                                                    FontWeight="Bold" Foreground="{StaticResource NeonCyan}" />
                                     </Border>
-                                </Grid>
-                            </Border>
+                                </StackPanel>
+                            </Grid>
 
                             <!-- HWID-бейдж: клик копирует ID (§5 п.1) -->
                             <Border x:Name="HwidBadgeBorder" Background="{StaticResource GlassInner}"

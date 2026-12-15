@@ -1,7 +1,18 @@
 namespace LeonidaNet.Core.Skins;
 
-/// <summary>Карточка скина персонажа: стабильный id (для prefs/сервера), имя, группа (§3.5).</summary>
-public sealed record SkinItem(int Id, string Name, SkinGroup Group);
+/// <summary>
+/// Карточка скина персонажа: стабильный id (для prefs/сервера), имя, группа (§3.5)
+/// и необязательный путь к фото-превью (assets/skins_img/&lt;id&gt;.png).
+/// </summary>
+public sealed record SkinItem(int Id, string Name, SkinGroup Group, string? Preview = null)
+{
+    /// <summary>
+    /// Путь к фото-превью относительно папки лаунчера; файла может не быть
+    /// (фотки ещё не отсняты) — UI покажет стилизованный силуэт.
+    /// </summary>
+    public string PreviewPath =>
+        string.IsNullOrWhiteSpace(Preview) ? $"assets/skins_img/{Id}.png" : Preview.Trim();
+}
 
 /// <summary>
 /// Каталог скинов лаунчера (§3.5): вкладки по группам ролей SkinRoles;

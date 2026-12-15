@@ -1,14 +1,14 @@
 {
   "skins": [
-    { "id": "1",  "name_ru": "Гражданка-1", "name_en": "Citizen 1",  "category": "female",    "min_role": "player" },
-    { "id": "2",  "name_ru": "Гражданка-2", "name_en": "Citizen 2",  "category": "female",    "min_role": "player" },
-    { "id": "3",  "name_ru": "Гражданин-1", "name_en": "Citizen 3",  "category": "male",      "min_role": "player" },
-    { "id": "4",  "name_ru": "Гражданин-2", "name_en": "Citizen 4",  "category": "male",      "min_role": "player" },
-    { "id": "10", "name_ru": "Бандит-1",    "name_en": "Gangster 1", "category": "gang",      "min_role": "vip" },
-    { "id": "11", "name_ru": "Бандит-2",    "name_en": "Gangster 2", "category": "gang",      "min_role": "vip" },
-    { "id": "20", "name_ru": "Полиция",     "name_en": "Police",     "category": "gov",       "min_role": "moder" },
-    { "id": "21", "name_ru": "ФБР",         "name_en": "FBI",        "category": "gov",       "min_role": "admin" },
-    { "id": "40", "name_ru": "Эксклюзив «Ночной Майами»", "name_en": "Exclusive 'Night Miami'", "category": "exclusive", "min_role": "creator" },
-    { "id": "41", "name_ru": "Эксклюзив «Закат»",        "name_en": "Exclusive 'Sunset'",        "category": "exclusive", "min_role": "creator" }
+    { "id": "1",  "name_ru": "Гражданка-1", "name_en": "Citizen 1",  "category": "female",    "min_role": "player", "preview": "assets/skins_img/1.png" },
+    { "id": "2",  "name_ru": "Гражданка-2", "name_en": "Citizen 2",  "category": "female",    "min_role": "player", "preview": "assets/skins_img/2.png" },
+    { "id": "3",  "name_ru": "Гражданин-1", "name_en": "Citizen 3",  "category": "male",      "min_role": "player", "preview": "assets/skins_img/3.png" },
+    { "id": "4",  "name_ru": "Гражданин-2", "name_en": "Citizen 4",  "category": "male",      "min_role": "player", "preview": "assets/skins_img/4.png" },
+    { "id": "10", "name_ru": "Бандит-1",    "name_en": "Gangster 1", "category": "gang",      "min_role": "vip",    "preview": "assets/skins_img/10.png" },
+    { "id": "11", "name_ru": "Бандит-2",    "name_en": "Gangster 2", "category": "gang",      "min_role": "vip",    "preview": "assets/skins_img/11.png" },
+    { "id": "20", "name_ru": "Полиция",     "name_en": "Police",     "category": "gov",       "min_role": "moder",  "preview": "assets/skins_img/20.png" },
+    { "id": "21", "name_ru": "ФБР",         "name_en": "FBI",        "category": "gov",       "min_role": "admin",  "preview": "assets/skins_img/21.png" },
+    { "id": "40", "name_ru": "Эксклюзив «Ночной Майами»", "name_en": "Exclusive 'Night Miami'", "category": "exclusive", "min_role": "creator", "preview": "assets/skins_img/40.png" },
+    { "id": "41", "name_ru": "Эксклюзив «Закат»",        "name_en": "Exclusive 'Sunset'",        "category": "exclusive", "min_role": "creator", "preview": "assets/skins_img/41.png" }
   ]
 }
