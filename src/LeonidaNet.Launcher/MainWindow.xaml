@@ -415,7 +415,8 @@
                             </ToggleButton>
                             <Border x:Name="Bd" Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"
+                                    IsHitTestVisible="False">
                                 <Grid>
                                     <ContentPresenter Margin="10,0,28,0" VerticalAlignment="Center"
                                                       Content="{TemplateBinding SelectionBoxItem}"
