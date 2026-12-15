@@ -1,0 +1,9 @@
+name = "LeonidaNet VPS"
+description = "LeonidaNet dedicated server on Ubuntu 24.04"
+bind_addr = "0.0.0.0:27025"
+max_players = 32
+password = ""
+master_relays = []
+db_path = "data/menyoo_server.db"
+resources_dir = "resources"
+autosave_secs = 60

@@ -1,0 +1,20 @@
+[Unit]
+Description=LeonidaNet menyoo-server (27025)
+After=network-online.target leonida-relay-monitor.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=menyoo
+Group=menyoo
+WorkingDirectory=/opt/leonidanet
+ExecStart=/opt/leonidanet/menyoo-server --config /opt/leonidanet/server.toml
+Restart=always
+RestartSec=3
+MemoryMax=384M
+TasksMax=64
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
