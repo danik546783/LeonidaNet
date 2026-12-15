@@ -53,11 +53,13 @@ public sealed class WmiGpuEnumerator : IGpuEnumerator
             if (!TryParsePnpIds(row.PnpDeviceId, out vendorId, out deviceId))
                 continue; // строка без PCI\VEN_XXXX&DEV_XXXX — пропускаем (виртуальные адаптеры).
 
-            // Полный VRAM: qwMemorySize из реестра > AdapterRAM (ограничен 4 ГБ).
+            // Полный VRAM: qwMemorySize из реестра > AdapterRAM (uint, часто overflow при >4 ГБ).
+            // Источник 1: Enum\PCI\<pnp>\0000; источник 2: Control\Class\{4d36e968-...}\000N по DriverDesc.
             ulong vram = row.AdapterRam;
-            if (_registry is not null && row.PnpDeviceId is not null)
+            if (_registry is not null)
             {
-                ulong? qw = ReadQwMemorySize(row.PnpDeviceId);
+                ulong? qw = (row.PnpDeviceId is not null ? ReadQwMemorySize(row.PnpDeviceId) : null)
+                    ?? ReadClassQwMemorySize(row.Name.Trim());
                 if (qw is > 0)
                     vram = qw.Value;
             }
@@ -87,6 +89,44 @@ public sealed class WmiGpuEnumerator : IGpuEnumerator
         catch (Exception)
         {
             return null; // ключа нет / доступ закрыт — остаёмся на AdapterRAM.
+        }
+    }
+
+    /// <summary>
+    /// Полный VRAM из Control\Class\{4d36e968-...}\000N по совпадению DriverDesc с именем адаптера.
+    /// На свежих драйверах (проверено на RTX 5060) ключа Enum\PCI\...\0000 может не существовать вовсе,
+    /// а HardwareInformation.qwMemorySize лежит именно в Class-ключе (тот же путь, что в
+    /// _ref_repos/launcher-do-rafa/ldr-cli/ldr/sistema.py).
+    /// </summary>
+    private ulong? ReadClassQwMemorySize(string adapterName)
+    {
+        try
+        {
+            foreach (string subKey in _registry!.GetSubKeyNames(RegistryGpuEnumerator.DisplayClassKey))
+            {
+                // 'Properties' и ключи с особым ACL могут дать ACCESS_DENIED — пропускаем их,
+                // не обрывая поиск по остальным ключам.
+                try
+                {
+                    string path = RegistryGpuEnumerator.DisplayClassKey + "\\" + subKey;
+                    string? desc = _registry.ReadValue(path, "DriverDesc");
+                    if (desc is null || !string.Equals(desc.Trim(), adapterName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    string? raw = _registry.ReadValue(path, "HardwareInformation.qwMemorySize");
+                    if (raw is not null && ulong.TryParse(raw.Trim(), out ulong bytes) && bytes > 0)
+                        return bytes;
+                    return null; // класс-ключ найден, но qwMemorySize нет — остаёмся на AdapterRAM.
+                }
+                catch (RegistryAccessException)
+                {
+                    continue;
+                }
+            }
+            return null;
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 
@@ -142,11 +182,18 @@ public sealed class WmiGpuEnumerator : IGpuEnumerator
     }
 
     /// <summary>Запустить PowerShell и вернуть stdout (CreateNoWindow, без профильного профиля).</summary>
+    /// <remarks>
+    /// Скрипт передаётся через -EncodedCommand (Base64 UTF-16LE): PowerShell получает его дословно,
+    /// без разбора кавычек командным интерпретатором. Прямая передача -Command "..." ломалась:
+    /// внутренние кавычки выедались, и '$($_.Name)|$($_.PNPDeviceID)' давал ParserError
+    /// (ExpressionsMustBeFirstInPipeline) → пустой stdout → «GPU: не определена».
+    /// </remarks>
     private static string RunPowerShell(string script)
     {
+        string encoded = System.Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
         var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe")
         {
-            Arguments = $"-NoProfile -NonInteractive -OutputFormat Text -Command \"{script}\"",
+            Arguments = $"-NoProfile -NonInteractive -OutputFormat Text -EncodedCommand {encoded}",
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,

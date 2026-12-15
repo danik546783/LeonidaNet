@@ -107,6 +107,27 @@ public class WmiGpuEnumeratorTests
     }
 
     [Fact]
+    public void Enumerate_FallsBackToClassKeyQwMemorySize_WhenEnumKeyAbsent()
+    {
+        // Реальный кейс RTX 5060: Enum\...\0000 нет, qwMemorySize лежит в Control\Class\...\0002.
+        var registry = new StubRegistryStore();
+        registry.Seed(RegistryGpuEnumerator.DisplayClassKey + "\\0002", "DriverDesc", "NVIDIA GeForce RTX 5060");
+        registry.Seed(RegistryGpuEnumerator.DisplayClassKey + "\\0002", "HardwareInformation.qwMemorySize",
+            8546942976UL.ToString());
+
+        var enumerator = new WmiGpuEnumerator(registry)
+        {
+            ProcessRunner = _ =>
+                "NVIDIA GeForce RTX 5060|PCI\\VEN_10DE&DEV_2D05&SUBSYS_8A151043&REV_A1|4293918720\n",
+        };
+
+        var result = enumerator.Enumerate();
+        Assert.Single(result);
+        // Class-ключ qwMemorySize перекрывает overflow AdapterRAM (4293918720 ≈ 4 ГБ).
+        Assert.Equal(8546942976UL, result[0].DedicatedVideoMemory);
+    }
+
+    [Fact]
     public void Composite_WmiLevelUsableWhenOthersEmpty()
     {
         var wmi = new StubGpuEnumerator(new[]

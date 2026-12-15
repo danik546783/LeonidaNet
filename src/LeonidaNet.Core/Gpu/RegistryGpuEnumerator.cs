@@ -31,25 +31,42 @@ public sealed class RegistryGpuEnumerator : IGpuEnumerator
         var result = new List<GpuAdapter>();
         foreach (string subKeyName in _store.GetSubKeyNames(DisplayClassKey))
         {
-            string subKeyPath = DisplayClassKey + "\\" + subKeyName;
-            string? description = _store.ReadValue(subKeyPath, "DriverDesc");
-            string? matchingDeviceId = _store.ReadValue(subKeyPath, "MatchingDeviceId");
-            if (string.IsNullOrWhiteSpace(description) || string.IsNullOrWhiteSpace(matchingDeviceId))
-                continue;
+            // Вложенный ключ 'Properties' (и прочие с особым ACL) может дать ACCESS_DENIED —
+            // такой сбой не должен ронять весь перебор, пропускаем конкретный ключ.
+            try
+            {
+                string subKeyPath = DisplayClassKey + "\\" + subKeyName;
+                string? description = _store.ReadValue(subKeyPath, "DriverDesc");
+                string? matchingDeviceId = _store.ReadValue(subKeyPath, "MatchingDeviceId");
+                if (string.IsNullOrWhiteSpace(description) || string.IsNullOrWhiteSpace(matchingDeviceId))
+                    continue;
 
-            var match = MatchingDeviceIdRegex.Match(matchingDeviceId);
-            if (!match.Success)
-                continue; // не PCI-дисплейный адаптер (виртуальные устройства и т.п.)
+                var match = MatchingDeviceIdRegex.Match(matchingDeviceId);
+                if (!match.Success)
+                    continue; // не PCI-дисплейный адаптер (виртуальные устройства и т.п.)
 
-            uint vendorId = Convert.ToUInt32(match.Groups[1].Value, 16);
-            uint deviceId = Convert.ToUInt32(match.Groups[2].Value, 16);
-            result.Add(new GpuAdapter(
-                vendorId,
-                deviceId,
-                description.Trim(),
-                DedicatedVideoMemory: 0, // объём VRAM реестр не хранит
-                AdapterLuid: 0,
-                GpuAdapterSource.Registry));
+                uint vendorId = Convert.ToUInt32(match.Groups[1].Value, 16);
+                uint deviceId = Convert.ToUInt32(match.Groups[2].Value, 16);
+
+                // Полный VRAM: HardwareInformation.qwMemorySize в том же Class-ключе (на свежих
+                // драйверах именно тут, а не в Enum\...\0000); если нет — 0 (справочно).
+                ulong vramBytes = 0UL;
+                string? qwRaw = _store.ReadValue(subKeyPath, "HardwareInformation.qwMemorySize");
+                if (qwRaw is not null && ulong.TryParse(qwRaw.Trim(), out ulong parsed) && parsed > 0)
+                    vramBytes = parsed;
+
+                result.Add(new GpuAdapter(
+                    vendorId,
+                    deviceId,
+                    description.Trim(),
+                    DedicatedVideoMemory: vramBytes,
+                    AdapterLuid: 0,
+                    GpuAdapterSource.Registry));
+            }
+            catch (RegistryAccessException)
+            {
+                continue; // ключ с особым ACL — пропускаем, остальные читаем дальше.
+            }
         }
         return result;
     }

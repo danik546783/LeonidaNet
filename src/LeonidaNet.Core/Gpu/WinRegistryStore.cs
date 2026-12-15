@@ -4,8 +4,8 @@ namespace LeonidaNet.Core.Gpu;
 
 /// <summary>
 /// Реестр через P/Invoke advapi32 (без Microsoft.Win32.Registry NuGet-пакета).
-/// Ограничение: только REG_SZ/REG_EXPAND_SZ значения; HKLM\...\Class\{4d36e968-...} содержит
-/// DriverDesc/MatchingDeviceId как REG_SZ — этого достаточно для GPU-детекта.
+/// Поддерживает REG_SZ/REG_EXPAND_SZ строки и REG_QWORD как инвариантную строку числа
+/// (нужно для 'HardwareInformation.qwMemorySize' — полного VRAM на свежих драйверах).
 /// </summary>
 public sealed class WinRegistryStore : IRegistryStore
 {
@@ -139,6 +139,20 @@ public sealed class WinRegistryStore : IRegistryStore
             int hr = RegQueryValueExW(key, valueName, IntPtr.Zero, out dataType, null, ref dataSize);
             if (hr != 0)
                 return null; // значение отсутствует
+
+            // REG_QWORD (type 11): полный VRAM 'HardwareInformation.qwMemorySize' хранится именно так
+            // на свежих драйверах NVIDIA; отдаём как инвариантную строку числа
+            // (код-потребитель парсит результат ulong.TryParse).
+            if (dataType == 11 /* REG_QWORD */)
+            {
+                if (dataSize < 8)
+                    return null;
+                byte[] qword = new byte[8];
+                hr = RegQueryValueExW(key, valueName, IntPtr.Zero, out _, qword, ref dataSize);
+                if (hr != 0)
+                    return null;
+                return BitConverter.ToUInt64(qword, 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
 
             if (dataType != 1 /* REG_SZ */ && dataType != 2 /* REG_EXPAND_SZ */)
                 return null;

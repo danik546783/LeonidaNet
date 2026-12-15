@@ -24,7 +24,7 @@ public interface IRegistryStore
     /// <summary>Имена значений ключа (значение по умолчанию без имени не включается).</summary>
     IReadOnlyList<string> GetValueNames(string path);
 
-    /// <summary>Прочитать строковое значение (REG_SZ/REG_EXPAND_SZ); null, если значения или ключа нет.</summary>
+    /// <summary>Прочитать значение (REG_SZ/REG_EXPAND_SZ → текст; REG_QWORD → строка числа); null, если значения или ключа нет.</summary>
     string? ReadValue(string path, string valueName);
 
     /// <summary>Записать строковое значение (REG_SZ); несуществующие вложенные ключи создаются.</summary>

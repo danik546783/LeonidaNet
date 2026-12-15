@@ -113,6 +113,8 @@ public class RegistryGpuEnumeratorTests
         var store = new StubRegistryStore();
         store.Seed(RegistryGpuEnumerator.DisplayClassKey + "\\0000", "DriverDesc", "NVIDIA GeForce RTX 3070");
         store.Seed(RegistryGpuEnumerator.DisplayClassKey + "\\0000", "MatchingDeviceId", @"PCI\VEN_10DE&DEV_2484&SUBSYS_123410DE");
+        store.Seed(RegistryGpuEnumerator.DisplayClassKey + "\\0000", "HardwareInformation.qwMemorySize",
+            (8UL * 1024 * 1024 * 1024).ToString());
         store.Seed(RegistryGpuEnumerator.DisplayClassKey + "\\0001", "DriverDesc", "AMD Radeon RX 6800");
         store.Seed(RegistryGpuEnumerator.DisplayClassKey + "\\0001", "MatchingDeviceId", @"PCI\VEN_1002&DEV_73BF");
         store.Seed(RegistryGpuEnumerator.DisplayClassKey + "\\0002", "DriverDesc", "Microsoft Basic Render Driver");
@@ -125,7 +127,10 @@ public class RegistryGpuEnumeratorTests
         Assert.Equal(0x10DEu, result[0].VendorId);
         Assert.Equal(0x2484u, result[0].DeviceId);
         Assert.Equal(GpuAdapterSource.Registry, result[0].Source);
+        // qwMemorySize из Class-ключа читается как полный VRAM.
+        Assert.Equal(8UL * 1024 * 1024 * 1024, result[0].DedicatedVideoMemory);
         Assert.Equal("AMD Radeon RX 6800", result[1].Description);
+        Assert.Equal(0UL, result[1].DedicatedVideoMemory); // qwMemorySize нет → 0 (справочно).
     }
 
     [Fact]
