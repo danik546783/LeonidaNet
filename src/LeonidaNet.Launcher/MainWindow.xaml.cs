@@ -22,6 +22,7 @@ using LeonidaNet.Core.Profile;
 using LeonidaNet.Core.Saves;
 using LeonidaNet.Core.Skins;
 using LeonidaNet.Core.StrictCoOp;
+using LeonidaNet.Core.Updating;
 
 namespace LeonidaNet.Launcher;
 
@@ -115,6 +116,10 @@ public partial class MainWindow : Window
         // Тумблер «Запустить после установки» (по умолчанию ВЫКЛ): состояние из prefs.json.
         RunAfterInstallToggle.IsChecked = prefs.RunAfterInstall;
 
+        // Тумблер «Автообновление сборки и мода» (по умолчанию ВКЛ): состояние из prefs.json.
+        // Сам лаунчер (self-update) обновляется всегда, независимо от этого тумблера.
+        AutoUpdateToggle.IsChecked = prefs.AutoUpdateEnabled;
+
         // [CREATOR] (§4 п.2): creator.key рядом с .exe → бейдж + вкладка «Эксклюзив».
         _isCreator = File.Exists(Path.Combine(AppContext.BaseDirectory, "creator.key"));
         CreatorBadge.Visibility = _isCreator ? Visibility.Visible : Visibility.Collapsed;
@@ -179,6 +184,10 @@ public partial class MainWindow : Window
         // read-only статус-пакеты; dev.txt → 127.0.0.1, иначе релеи из manifest.json).
         StartRelayPolling();
         Closed += (_, _) => _relayTimer?.Stop();
+
+        // Тихое автообновление при запуске (self-update лаунчера — всегда; сборка/аддон/мод —
+        // при включённом тумблере). Никогда не блокирует запуск игры: все сбои — в строку статуса.
+        _ = RunAutoUpdateAsync();
     }
 
     // ---------- Живой UDP-статус сервера / пинг (§2) ----------
@@ -334,6 +343,8 @@ public partial class MainWindow : Window
         LowRamHint.Text = T("hint.low_ram");
         RunAfterInstallToggle.Content = T("toggle.run_after_install");
         RunAfterInstallToggle.ToolTip = T("tooltip.run_after_install");
+        AutoUpdateToggle.Content = T("toggle.auto_update");
+        AutoUpdateToggle.ToolTip = T("tooltip.auto_update");
         ApplyVramProfileButton();
 
         UpdateGpuText();
@@ -806,6 +817,10 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task StartRunnerDownloadAsync()
     {
+        // Тихое автообновление идёт — не конфликтуем за каталог сборки/стейджинг.
+        if (_autoUpdating)
+            return;
+
         // Папка назначения: активная папка игры, если выбрана; иначе — диалог выбора
         // (последний выбор запоминается в prefs.json → BuildFolder).
         string? folder = ResolveDownloadFolder();
@@ -880,6 +895,10 @@ public partial class MainWindow : Window
                 ZipFile.ExtractToDirectory(destination, buildRoot, overwriteFiles: true);
             }, _downloadCts.Token);
             File.Delete(destination);
+
+            // Маркер версии для тихого автообновления (тег установленной сборки).
+            try { VersionMarkers.Write(Path.Combine(buildRoot, VersionMarkers.BuildMarkerName), release.TagName); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* не критично */ }
 
             // Co-Op прослойка (install_mode.txt + локальные файлы мода) — в КОРЕНЬ папки игры:
             // vodka.exe хостит игру из папки игры, поэтому dxgi.dll/version.dll/menyooConfig.ini
@@ -1319,6 +1338,17 @@ public partial class MainWindow : Window
             return;
         var prefs = _prefs.Load();
         prefs.RunAfterInstall = RunAfterInstallToggle.IsChecked == true;
+        _prefs.Save(prefs);
+    }
+
+    private void AutoUpdateToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        // Тумблер тихого автообновления сборки/аддона/мода (по умолчанию ВКЛ).
+        // Guard как у RunAfterInstallToggle_Changed: срабатывание при загрузке XAML игнорируем.
+        if (!IsLoaded)
+            return;
+        var prefs = _prefs.Load();
+        prefs.AutoUpdateEnabled = AutoUpdateToggle.IsChecked == true;
         _prefs.Save(prefs);
     }
 

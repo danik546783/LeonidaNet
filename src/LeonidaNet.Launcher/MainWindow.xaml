@@ -701,6 +701,15 @@
                                       Unchecked="RunAfterInstallToggle_Changed"
                                       Content="Запустить после установки" />
 
+                            <!-- Toggle: тихое автообновление сборки/аддона/мода при запуске (по умолчанию ВКЛ,
+                                 состояние в prefs.json → AutoUpdateEnabled). Сам лаунчер (self-update)
+                                 обновляется ВСЕГДА, независимо от этого тумблера (решение владельца, 2026-12). -->
+                            <CheckBox x:Name="AutoUpdateToggle" Style="{StaticResource NeonToggle}"
+                                      IsChecked="True" Margin="0,8,0,0"
+                                      Checked="AutoUpdateToggle_Changed"
+                                      Unchecked="AutoUpdateToggle_Changed"
+                                      Content="Автообновление сборки и мода" />
+
                             <!-- Кнопка привязки уже установленной сборки (Vodka, без .zip) -->
                             <Button x:Name="PickBuildFolderButton" Style="{StaticResource GlassSmallButton}"
                                     Height="36" Margin="0,12,0,0"

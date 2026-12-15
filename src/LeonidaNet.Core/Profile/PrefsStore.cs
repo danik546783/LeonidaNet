@@ -31,6 +31,12 @@ public sealed class LauncherPrefs
     public bool RunAfterInstall { get; set; }
 
     /// <summary>
+    /// Тихое автообновление сборки/аддона/мода при запуске лаунчера (тумблер, по умолчанию ВКЛ).
+    /// Сам лаунчер (self-update) обновляется ВСЕГДА, независимо от этого флага (решение владельца, 2026-12).
+    /// </summary>
+    public bool AutoUpdateEnabled { get; set; } = true;
+
+    /// <summary>
     /// Зафиксированная игроком версия сборки: runnerId ('vodka') → тег GitHub-релиза.
     /// Отсутствует ключ = авто: лаунчер всегда берёт самую свежую версию.
     /// </summary>
