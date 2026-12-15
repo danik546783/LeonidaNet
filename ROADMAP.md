@@ -13,9 +13,10 @@
 
 - ✅ **Фаза 1 — Сервер 24/7 на VPS (§2) — ЗАВЕРШЕНА (15.12.2026):**
   VPS `82.24.145.109` (Ubuntu, `/opt/leonidanet/`): menyoo-relay v4.1.1 (MYRL v1) на 27019–27021 (systemd `leonidanet-relay@`, active, NRestarts=0),
-  `leonida-relay-monitor` (MYRL PING-проба каждые 2с + авто-рестарт), menyoo-server на UDP 27025;
+  `leonida-relay-monitor` (MYRL PING-проба каждые 2с + авто-рестарт), menyoo-server v4.3.0 на UDP 27025 (systemd `menyoo-server`, User=menyoo, MemoryMax=384M);
   базовая оптимизация: swap 2 ГБ (`/swapfile` + fstab), ufw (22 LIMIT; 27019–27021 + 27025 ALLOW), fail2ban (jail sshd active);
   внешняя UDP-проба с Windows: PONG на всех 3 релеях, RTT 121–123 мс (`tools/probe_relay.py`); деплой: `tools/deploy_vps.ps1` (чанки через ssh).
+  стресс-тест: 5 ботов direct 25 с + 2 cheat + 5 ботов relay 15 с + финальные 3+3 — все exit 0.
   ⬜ Бэкапы SQLite — отложены.
 - ✅ **Фаза 2 — Лаунчер «в 3 кнопки» (§3) — ЗАВЕРШЕНА (локальная часть, 14.12.2026):**
   - ✅ 3.0 Каркас решения C# .NET 8 + WPF (sln + Core + Launcher + xUnit) + manifest-парсер — готов (26/26 тестов, 14.12.2026)
