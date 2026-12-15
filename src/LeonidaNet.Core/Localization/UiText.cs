@@ -20,6 +20,7 @@ public static class UiText
         ["status.offline"] = ("Оффлайн", "Offline"),
         ["status.online"] = ("Онлайн", "Online"),
         ["ping"] = ("пинг — мс", "ping — ms"),
+        ["ping.value"] = ("{0} мс", "{0} ms"),
 
         // ── Карточка 1: папка с игрой ──
         ["card.game_folder"] = ("ПАПКА С ИГРОЙ", "GAME FOLDER"),
@@ -88,6 +89,8 @@ public static class UiText
 
         // ── Скачивание сборки (прогресс, версия, отмена) ──
         ["download.resolving"] = ("Определение последнего релиза {0}…", "Resolving latest {0} release…"),
+        ["download.resolving_version"] = ("Определение сборки {0} {1}…", "Resolving build {0} {1}…"),
+        ["version.latest_suffix"] = ("(Latest)", "(Latest)"),
         ["download.status"] = ("Скачивание {0} {1}: {2}% ({3} / {4} МБ)", "Downloading {0} {1}: {2}% ({3} / {4} MB)"),
         ["download.done"] = ("Сборка {0} {1} установлена.", "Build {0} {1} installed."),
         ["download.cancelled"] = ("Скачивание отменено — временный файл удалён.", "Download cancelled — temporary file removed."),

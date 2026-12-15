@@ -739,10 +739,12 @@
                                         <TextBlock x:Name="LarpDescText" Text="Альтернативный раннер — AMD и NVIDIA" FontSize="11"
                                                    Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"
                                                    TextWrapping="Wrap" />
-                                        <!-- Актуальная версия сборки из GitHub-релиза (заполняется при резолве) -->
-                                        <TextBlock x:Name="LarpVersionText" FontSize="11" FontWeight="Medium"
-                                                   Foreground="{StaticResource NeonCyan}" Margin="0,4,0,0"
-                                                   Visibility="Collapsed" />
+                                        <!-- Список версий сборки: автообновление из GitHub API (per_page=15)
+                                             + локальная история versions_history.json; выбор игрока — в prefs.json -->
+                                        <ComboBox x:Name="LarpVersionBox" Style="{StaticResource DarkCombo}"
+                                                  Height="30" FontSize="11.5" Margin="0,6,0,0"
+                                                  ItemContainerStyle="{StaticResource DarkComboItem}"
+                                                  SelectionChanged="LarpVersionBox_SelectionChanged" />
                                     </StackPanel>
                                 </RadioButton>
                                 <RadioButton x:Name="RunnerVodkaCard" Grid.Column="2" GroupName="Runner"
@@ -767,9 +769,11 @@
                                         <TextBlock x:Name="VodkaDescText" Text="Лучший выбор — работает на всех картах (AMD и NVIDIA)" FontSize="11"
                                                    Foreground="{StaticResource TextMuted}" Margin="0,4,0,0"
                                                    TextWrapping="Wrap" />
-                                        <TextBlock x:Name="VodkaVersionText" FontSize="11" FontWeight="Medium"
-                                                   Foreground="{StaticResource NeonCyan}" Margin="0,4,0,0"
-                                                   Visibility="Collapsed" />
+                                        <!-- Список версий сборки (см. LarpVersionBox); Vodka — рекомендуемая сборка -->
+                                        <ComboBox x:Name="VodkaVersionBox" Style="{StaticResource DarkCombo}"
+                                                  Height="30" FontSize="11.5" Margin="0,6,0,0"
+                                                  ItemContainerStyle="{StaticResource DarkComboItem}"
+                                                  SelectionChanged="VodkaVersionBox_SelectionChanged" />
                                     </StackPanel>
                                 </RadioButton>
                             </Grid>
@@ -958,7 +962,7 @@
                                 <StackPanel>
                                     <TextBlock x:Name="ServerInfoText" FontSize="12"
                                                Foreground="{StaticResource TextSecondary}"
-                                               Text="Релеи: 169.40.37.158:27019–27021" />
+                                               Text="Релеи: 82.24.145.109:27019–27021" />
                                     <TextBlock x:Name="ServerModeText" Text="Режим: Strict Co-Op Only" FontSize="11" FontWeight="Medium"
                                                Foreground="{StaticResource NeonMint}" Margin="0,4,0,0" />
                                 </StackPanel>

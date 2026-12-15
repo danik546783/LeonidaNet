@@ -57,4 +57,23 @@ public class UiTextTests
         Assert.Contains("toggle.trainer", UiText.Keys);
         Assert.Contains("badge.selected", UiText.Keys);
     }
+
+    [Fact]
+    public void PingValue_KeyExistsAndFormatsMilliseconds()
+    {
+        // Фикс бага: в шапке отображался ключ «ping.value» вместо числа миллисекунд.
+        Assert.Contains("ping.value", UiText.Keys);
+        Assert.Equal("45 мс", UiText.Format("ping.value", UiLanguage.Ru, 45));
+        Assert.Equal("45 ms", UiText.Format("ping.value", UiLanguage.En, 45));
+    }
+
+    [Fact]
+    public void VersionLatestSuffix_And_ResolvingVersion_KeyExist()
+    {
+        Assert.Equal("(Latest)", UiText.T("version.latest_suffix", UiLanguage.Ru));
+        Assert.Equal("Скачивание Vodka v0.7.1: 45% (120 / 260 МБ)",
+            UiText.Format("download.status", UiLanguage.Ru, "Vodka", "v0.7.1", "45", "120", "260"));
+        Assert.Equal("Определение сборки Vodka v0.7.0…",
+            UiText.Format("download.resolving_version", UiLanguage.Ru, "Vodka", "v0.7.0"));
+    }
 }

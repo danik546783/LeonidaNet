@@ -62,11 +62,89 @@ public sealed class ReleaseResolver
 
     /// <summary>Последний стабильный релиз + выбранный из него asset (точное имя или glob-паттерн).</summary>
     public async Task<(GitHubRelease Release, GitHubAsset Asset)> ResolveAssetAsync(
-        string repo, string nameOrPattern, CancellationToken ct = default)
+        string repo, string nameOrPattern, CancellationToken ct = default, string? tag = null)
     {
-        var release = await ResolveLatestAsync(repo, ct).ConfigureAwait(false);
+        var release = string.IsNullOrWhiteSpace(tag)
+            ? await ResolveLatestAsync(repo, ct).ConfigureAwait(false)
+            : await ResolveByTagAsync(repo, tag!.Trim(), ct).ConfigureAwait(false);
         var asset = AssetPicker.Pick(release.Assets, nameOrPattern, repo);
         return (release, asset);
+    }
+
+    /// <summary>
+    /// Список релизов репозитория (для автообновляемого списка версий): API отдаёт их
+    /// от новых к старым; draft отбрасываются. По умолчанию — 15 последних (per_page=15).
+    /// </summary>
+    public async Task<List<GitHubRelease>> FetchReleaseListAsync(
+        string repo, int perPage = 15, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repo);
+        if (!RepoRegex.IsMatch(repo))
+            throw new ArgumentException($"repo должен быть в формате 'owner/name', получено '{repo}'.", nameof(repo));
+        if (perPage <= 0 || perPage > 100)
+            throw new ArgumentOutOfRangeException(nameof(perPage), "perPage должен быть в диапазоне 1–100.");
+
+        using var response = await SendAsync($"{_apiBaseUrl}/repos/{repo}/releases?per_page={perPage}", ct)
+            .ConfigureAwait(false);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            throw new DownloadException(
+                $"репозиторий '{repo}' не найден (404): он приватный, удалён или в нём ещё нет релизов.");
+        EnsureSuccess(response, repo);
+
+        var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        List<GitHubRelease>? releases;
+        try
+        {
+            releases = JsonSerializer.Deserialize<List<GitHubRelease>>(json);
+        }
+        catch (JsonException e)
+        {
+            throw new DownloadException($"GitHub API для '{repo}' вернул JSON unexpected формата.", e);
+        }
+
+        if (releases is null)
+            throw new DownloadException($"GitHub API для '{repo}' вернул unexpected JSON (null).");
+
+        releases.ForEach(r => r.Assets ??= []);
+        return releases.Where(r => !r.Draft).ToList();
+    }
+
+    /// <summary>
+    /// Конкретный релиз по тегу ('releases/tags/<tag>') — для скачивания зафиксированной
+    /// игроком старой версии. 404 → поиск по списку релизов (per_page=100).
+    /// </summary>
+    private async Task<GitHubRelease> ResolveByTagAsync(string repo, string tag, CancellationToken ct)
+    {
+        using var response = await SendAsync(
+            $"{_apiBaseUrl}/repos/{repo}/releases/tags/{Uri.EscapeDataString(tag)}", ct)
+            .ConfigureAwait(false);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Fallback: тег мог выпасть из первой страницы списка — ищем по всем 100 последним.
+            var all = await FetchReleaseListAsync(repo, 100, ct).ConfigureAwait(false);
+            GitHubRelease? match = all.FirstOrDefault(r =>
+                string.Equals(r.TagName, tag, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+                throw new DownloadException(
+                    $"версия '{tag}' не найдена у '{repo}': релиз удалён из GitHub и отсутствует в локальной истории.");
+            return match;
+        }
+
+        EnsureSuccess(response, repo);
+
+        var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var release = GitHubRelease.Parse(json);
+            release.Assets ??= [];
+            return release;
+        }
+        catch (FormatException)
+        {
+            throw new DownloadException($"GitHub API для '{repo}' вернул JSON unexpected формата.");
+        }
     }
 
     private async Task<GitHubRelease> ResolveFromListAsync(string repo, CancellationToken ct)

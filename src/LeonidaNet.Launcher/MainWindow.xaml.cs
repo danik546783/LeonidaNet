@@ -44,9 +44,10 @@ public partial class MainWindow : Window
     private bool _downloading;
     private double _downloadPercent;
 
-    /// <summary>Актуальные версии сборок из GitHub-релизов (тег, например v1.3.0).</summary>
-    private string? _larpVersion;
-    private string? _vodkaVersion;
+    /// <summary>История версий сборок (versions_history.json) + фоновое автообновление из GitHub API.</summary>
+    private readonly VersionsHistoryStore _versions = VersionsHistoryStore.CreateDefault();
+    private readonly Dictionary<string, List<VersionEntry>> _versionCatalog = new(StringComparer.OrdinalIgnoreCase);
+    private bool _suppressVersionBoxSave;
 
     /// <summary>UDP-пробы релея: опрос раз в 2с (§2: живой статус + пинг в шапке).</summary>
     private DispatcherTimer? _relayTimer;
@@ -160,6 +161,12 @@ public partial class MainWindow : Window
         // и активная карточка ставятся всегда, даже если GPU не определён.
         ApplyRunnerRecommendation(prefs);
 
+        // Список версий сборок (Vodka/LarpCity): локальная история → комбобоксы сразу (даже офлайн),
+        // затем фоновый опрос GitHub API (releases?per_page=15) + слияние с versions_history.json.
+        // Menyoo Co-Op версий не имеет — только releases/latest (сетевой протокол сервера).
+        LoadVersionCatalogOffline();
+        _ = RefreshVersionCatalogAsync();
+
         // Папка игры — после рекомендации GPU: авто-детект готовой сборки LarpCity/Vodka
         // имеет приоритет над сохранённой веткой раннера (§ «уже установленная сборка»).
         if (!string.IsNullOrWhiteSpace(prefs.GameFolder))
@@ -242,6 +249,23 @@ public partial class MainWindow : Window
 
     // ---------- Локализация RU/EN ----------
 
+    /// <summary>Актуальный адрес релеёв в карточке «Сервер и поддержка» — динамически из manifest.json.</summary>
+    private void UpdateServerInfoText()
+    {
+        var endpoints = GetRelayEndpoints();
+        if (endpoints.Count == 0)
+        {
+            ServerInfoText.Text = T("server.mode");
+            return;
+        }
+
+        var hosts = endpoints.Select(e => e.Host).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        int minPort = endpoints.Min(e => e.Port);
+        int maxPort = endpoints.Max(e => e.Port);
+        string ports = minPort == maxPort ? minPort.ToString() : $"{minPort}–{maxPort}";
+        ServerInfoText.Text = F("server.relays", $"{string.Join(", ", hosts)}:{ports}");
+    }
+
     private void LangRuButton_Click(object sender, RoutedEventArgs e) => SetLanguage(UiLanguage.Ru);
 
     private void LangEnButton_Click(object sender, RoutedEventArgs e) => SetLanguage(UiLanguage.En);
@@ -322,7 +346,7 @@ public partial class MainWindow : Window
         ApplyVramProfileButton();
 
         UpdateGpuText();
-        UpdateVersionLabels();
+        UpdateServerInfoText();
         BuildSkinFilterChips();
         PopulateSkinBox(SkinBox.SelectedItem is ComboBoxItem { Tag: string id } ? id : null);
         if (string.IsNullOrWhiteSpace(StatusText.Text)
@@ -343,13 +367,152 @@ public partial class MainWindow : Window
             GpuText.Text = T("gpu.unknown");
     }
 
-    /// <summary>Актуальная версия сборки (тег GitHub-релиза) под названием карточки.</summary>
-    private void UpdateVersionLabels()
+    /// <summary>
+    /// Список версий сборки: локальная история (versions_history.json) → комбобоксы сразу,
+    /// без сети. Выбор игрока (prefs.SelectedVersions) восстанавливается; иначе — самая свежая.
+    /// </summary>
+    private void LoadVersionCatalogOffline()
     {
-        LarpVersionText.Text = _larpVersion is null ? string.Empty : F("label.version", _larpVersion);
-        LarpVersionText.Visibility = _larpVersion is null ? Visibility.Collapsed : Visibility.Visible;
-        VodkaVersionText.Text = _vodkaVersion is null ? string.Empty : F("label.version", _vodkaVersion);
-        VodkaVersionText.Visibility = _vodkaVersion is null ? Visibility.Collapsed : Visibility.Visible;
+        try
+        {
+            foreach (var (runnerId, entries) in _versions.Load())
+                _versionCatalog[runnerId] = entries;
+        }
+        catch (Exception)
+        {
+            // Битая история — комбобоксы обновит фоновый опрос GitHub API.
+        }
+        PopulateVersionBox("larpcity");
+        PopulateVersionBox("vodka");
+    }
+
+    /// <summary>
+    /// Фоновый опрос GitHub API (releases?per_page=15) для каждого раннера: слияние со
+    /// свежей локальной историей (старые ссылки не теряются), сохранение и обновление комбобоксов.
+    /// </summary>
+    private async Task RefreshVersionCatalogAsync()
+    {
+        try
+        {
+            LauncherManifest? manifest = LoadManifest();
+            if (manifest is null)
+                return;
+
+            var history = _versionCatalog.ToDictionary(
+                kv => kv.Key, kv => new List<VersionEntry>(kv.Value), StringComparer.OrdinalIgnoreCase);
+            var resolver = new ReleaseResolver(_http);
+            bool changed = false;
+
+            foreach (var runner in manifest.Runners)
+            {
+                if (runner.Id is not ("larpcity" or "vodka") || string.IsNullOrWhiteSpace(runner.Repo))
+                    continue;
+                try
+                {
+                    var fetched = await resolver.FetchReleaseListAsync(runner.Repo, 15);
+                    history.TryGetValue(runner.Id, out List<VersionEntry>? stored);
+                    history[runner.Id] = VersionsHistoryStore.Merge(fetched, stored);
+                    _versionCatalog[runner.Id] = history[runner.Id];
+                    changed = true;
+                }
+                catch (DownloadException)
+                {
+                    // Офлайн / rate-limit — работаем по локальной истории, лаунчер не роняем.
+                }
+            }
+
+            if (changed)
+                _versions.Save(history);
+
+            // Продолжение после await — не в UI-потоке: комбобоксы обновляем через Dispatcher.
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                PopulateVersionBox("larpcity");
+                PopulateVersionBox("vodka");
+            });
+        }
+        catch (Exception)
+        {
+            // Список версий не должен влиять на работоспособность лаунчера.
+        }
+    }
+
+    /// <summary>Комбобокс раннера ('larpcity'/'vodka') или null.</summary>
+    private ComboBox? GetVersionBox(string runnerId) => runnerId switch
+    {
+        "larpcity" => LarpVersionBox,
+        "vodka" => VodkaVersionBox,
+        _ => null,
+    };
+
+    /// <summary>Заполнить комбобокс версий: свежая — с пометкой «(Latest)», выбор игрока — из prefs.</summary>
+    private void PopulateVersionBox(string runnerId)
+    {
+        ComboBox? box = GetVersionBox(runnerId);
+        if (box is null)
+            return;
+
+        _suppressVersionBoxSave = true;
+        try
+        {
+            box.Items.Clear();
+            if (!_versionCatalog.TryGetValue(runnerId, out List<VersionEntry>? entries) || entries.Count == 0)
+                return;
+
+            string? latest = VersionsHistoryStore.LatestStableTag(entries);
+            foreach (VersionEntry entry in entries)
+            {
+                string content = string.Equals(entry.TagName, latest, StringComparison.OrdinalIgnoreCase)
+                    ? $"{entry.TagName} {T("version.latest_suffix")}"
+                    : entry.TagName;
+                box.Items.Add(new ComboBoxItem { Content = content, Tag = entry.TagName });
+            }
+
+            var prefs = _prefs.Load();
+            string? saved = prefs.SelectedVersions is not null
+                            && prefs.SelectedVersions.TryGetValue(runnerId, out string? tag) ? tag : null;
+            box.SelectedItem = box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.Tag as string == saved)
+                            ?? box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => i.Tag as string == latest)
+                            ?? (box.Items.Count > 0 ? box.Items[0] : null);
+        }
+        finally
+        {
+            _suppressVersionBoxSave = false;
+        }
+    }
+
+    /// <summary>Выбранная игроком версия сборки (тег или null — авто: самая свежая).</summary>
+    private string? GetSelectedVersionTag(string runnerId) =>
+        GetVersionBox(runnerId)?.SelectedItem is ComboBoxItem { Tag: string tag } ? tag : null;
+
+    private void LarpVersionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        => OnVersionBoxSelectionChanged("larpcity");
+
+    private void VodkaVersionBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        => OnVersionBoxSelectionChanged("vodka");
+
+    /// <summary>
+    /// Запоминание выбора версии в prefs.json: старая версия фиксируется (скачается именно она);
+    /// выбор «самой свежей» сбрасывает фиксацию — автообновление продолжит ставить latest.
+    /// </summary>
+    private void OnVersionBoxSelectionChanged(string runnerId)
+    {
+        if (_suppressVersionBoxSave || _downloading)
+            return;
+        if (GetVersionBox(runnerId)?.SelectedItem is not ComboBoxItem { Tag: string tag })
+            return;
+
+        string? latest = _versionCatalog.TryGetValue(runnerId, out List<VersionEntry>? entries)
+            ? VersionsHistoryStore.LatestStableTag(entries)
+            : null;
+
+        var prefs = _prefs.Load();
+        prefs.SelectedVersions ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.Equals(tag, latest, StringComparison.OrdinalIgnoreCase))
+            prefs.SelectedVersions.Remove(runnerId);   // авто — всегда самая свежая
+        else
+            prefs.SelectedVersions[runnerId] = tag;    // зафиксировали старую версию
+        _prefs.Save(prefs);
     }
 
     private void ApplyRunnerRecommendation(LauncherPrefs prefs)
@@ -757,7 +920,12 @@ public partial class MainWindow : Window
         _downloadPercent = 0;
         DownloadProgressFill.Width = 0;
         DownloadPanel.Visibility = Visibility.Visible;
-        DownloadStatusText.Text = F("download.resolving", runnerName);
+
+        // Версия из комбобокса игрока (null — самая свежая): «Скачивание Vodka v0.7.1: 45%».
+        string? selectedTag = GetSelectedVersionTag(runnerId);
+        DownloadStatusText.Text = string.IsNullOrWhiteSpace(selectedTag)
+            ? F("download.resolving", runnerName)
+            : F("download.resolving_version", runnerName, selectedTag);
 
         // Паттерн asset: точное имя → glob → дефолт *.zip.
         string pattern = !string.IsNullOrWhiteSpace(runner.Asset) ? runner.Asset
@@ -767,11 +935,8 @@ public partial class MainWindow : Window
         try
         {
             var resolver = new ReleaseResolver(_http);
-            var (release, asset) = await resolver.ResolveAssetAsync(runner.Repo, pattern, _downloadCts.Token);
-
-            // Версия релиза — на карточку сборки.
-            if (vodka) _vodkaVersion = release.TagName; else _larpVersion = release.TagName;
-            UpdateVersionLabels();
+            var (release, asset) = await resolver.ResolveAssetAsync(
+                runner.Repo, pattern, _downloadCts.Token, selectedTag);
 
             string destination = Path.Combine(folder, asset.Name);
             var progress = new Progress<long>(bytes =>

@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "launcher": { "repo": "danik546783/LeonidaNet", "asset": "LeonidaNet.exe" },
+  "mod": { "repo": "joeplenty/menyoo-dx12", "asset_pattern": "Menyoo-DX12-*.zip", "proxy": "version" },
+  "runners": [
+    { "id": "larpcity", "repo": "larpcity/larp", "platforms": ["nvidia", "amd"] },
+    { "id": "vodka", "repo": "skuza-oss/vodka", "platforms": ["nvidia", "amd"] }
+  ],
+  "addon": { "repo": "danik546783/LeonidaNet-Addon", "asset": "LeonidaNet_Addon.dll" },
+  "clean_save": { "repo": "danik546783/LeonidaNet", "asset": "jason_house_save.zip", "sha256": "<фикс>" },
+  "relays": [
+    { "host": "82.24.145.109", "port": 27019 },
+    { "host": "82.24.145.109", "port": 27020 },
+    { "host": "82.24.145.109", "port": 27021 }
+  ],
+  "telegram_url": "https://t.me/nok01101",
+  "donate_url": "https://www.donationalerts.com/r/djkidxd",
+  "news": [
+    { "date": "2026-12-15", "title_ru": "Релеи переехали на новый VPS 82.24.145.109", "title_en": "Relays moved to new VPS 82.24.145.109", "url": "https://t.me/nok01101" },
+    { "date": "2026-12-01", "title_ru": "Умный VRAM-профиль NVIDIA в один клик", "title_en": "One-click smart NVIDIA VRAM profile", "url": "https://t.me/nok01101" }
+  ]
+}

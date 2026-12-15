@@ -32,6 +32,12 @@ public sealed class LauncherPrefs
 
     /// <summary>Неоновое свечение за курсором включено (тумблер в настройках ⚙).</summary>
     public bool CursorGlowEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Зафиксированная игроком версия сборки: runnerId ('larpcity'/'vodka') → тег GitHub-релиза.
+    /// Отсутствует ключ = авто: лаунчер всегда берёт самую свежую версию.
+    /// </summary>
+    public Dictionary<string, string>? SelectedVersions { get; set; }
 }
 
 /// <summary>Хранилище prefs: JSON-файл; отсутствующий/битый файл → дефолтные prefs (лаунчер не падает).</summary>
