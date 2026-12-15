@@ -90,6 +90,7 @@ public static class UiText
         // ── Скачивание сборки (прогресс, версия, отмена) ──
         ["download.resolving"] = ("Определение последнего релиза {0}…", "Resolving latest {0} release…"),
         ["download.resolving_version"] = ("Определение сборки {0} {1}…", "Resolving build {0} {1}…"),
+        ["download.extracting"] = ("Распаковка архива…", "Extracting archive…"),
         ["version.latest_suffix"] = ("(Latest)", "(Latest)"),
         ["download.status"] = ("Скачивание {0} {1}: {2}% ({3} / {4} МБ)", "Downloading {0} {1}: {2}% ({3} / {4} MB)"),
         ["download.done"] = ("Сборка {0} {1} установлена.", "Build {0} {1} installed."),
@@ -107,11 +108,15 @@ public static class UiText
         // ── Toast-кнопки подтверждения ──
         ["toast.yes"] = ("Да", "Yes"),
         ["toast.no"] = ("Нет", "No"),
+        ["toast.install_ok"] = ("{0} {1} установлен и распакован — папка открыта в Проводнике.",
+            "{0} {1} installed and extracted — folder opened in Explorer."),
 
         // ── Диалоги ──
         ["dialog.pick_game_folder"] = ("Укажи папку с игрой", "Select the game folder"),
         ["dialog.pick_build_folder"] = ("Укажи папку с готовой сборкой (LarpCity или Vodka)",
             "Select a folder with an installed build (LarpCity or Vodka)"),
+        ["dialog.pick_download_folder"] = ("Выбери папку для скачивания сборки",
+            "Choose a folder to download the build to"),
         ["coop.no_files"] = ("локальные Co-Op файлы не найдены", "local Co-Op files not found"),
 
         // ── Карточка 3: профиль ──

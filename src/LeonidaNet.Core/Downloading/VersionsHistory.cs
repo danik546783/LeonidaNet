@@ -74,6 +74,17 @@ public sealed class VersionsHistoryStore
 {
     public const string FileName = "versions_history.json";
 
+    /// <summary>
+    /// Стартовый список проверенных рабочих версий: даже при первом запуске (без сети и без
+    /// локальной истории) игроку сразу есть несколько версий на выбор в выпадающем списке.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string[]> BuiltInVersions { get; } =
+        new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["larpcity"] = ["v1.3.1", "v1.3.0", "v1.2.4"],
+            ["vodka"] = ["v0.7.1", "v0.5.5"],
+        };
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private static readonly JsonSerializerOptions ReadOptions = new()
     {
@@ -96,20 +107,47 @@ public sealed class VersionsHistoryStore
         return new VersionsHistoryStore(Path.Combine(baseDir, "LeonidaNet"));
     }
 
-    /// <summary>runnerId → список версий. Битый/отсутствующий файл → пустая история.</summary>
+    /// <summary>
+    /// runnerId → список версий. Битый/отсутствующий файл → стартовый список BuiltInVersions.
+    /// Встроенные дефолтные версии добавляются в конец истории (без дублей по тегу).
+    /// </summary>
     public Dictionary<string, List<VersionEntry>> Load()
     {
+        Dictionary<string, List<VersionEntry>> history;
         try
         {
             if (!File.Exists(_filePath))
-                return new(StringComparer.OrdinalIgnoreCase);
-            var parsed = JsonSerializer.Deserialize<Dictionary<string, List<VersionEntry>>>(
-                File.ReadAllText(_filePath), ReadOptions);
-            return parsed ?? new(StringComparer.OrdinalIgnoreCase);
+                history = new(StringComparer.OrdinalIgnoreCase);
+            else
+                history = JsonSerializer.Deserialize<Dictionary<string, List<VersionEntry>>>(
+                    File.ReadAllText(_filePath), ReadOptions) ?? new(StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
-            return new(StringComparer.OrdinalIgnoreCase);
+            history = new(StringComparer.OrdinalIgnoreCase); // битый файл — начинаем со стартового списка
+        }
+
+        ApplyBuiltInDefaults(history);
+        return history;
+    }
+
+    /// <summary>Дописать встроенные проверенные версии в историю (регистронезависимый дедуп по тегу).</summary>
+    private static void ApplyBuiltInDefaults(Dictionary<string, List<VersionEntry>> history)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        foreach ((string runnerId, string[] tags) in BuiltInVersions)
+        {
+            if (!history.TryGetValue(runnerId, out List<VersionEntry>? entries))
+            {
+                entries = [];
+                history[runnerId] = entries;
+            }
+            foreach (string tag in tags)
+            {
+                if (entries.Any(e => string.Equals(e.TagName, tag, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                entries.Add(new VersionEntry { TagName = tag, Name = tag });
+            }
         }
     }
 

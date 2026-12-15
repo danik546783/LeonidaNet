@@ -540,21 +540,25 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- ═══ Ambient Cursor Glow (§4): крупное размытое неоновое пятно 500×500 за курсором.
-                 Lower-слой фона: IsHitTestVisible=False, следует за PreviewMouseMove (MainWindow.xaml.cs). ═══ -->
+            <!-- ═══ Ambient Cursor Glow (§4): неоновое пятно 500×500 за курсором.
+                 Без BlurEffect (размытие на CPU давало лаги движения): затухание — 5 плавных
+                 стопов аппаратного RadialGradientBrush, позиция — TranslateTransform напрямую
+                 в PreviewMouseMove (MainWindow.xaml.cs). ═══ -->
             <Canvas x:Name="GlowLayer" Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False"
                     ClipToBounds="True" Panel.ZIndex="0" Margin="0" Background="{x:Null}">
-                <Ellipse x:Name="CursorGlow" Width="500" Height="500" Opacity="0.55">
+                <Ellipse x:Name="CursorGlow" Width="500" Height="500" Opacity="0.65">
                     <Ellipse.Fill>
                         <RadialGradientBrush GradientOrigin="0.5,0.5" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
-                            <GradientStop Color="#26FF2A85" Offset="0" />
-                            <GradientStop Color="#1400F0FF" Offset="0.55" />
+                            <GradientStop Color="#2EFF2A85" Offset="0" />
+                            <GradientStop Color="#22B03FC8" Offset="0.35" />
+                            <GradientStop Color="#1800F0FF" Offset="0.55" />
+                            <GradientStop Color="#0A00C8FF" Offset="0.8" />
                             <GradientStop Color="#00000000" Offset="1" />
                         </RadialGradientBrush>
                     </Ellipse.Fill>
-                    <Ellipse.Effect>
-                        <BlurEffect Radius="85" />
-                    </Ellipse.Effect>
+                    <Ellipse.RenderTransform>
+                        <TranslateTransform x:Name="CursorGlowTransform" />
+                    </Ellipse.RenderTransform>
                 </Ellipse>
             </Canvas>
 

@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -839,7 +840,8 @@ public partial class MainWindow : Window
         string folder = GameFolderBox.Text;
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
         {
-            StatusText.Text = T("status.need_folder");
+            // Папка игры не выбрана — скачивание само запросит папку назначения (prefs.json → BuildFolder).
+            _ = StartRunnerDownloadAsync();
             return;
         }
         UpdateStatusPills();
@@ -883,12 +885,11 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task StartRunnerDownloadAsync()
     {
-        string folder = GameFolderBox.Text;
-        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-        {
-            StatusText.Text = T("status.need_folder");
+        // Папка назначения: активная папка игры, если выбрана; иначе — диалог выбора
+        // (последний выбор запоминается в prefs.json → BuildFolder).
+        string? folder = ResolveDownloadFolder();
+        if (folder is null)
             return;
-        }
 
         bool vodka = RunnerVodkaCard.IsChecked == true;
         string runnerName = vodka ? "Vodka" : "LarpCity";
@@ -944,9 +945,24 @@ public partial class MainWindow : Window
             var downloader = new BuildDownloader(_http);
             await downloader.DownloadAsync(asset, destination, null, progress, _downloadCts.Token);
 
+            // Авто-распаковка сразу после загрузки .zip: «Распаковка архива…» →
+            // ExtractToDirectory(с перезаписью) в папку назначения → zip удаляется.
+            DownloadStatusText.Text = T("download.extracting");
+            DownloadProgressFill.Width = DownloadProgressBar.ActualWidth; // полоса на 100%
+            await Task.Run(() =>
+            {
+                _downloadCts!.Token.ThrowIfCancellationRequested();
+                ZipFile.ExtractToDirectory(destination, folder, overwriteFiles: true);
+            }, _downloadCts.Token);
+            File.Delete(destination);
+
+            // Привязка распакованной папки как активной сборки + открытие в Проводнике + зелёный Toast.
+            SetGameFolder(folder);
             DownloadPanel.Visibility = Visibility.Collapsed;
             UpdateStatusPills();
             StatusText.Text = F("download.done", runnerName, release.TagName);
+            OpenFolderInExplorer(folder);
+            ShowToast(F("toast.install_ok", runnerName, release.TagName), isError: false);
         }
         catch (OperationCanceledException)
         {
@@ -1005,12 +1021,7 @@ public partial class MainWindow : Window
     {
         if (_downloading)
             return;
-        string folder = GameFolderBox.Text;
-        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-        {
-            StatusText.Text = T("status.need_folder");
-            return;
-        }
+        // Папка может быть не выбрана — StartRunnerDownloadAsync откроет диалог выбора папки назначения.
         _ = StartRunnerDownloadAsync();
     }
 
@@ -1078,6 +1089,12 @@ public partial class MainWindow : Window
             StatusText.Text = T("status.need_folder_short");
             return;
         }
+        OpenFolderInExplorer(folder);
+    }
+
+    /// <summary>Открыть папку в Проводнике Windows (после установки сборки / кнопка «📂»).</summary>
+    private static void OpenFolderInExplorer(string folder)
+    {
         try
         {
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
@@ -1086,6 +1103,34 @@ public partial class MainWindow : Window
         {
             // Проводник недоступен — не роняем лаунчер.
         }
+    }
+
+    /// <summary>
+    /// Папка назначения сборки: активная папка игры, если выбрана; иначе — диалог выбора папки.
+    /// Последний выбранный путь запоминается в prefs.json → BuildFolder и становится
+    /// стартовым каталогом следующего диалога. Отмена диалога → null (скачивание не стартует).
+    /// </summary>
+    private string? ResolveDownloadFolder()
+    {
+        string current = GameFolderBox.Text;
+        if (!string.IsNullOrWhiteSpace(current) && Directory.Exists(current))
+            return current;
+
+        var prefs = _prefs.Load();
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = T("dialog.pick_download_folder"),
+            InitialDirectory = Directory.Exists(prefs.BuildFolder) ? prefs.BuildFolder : null,
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            StatusText.Text = T("status.need_folder");
+            return null;
+        }
+
+        prefs.BuildFolder = dialog.FolderName; // запоминаем папку назначения между запусками
+        _prefs.Save(prefs);
+        return dialog.FolderName;
     }
 
     private void VipButton_Click(object sender, RoutedEventArgs e) => OpenUrl(DonateUrl);
@@ -1390,30 +1435,17 @@ public partial class MainWindow : Window
         CursorGlow.Visibility = GlowToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /// <summary>Неоновое пятно плавно следует за курсором (Canvas GlowLayer поверх фона).</summary>
+    /// <summary>
+    /// Неоновое пятно следует за курсором мгновенно: TranslateTransform обновляется напрямую
+    /// (аппаратный рендер на видеокарте — без CPU BlurEffect и без анимационных задержек).
+    /// </summary>
     private void OnPreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (CursorGlow.Visibility != Visibility.Visible)
             return;
         var pos = e.GetPosition(GlowLayer);
-        double targetLeft = pos.X - 250;
-        double targetTop = pos.Y - 250;
-
-        // Первый вызов: Canvas.Left/Top ещё не заданы (NaN) — ставим позицию мгновенно,
-        // иначе DoubleAnimation стартует с NaN и WPF роняет рендер.
-        if (double.IsNaN(Canvas.GetLeft(CursorGlow)) || double.IsNaN(Canvas.GetTop(CursorGlow)))
-        {
-            Canvas.SetLeft(CursorGlow, targetLeft);
-            Canvas.SetTop(CursorGlow, targetTop);
-            return;
-        }
-
-        CursorGlow.BeginAnimation(Canvas.LeftProperty,
-            new DoubleAnimation(targetLeft, TimeSpan.FromMilliseconds(220))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-        CursorGlow.BeginAnimation(Canvas.TopProperty,
-            new DoubleAnimation(targetTop, TimeSpan.FromMilliseconds(220))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        CursorGlowTransform.X = pos.X - 250; // эллипс 500×500 — центрируем по курсору
+        CursorGlowTransform.Y = pos.Y - 250;
     }
 
     // ---------- Мини-лента новостей (§4 п.3) ----------

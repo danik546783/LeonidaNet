@@ -38,6 +38,12 @@ public sealed class LauncherPrefs
     /// Отсутствует ключ = авто: лаунчер всегда берёт самую свежую версию.
     /// </summary>
     public Dictionary<string, string>? SelectedVersions { get; set; }
+
+    /// <summary>
+    /// Папка назначения для скачивания сборки: открывается диалогом при скачивании, если
+    /// папка игры ещё не выбрана. Запоминается между запусками — стартовый каталог диалога.
+    /// </summary>
+    public string? BuildFolder { get; set; }
 }
 
 /// <summary>Хранилище prefs: JSON-файл; отсутствующий/битый файл → дефолтные prefs (лаунчер не падает).</summary>
