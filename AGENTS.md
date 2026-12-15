@@ -36,6 +36,6 @@ You MUST NOT claim a task is complete until every applicable check below exits w
 5. **Evidence-Based Final Report (in Russian):** State exact test pass counts, binary build status, `manifest.json` target version, and confirm that no GitHub Release was published.
 
 ## Relay Infrastructure (VPS Migration, December 2026)
-- The three LeonidaNet relays (`27019`, `27020`, `27021`) now run on the dedicated Ubuntu VPS `169.40.37.158` (replaces the former Playit.gg tunnels).
-- Deployment bundle: `deploy_vps/` (`relay_monitor.py`, `leonidanet-relay@.service`, `setup.sh`). Upload to `root@169.40.37.158:/opt/leonidanet/` together with `menyoo-relay.exe`, then run `bash setup.sh` (idempotent; systemd instances run 24/7 on `0.0.0.0`).
-- Launcher defaults live in `game.py` (`DEFAULT_RELAYS`, `HOST`) and `manifest.json` (`relays`); both point at `169.40.37.158:27019-27021`. Keep `launcher_version` at `v2.0.0` until `v3.1.0` is finalized.
+- The three LeonidaNet relays (`27019`, `27020`, `27021`) now run on the dedicated Ubuntu VPS `82.24.145.109` (replaces the former Playit.gg tunnels and the short-lived `169.40.37.158`, which is decommissioned).
+- Deployment bundle: `deploy_vps/` (`relay_monitor.py`, `leonidanet-relay@.service`, `setup.sh`). Upload to `root@82.24.145.109:/opt/leonidanet/` together with `menyoo-relay.exe`, then run `bash setup.sh` (idempotent; systemd instances run 24/7 on `0.0.0.0`). `menyoo-server` additionally listens on UDP `27025`.
+- Launcher defaults live in `manifest.json` (`relays`) and the `GetRelayEndpoints` fallback in `src/LeonidaNet.Launcher/MainWindow.xaml.cs`; both point at `82.24.145.109:27019-27021`. Keep `launcher_version` at `v2.0.0` until `v3.1.0` is finalized.

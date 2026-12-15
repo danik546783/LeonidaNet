@@ -9,11 +9,14 @@
 
 > Правило (из конца документа): при завершении пункта отмечать ✅ и приступать к следующему.
 > Пункты, требующие запущенного сервера/VPS, пока пропускаются и остаются ⬜ «не сделано».
-> Обновлено: 14.12.2026.
+> Обновлено: 15.12.2026.
 
-- ⬜ **Фаза 1 — Сервер 24/7 на VPS (§2) — НЕ СДЕЛАНО (пропущено: сервер не запущен).**
-  Включает: базовая оптимизация VPS (swap/ufw/fail2ban), menyoo-relay 27019–27021, menyoo-server 27025,
-  наблюдаемость, бэкапы SQLite. Возврат к фазе — когда сервер будет снова запущен.
+- ✅ **Фаза 1 — Сервер 24/7 на VPS (§2) — ЗАВЕРШЕНА (15.12.2026):**
+  VPS `82.24.145.109` (Ubuntu, `/opt/leonidanet/`): menyoo-relay v4.1.1 (MYRL v1) на 27019–27021 (systemd `leonidanet-relay@`, active, NRestarts=0),
+  `leonida-relay-monitor` (MYRL PING-проба каждые 2с + авто-рестарт), menyoo-server на UDP 27025;
+  базовая оптимизация: swap 2 ГБ (`/swapfile` + fstab), ufw (22 LIMIT; 27019–27021 + 27025 ALLOW), fail2ban (jail sshd active);
+  внешняя UDP-проба с Windows: PONG на всех 3 релеях, RTT 121–123 мс (`tools/probe_relay.py`); деплой: `tools/deploy_vps.ps1` (чанки через ssh).
+  ⬜ Бэкапы SQLite — отложены.
 - ✅ **Фаза 2 — Лаунчер «в 3 кнопки» (§3) — ЗАВЕРШЕНА (локальная часть, 14.12.2026):**
   - ✅ 3.0 Каркас решения C# .NET 8 + WPF (sln + Core + Launcher + xUnit) + manifest-парсер — готов (26/26 тестов, 14.12.2026)
   - ✅ 3.0.1 Загрузчик сборок: GitHub Releases API (releases/latest → fallback releases?per_page=20 + фильтр стабильных), AssetPicker (точное имя/glob), Sha256Sums-парсер, BuildDownloader (HTTPS-only, temp-файл + SHA-256-сверка, карантин при несовпадении) — готов, 62/62 тестов (14.12.2026)
@@ -53,7 +56,7 @@
   ],
   "addon": { "repo": "danik546783/LeonidaNet-Addon", "asset": "LeonidaNet_Addon.dll" },
   "clean_save": { "repo": "danik546783/LeonidaNet", "asset": "jason_house_save.zip", "sha256": "<фикс>" },
-  "relays": [ { "host": "<наш VPS>", "port": 27019 }, { "host": "<наш VPS>", "port": 27020 } ],
+  "relays": [ { "host": "82.24.145.109", "port": 27019 }, { "host": "82.24.145.109", "port": 27020 } ],
   "telegram_url": "...", "donate_url": "..."
 }
 ```

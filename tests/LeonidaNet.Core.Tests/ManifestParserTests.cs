@@ -18,9 +18,9 @@ public class ManifestParserTests
   "addon": { "repo": "danik546783/LeonidaNet-Addon", "asset": "LeonidaNet_Addon.dll" },
   "clean_save": { "repo": "danik546783/LeonidaNet", "asset": "jason_house_save.zip", "sha256": "<фикс>" },
   "relays": [
-    { "host": "169.40.37.158", "port": 27019 },
-    { "host": "169.40.37.158", "port": 27020 },
-    { "host": "169.40.37.158", "port": 27021 }
+    { "host": "82.24.145.109", "port": 27019 },
+    { "host": "82.24.145.109", "port": 27020 },
+    { "host": "82.24.145.109", "port": 27021 }
   ],
   "telegram_url": "https://t.me/nok01101",
   "donate_url": "https://www.donationalerts.com/r/djkidxd"
@@ -54,9 +54,9 @@ public class ManifestParserTests
         var m = ManifestParser.Parse(ValidManifestJson);
 
         Assert.Equal(3, m.Relays.Count);
-        Assert.All(m.Relays, r => Assert.Equal("169.40.37.158", r.Host));
+        Assert.All(m.Relays, r => Assert.Equal("82.24.145.109", r.Host));
         Assert.Equal(new[] { 27019, 27020, 27021 }, m.Relays.Select(r => r.Port));
-        Assert.Equal("169.40.37.158:27019", m.Relays[0].ToString());
+        Assert.Equal("82.24.145.109:27019", m.Relays[0].ToString());
     }
 
     [Fact]

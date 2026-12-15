@@ -302,7 +302,7 @@ public class ManifestNewsTests
       "runners": [{ "id": "vodka", "repo": "skuza-oss/vodka", "platforms": ["nvidia"] }],
       "addon": { "repo": "danik546783/LeonidaNet-Addon", "asset": "a.dll" },
       "clean_save": { "repo": "danik546783/LeonidaNet", "asset": "s.zip" },
-      "relays": [{ "host": "169.40.37.158", "port": 27019 }],
+      "relays": [{ "host": "82.24.145.109", "port": 27019 }],
       "telegram_url": "https://t.me/nok01101",
       "donate_url": "https://www.donationalerts.com/r/djkidxd"
     }

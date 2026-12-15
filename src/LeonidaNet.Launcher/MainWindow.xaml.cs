@@ -191,7 +191,7 @@ public partial class MainWindow : Window
             return manifest.Relays.Select(r => (r.Host, r.Port)).ToList();
 
         // Fallback — дефолтные релеи (§ AGENTS.md).
-        return new[] { ("169.40.37.158", 27019), ("169.40.37.158", 27020), ("169.40.37.158", 27021) };
+        return new[] { ("82.24.145.109", 27019), ("82.24.145.109", 27020), ("82.24.145.109", 27021) };
     }
 
     private void StartRelayPolling()
