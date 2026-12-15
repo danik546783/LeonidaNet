@@ -39,16 +39,20 @@ public sealed record InstalledBuildReport(
 /// </summary>
 public static class InstalledBuildDetector
 {
-    /// <summary>Маркеры LarpCity (в порядке приоритета).</summary>
+    /// <summary>Маркеры LarpCity (в порядке приоритета): стандартный layout _LeonidaNet — первым.</summary>
     public static readonly string[] LarpCityMarkers =
     {
+        @"_LeonidaNet\LarpCity\bin\larp.exe",
+        @"_LeonidaNet\LarpCity\larp.exe",
         @"bin\larp.exe",
         "larp.exe",
     };
 
-    /// <summary>Маркеры Vodka (в порядке приоритета).</summary>
+    /// <summary>Маркеры Vodka (в порядке приоритета): стандартный layout _LeonidaNet — первым.</summary>
     public static readonly string[] VodkaMarkers =
     {
+        @"_LeonidaNet\Vodka\vodka.exe",
+        @"_LeonidaNet\Vodka\bin\vodka.exe",
         "vodka.exe",
         @"bin\vodka.exe",
     };

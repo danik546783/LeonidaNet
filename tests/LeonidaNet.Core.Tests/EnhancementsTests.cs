@@ -203,6 +203,35 @@ public class DirectLaunchSpecTests : IDisposable
         File.Delete(Path.Combine(_temp.Root, "bin", "larp.exe"));
         Assert.Equal(Path.Combine(_temp.Root, "vodka.exe"), DirectLaunchSpec.FindRunnerExe(_temp.Root));
     }
+
+    [Fact]
+    public void FindRunnerExeIn_LayoutLeonidaNetAndLegacy()
+    {
+        // Стандартный layout: <папка игры>\_LeonidaNet\Vodka\vodka.exe.
+        Directory.CreateDirectory(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka"));
+        File.WriteAllText(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka", "vodka.exe"), "x");
+        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka", "vodka.exe"),
+            DirectLaunchSpec.FindRunnerExeIn(_temp.Root, "vodka.exe"));
+
+        // bin\-вариант внутри _LeonidaNet\LarpCity.
+        Directory.CreateDirectory(Path.Combine(_temp.Root, "_LeonidaNet", "LarpCity", "bin"));
+        File.WriteAllText(Path.Combine(_temp.Root, "_LeonidaNet", "LarpCity", "bin", "larp.exe"), "x");
+        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "LarpCity", "bin", "larp.exe"),
+            DirectLaunchSpec.FindRunnerExeIn(_temp.Root, "larp.exe"));
+
+        // Legacy (без _LeonidaNet): раннер в корне папки игры.
+        Directory.Delete(Path.Combine(_temp.Root, "_LeonidaNet"), recursive: true);
+        File.WriteAllText(Path.Combine(_temp.Root, "vodka.exe"), "x");
+        Assert.Equal(Path.Combine(_temp.Root, "vodka.exe"),
+            DirectLaunchSpec.FindRunnerExeIn(_temp.Root, "vodka.exe"));
+
+        // Нет раннера → null (лаунчер покажет «сначала нажмите Скачать»).
+        Assert.Null(DirectLaunchSpec.FindRunnerExeIn(_temp.Root, "sixmoon.exe"));
+
+        // GetBuildDir: <папка игры>\_LeonidaNet\{Vodka,LarpCity}.
+        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka"), DirectLaunchSpec.GetBuildDir(_temp.Root, true));
+        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "LarpCity"), DirectLaunchSpec.GetBuildDir(_temp.Root, false));
+    }
 }
 
 /// <summary>§3: проверка места на диске перед скачиванием (DriveInfo).</summary>
@@ -353,16 +382,16 @@ public class PrefsEnhancementsTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     [Fact]
-    public void Defaults_FirstRunTrue_GlowOn_ConsoleAuto()
+    public void Defaults_FirstRunTrue_RunAfterInstallOff_ConsoleAuto()
     {
         var prefs = new PrefsStore(_temp.Root).Load();
         Assert.True(prefs.FirstRun);
-        Assert.True(prefs.CursorGlowEnabled);
+        Assert.False(prefs.RunAfterInstall); // «Запустить после установки» — по умолчанию ВЫКЛ.
         Assert.Null(prefs.ConsoleProfile);
     }
 
     [Fact]
-    public void RoundTrip_ConsoleProfile_FirstRun_Glow()
+    public void RoundTrip_ConsoleProfile_FirstRun_RunAfterInstall()
     {
         var store = new PrefsStore(_temp.Root);
         store.Save(new LauncherPrefs
@@ -370,13 +399,13 @@ public class PrefsEnhancementsTests : IDisposable
             Nickname = "danik",
             ConsoleProfile = "series-x",
             FirstRun = false,
-            CursorGlowEnabled = false,
+            RunAfterInstall = true,
         });
 
         var loaded = store.Load();
         Assert.Equal("series-x", loaded.ConsoleProfile);
         Assert.False(loaded.FirstRun);
-        Assert.False(loaded.CursorGlowEnabled);
+        Assert.True(loaded.RunAfterInstall);
     }
 
     [Fact]

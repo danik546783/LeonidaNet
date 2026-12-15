@@ -540,28 +540,6 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- ═══ Ambient Cursor Glow (§4): неоновое пятно 500×500 за курсором.
-                 Без BlurEffect (размытие на CPU давало лаги движения): затухание — 5 плавных
-                 стопов аппаратного RadialGradientBrush, позиция — TranslateTransform напрямую
-                 в PreviewMouseMove (MainWindow.xaml.cs). ═══ -->
-            <Canvas x:Name="GlowLayer" Grid.Row="0" Grid.RowSpan="2" IsHitTestVisible="False"
-                    ClipToBounds="True" Panel.ZIndex="0" Margin="0" Background="{x:Null}">
-                <Ellipse x:Name="CursorGlow" Width="500" Height="500" Opacity="0.65">
-                    <Ellipse.Fill>
-                        <RadialGradientBrush GradientOrigin="0.5,0.5" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
-                            <GradientStop Color="#2EFF2A85" Offset="0" />
-                            <GradientStop Color="#22B03FC8" Offset="0.35" />
-                            <GradientStop Color="#1800F0FF" Offset="0.55" />
-                            <GradientStop Color="#0A00C8FF" Offset="0.8" />
-                            <GradientStop Color="#00000000" Offset="1" />
-                        </RadialGradientBrush>
-                    </Ellipse.Fill>
-                    <Ellipse.RenderTransform>
-                        <TranslateTransform x:Name="CursorGlowTransform" />
-                    </Ellipse.RenderTransform>
-                </Ellipse>
-            </Canvas>
-
             <!-- ═══ Топбар (§2): логотип, статус сервера, DEV, кнопки окна ═══ -->
             <Border Grid.Row="0" Background="#E60D0C16" CornerRadius="14,14,0,0"
                     BorderBrush="{StaticResource GlassEdge}" BorderThickness="0,0,0,1">
@@ -610,10 +588,6 @@
                             <TextBlock Text="DEV" FontSize="11" FontWeight="Bold"
                                        Foreground="{StaticResource AmberGold}" />
                         </Border>
-                        <!-- Настройки ⚙: тумблер Ambient Cursor Glow (§4 п.1). Popup живёт в корне окна
-                             (SettingsPopup), открывается по клику (WPF: у Button нет Flyout). -->
-                        <Button x:Name="SettingsButton" Content="⚙" Style="{StaticResource TitleBarButton}"
-                                Click="SettingsButton_Click" Margin="0,0,4,0" />
                         <Button x:Name="MinimizeButton" Style="{StaticResource TitleBarButton}"
                                 Content="—" Click="MinimizeButton_Click" />
                         <Button x:Name="CloseButton" Style="{StaticResource TitleBarButton}"
@@ -821,6 +795,14 @@
                                       IsChecked="True" Margin="0,12,0,0"
                                       Content="Авто-установка чистого сейва (без тюрьмы)" />
 
+                            <!-- Toggle: запустить игру сразу после установки сборки (по умолчанию ВЫКЛ,
+                                 состояние в prefs.json → RunAfterInstall) -->
+                            <CheckBox x:Name="RunAfterInstallToggle" Style="{StaticResource NeonToggle}"
+                                      IsChecked="False" Margin="0,8,0,0"
+                                      Checked="RunAfterInstallToggle_Changed"
+                                      Unchecked="RunAfterInstallToggle_Changed"
+                                      Content="Запустить после установки" />
+
                             <!-- Кнопка привязки уже установленной сборки (LarpCity/Vodka, без .zip) -->
                             <Button x:Name="PickBuildFolderButton" Style="{StaticResource GlassSmallButton}"
                                     Height="36" Margin="0,12,0,0"
@@ -872,7 +854,7 @@
                         </Grid.ColumnDefinitions>
                         <Button x:Name="PlayButton" Grid.Column="0" Content="▶  ИГРАТЬ" Click="PlayButton_Click"
                                 Style="{StaticResource CtaPinkButton}" Margin="0,0,10,0" />
-                        <Button x:Name="UpdateButton" Grid.Column="1" Content="↻  Обновить" Click="UpdateButton_Click"
+                        <Button x:Name="UpdateButton" Grid.Column="1" Content="⬇  Скачать" Click="UpdateButton_Click"
                                 Style="{StaticResource GlassActionButton}" Margin="0,0,10,0" Padding="14,0"
                                 BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}" />
                         <Button x:Name="RepairButton" Grid.Column="2" Content="🛠  Починить" Click="RepairButton_Click"
@@ -1054,18 +1036,6 @@
                     </StackPanel>
                 </Border>
             </Grid>
-
-            <!-- Popup настроек ⚙: тумблер Ambient Cursor Glow (StaysOpen=False — гаснет по клику вне). -->
-            <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}"
-                   Placement="Bottom" StaysOpen="False" AllowsTransparency="True" HorizontalOffset="-120">
-                <Border Background="#F2161426" BorderBrush="{StaticResource FocusEdge}"
-                        BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,4,0,0">
-                    <CheckBox x:Name="GlowToggle" Style="{StaticResource NeonToggle}"
-                              IsChecked="True" Checked="GlowToggle_Changed"
-                              Unchecked="GlowToggle_Changed"
-                              Content="Неоновое свечение за курсором" />
-                </Border>
-            </Popup>
 
             <!-- Toast-хост: неоновые уведомления поверх всего окна (низ, по центру).
                  Плашки строятся в code-behind (ShowToast), автоскрытие 3.5s. -->

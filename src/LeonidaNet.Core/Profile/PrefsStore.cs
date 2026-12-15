@@ -30,8 +30,8 @@ public sealed class LauncherPrefs
     /// <summary>Первый запуск ещё не пройден (onboarding-оверлей показывается один раз).</summary>
     public bool FirstRun { get; set; } = true;
 
-    /// <summary>Неоновое свечение за курсором включено (тумблер в настройках ⚙).</summary>
-    public bool CursorGlowEnabled { get; set; } = true;
+    /// <summary>Запускать игру сразу после установки сборки (тумблер «Запустить после установки»; по умолчанию ВЫКЛ).</summary>
+    public bool RunAfterInstall { get; set; }
 
     /// <summary>
     /// Зафиксированная игроком версия сборки: runnerId ('larpcity'/'vodka') → тег GitHub-релиза.

@@ -140,6 +140,39 @@ public class InstalledBuildDetectorTests
     }
 
     [Fact]
+    public void Detect_LeonidaNetLayout_VodkaFirst()
+    {
+        // Стандартный layout: <папка игры>\_LeonidaNet\Vodka\vodka.exe.
+        var probe = new FakeGameFolderProbe()
+            .AddDirectory(@"C:\Games\GTA6")
+            .AddDirectory(@"C:\Games\GTA6\_LeonidaNet")
+            .AddDirectory(@"C:\Games\GTA6\_LeonidaNet\Vodka")
+            .AddFile(@"C:\Games\GTA6\_LeonidaNet\Vodka\vodka.exe");
+
+        InstalledBuildReport report = InstalledBuildDetector.Detect(@"C:\Games\GTA6", probe);
+
+        Assert.True(report.IsReady);
+        Assert.Equal(InstalledBuildKind.Vodka, report.Kind);
+        Assert.Equal(@"C:\Games\GTA6\_LeonidaNet\Vodka\vodka.exe", report.ExePath);
+    }
+
+    [Fact]
+    public void Detect_LeonidaNetLayout_LarpCityBin()
+    {
+        var probe = new FakeGameFolderProbe()
+            .AddDirectory(@"C:\Games\GTA6")
+            .AddDirectory(@"C:\Games\GTA6\_LeonidaNet")
+            .AddDirectory(@"C:\Games\GTA6\_LeonidaNet\LarpCity")
+            .AddDirectory(@"C:\Games\GTA6\_LeonidaNet\LarpCity\bin")
+            .AddFile(@"C:\Games\GTA6\_LeonidaNet\LarpCity\bin\larp.exe");
+
+        InstalledBuildReport report = InstalledBuildDetector.Detect(@"C:\Games\GTA6", probe);
+
+        Assert.True(report.IsReady);
+        Assert.Equal(InstalledBuildKind.LarpCity, report.Kind);
+    }
+
+    [Fact]
     public void Detect_NullFolder_Throws()
     {
         Assert.ThrowsAny<ArgumentException>(() => InstalledBuildDetector.Detect("  "));

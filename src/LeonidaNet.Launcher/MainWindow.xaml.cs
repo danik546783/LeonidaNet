@@ -86,7 +86,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
-        // _prefs ДО InitializeComponent: Checked/Unchecked у GlowToggle срабатывают уже при загрузке XAML.
+        // _prefs ДО InitializeComponent: Checked/Unchecked у RunAfterInstallToggle срабатывают уже при загрузке XAML.
         _prefs = PrefsStore.CreateDefault();
         InitializeComponent();
         _dev = DevModeConfig.LoadFromFile(AppContext.BaseDirectory);
@@ -113,10 +113,8 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(prefs.Nickname))
             NicknameBox.Text = prefs.Nickname;
 
-        // Ambient Cursor Glow (§4 п.1): тумблер в настройках ⚙, состояние в prefs.json.
-        GlowToggle.IsChecked = prefs.CursorGlowEnabled;
-        ApplyCursorGlow();
-        PreviewMouseMove += OnPreviewMouseMove; // плавно ведём неоновое пятно за курсором
+        // Тумблер «Запустить после установки» (по умолчанию ВЫКЛ): состояние из prefs.json.
+        RunAfterInstallToggle.IsChecked = prefs.RunAfterInstall;
 
         // [CREATOR] (§4 п.2): creator.key рядом с .exe → бейдж + вкладка «Эксклюзив».
         _isCreator = File.Exists(Path.Combine(AppContext.BaseDirectory, "creator.key"));
@@ -314,7 +312,7 @@ public partial class MainWindow : Window
 
         // Action dock + статус.
         PlayButton.Content = T("btn.play");
-        UpdateButton.Content = T("btn.update");
+        UpdateUpdateButton();
         RepairButton.Content = T("btn.repair");
         CancelDownloadButton.Content = T("btn.cancel_download");
 
@@ -339,11 +337,11 @@ public partial class MainWindow : Window
         CrashLogButton.Content = T("btn.crash_log");
         NewsCard.ToolTip = T("card.news");
 
-        // VRAM-профиль + профиль консоли + ОЗУ-подсказка + настройки ⚙.
+        // VRAM-профиль + профиль консоли + ОЗУ-подсказка + тумблер запуска после установки.
         ConsoleProfileLabel.Text = T("label.console_profile");
         LowRamHint.Text = T("hint.low_ram");
-        SettingsButton.ToolTip = T("settings.glow");
-        GlowToggle.Content = T("settings.glow");
+        RunAfterInstallToggle.Content = T("toggle.run_after_install");
+        RunAfterInstallToggle.ToolTip = T("tooltip.run_after_install");
         ApplyVramProfileButton();
 
         UpdateGpuText();
@@ -688,6 +686,9 @@ public partial class MainWindow : Window
 
         // Пилюля «Сборка готова» — зелёный статус при найденной LarpCity/Vodka-структуре.
         PillBuildText.Text = buildExe ? T("pill.build_ready") : T("pill.build");
+
+        // Кнопка «⬇ Скачать» / «✔ Скачано» следует за наличием сборки.
+        UpdateUpdateButton();
     }
 
     private void SetPill(TextBlock icon, bool ok)
@@ -834,30 +835,21 @@ public partial class MainWindow : Window
 
     private void UpdateButton_Click(object sender, RoutedEventArgs e)
     {
-        // Проверка файлов папки игры + обновление статус-пилюль; при нехватке — скачивание сборки.
+        // «⬇ Скачать»: сборка уже установлена → просто обновляем пилюли; иначе — скачивание.
         if (_downloading)
             return;
         string folder = GameFolderBox.Text;
-        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        if (!string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder))
         {
-            // Папка игры не выбрана — скачивание само запросит папку назначения (prefs.json → BuildFolder).
-            _ = StartRunnerDownloadAsync();
-            return;
+            UpdateStatusPills();
+            InstalledBuildReport report = InstalledBuildDetector.Detect(folder);
+            if (report.IsReady)
+            {
+                StatusText.Text = F("status.build_detected",
+                    report.Kind == InstalledBuildKind.LarpCity ? "LarpCity" : "Vodka");
+                return;
+            }
         }
-        UpdateStatusPills();
-        var missing = new List<string>();
-        if (!File.Exists(Path.Combine(folder, "game_scarlett_master.exe"))
-            && !File.Exists(Path.Combine(folder, "bin", "larp.exe"))
-            && !File.Exists(Path.Combine(folder, "vodka.exe")))
-            missing.Add("exe");
-        if (!File.Exists(Path.Combine(folder, "dxgi.dll"))) missing.Add("dxgi.dll");
-        if (!File.Exists(Path.Combine(folder, "version.dll"))) missing.Add("version.dll");
-        if (missing.Count == 0)
-        {
-            StatusText.Text = T("status.files_ok");
-            return;
-        }
-        StatusText.Text = F("status.files_missing", string.Join(", ", missing));
         _ = StartRunnerDownloadAsync();
     }
 
@@ -939,22 +931,33 @@ public partial class MainWindow : Window
             var (release, asset) = await resolver.ResolveAssetAsync(
                 runner.Repo, pattern, _downloadCts.Token, selectedTag);
 
-            string destination = Path.Combine(folder, asset.Name);
+            // Изоляция скачанного: сборка живёт в <папка игры>\_LeonidaNet\{Vodka,LarpCity}\,
+            // а не в корне папки игры (корень — только файлы самой игры и Co-Op-прослойка).
+            string buildRoot = DirectLaunchSpec.GetBuildDir(folder, vodka);
+            Directory.CreateDirectory(buildRoot);
+
+            string destination = Path.Combine(buildRoot, asset.Name);
             var progress = new Progress<long>(bytes =>
                 UpdateDownloadProgress(bytes, asset.Size, runnerName, release.TagName));
             var downloader = new BuildDownloader(_http);
             await downloader.DownloadAsync(asset, destination, null, progress, _downloadCts.Token);
 
             // Авто-распаковка сразу после загрузки .zip: «Распаковка архива…» →
-            // ExtractToDirectory(с перезаписью) в папку назначения → zip удаляется.
+            // ExtractToDirectory(с перезаписью) в _LeonidaNet\<сборка> → zip удаляется.
             DownloadStatusText.Text = T("download.extracting");
             DownloadProgressFill.Width = DownloadProgressBar.ActualWidth; // полоса на 100%
             await Task.Run(() =>
             {
                 _downloadCts!.Token.ThrowIfCancellationRequested();
-                ZipFile.ExtractToDirectory(destination, folder, overwriteFiles: true);
+                ZipFile.ExtractToDirectory(destination, buildRoot, overwriteFiles: true);
             }, _downloadCts.Token);
             File.Delete(destination);
+
+            // Co-Op прослойка (install_mode.txt + локальные файлы мода) — в КОРЕНЬ папки игры:
+            // vodka.exe хостит игру из папки игры, поэтому dxgi.dll/version.dll/menyooConfig.ini
+            // должны лежать рядом с game_scarlett_master.exe, а не в подпапке сборки.
+            try { InstalledBuildApplier.ApplyCoop(folder, AppContext.BaseDirectory); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* не критично */ }
 
             // Привязка распакованной папки как активной сборки + открытие в Проводнике + зелёный Toast.
             SetGameFolder(folder);
@@ -963,6 +966,10 @@ public partial class MainWindow : Window
             StatusText.Text = F("download.done", runnerName, release.TagName);
             OpenFolderInExplorer(folder);
             ShowToast(F("toast.install_ok", runnerName, release.TagName), isError: false);
+
+            // Тумблер «Запустить после установки» (по умолчанию ВЫКЛ): авто-запуск сразу после установки.
+            if (RunAfterInstallToggle.IsChecked == true)
+                LaunchGame(folder);
         }
         catch (OperationCanceledException)
         {
@@ -1260,52 +1267,40 @@ public partial class MainWindow : Window
 
     private void LaunchGame(string folder)
     {
-        // Прямой запуск без чужих лаунчеров (§2): паттерн bin\launch.ps1 / larp.rs —
-        //   larp.exe|vodka.exe run "<папка>\game_scarlett_master.exe" --execute --console series-s|x -- -skipToIIS
-        // Профиль Series S/X берётся из prefs (переключатель в карточке) или авто по VRAM.
+        // Точный рецепт запуска (подтверждён наблюдением Win32_Process, 2026-12-15):
+        //   vodka.exe run "<папка игры>\game_scarlett_master.exe" --execute --console series-s|x -- -skipToIIS
+        // WorkingDirectory = папка игры: vodka.exe резолвит SDL3.dll, dlss\, fsr\, xess\ и *.rpf относительно неё.
+        // Жёсткое ограничение: голый game_scarlett_master.exe НИКОГДА не запускается без раннера.
         bool vodka = RunnerVodkaCard.IsChecked == true;
         string runnerName = vodka ? "Vodka" : "LarpCity";
+        string runnerExeName = vodka ? DirectLaunchSpec.VodkaExeName : DirectLaunchSpec.LarpExeName;
 
-        // Runner-exe (larp.exe / vodka.exe) в папке игры или в родительской папке сборки.
-        string? runnerExe = DirectLaunchSpec.FindRunnerExe(folder)
-            is string rp && rp.EndsWith(vodka ? DirectLaunchSpec.VodkaExeName : DirectLaunchSpec.LarpExeName, StringComparison.OrdinalIgnoreCase)
-                ? DirectLaunchSpec.FindRunnerExe(folder)
-                : DirectLaunchSpec.FindRunnerExe(Directory.GetParent(folder.TrimEnd('\\'))?.FullName ?? string.Empty);
+        // Раннер: сначала стандартный layout <папка игры>\_LeonidaNet\{Vodka,LarpCity}, затем legacy.
+        string? runnerExe = DirectLaunchSpec.FindRunnerExeIn(folder, runnerExeName);
 
         var prefs = _prefs.Load();
         var profile = DirectLaunchSpec.ResolveProfile(prefs.ConsoleProfile, _vramBytes);
         var spec = new DirectLaunchSpec(profile);
 
-        // 1) Прямой запуск через runner-exe с аргументами --console.
-        if (runnerExe is not null && File.Exists(Path.Combine(folder, DirectLaunchSpec.GameExeName)))
+        if (runnerExe is null || !File.Exists(Path.Combine(folder, DirectLaunchSpec.GameExeName)))
         {
-            var psi = new ProcessStartInfo(runnerExe)
-            {
-                WorkingDirectory = Path.GetDirectoryName(runnerExe) ?? folder,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            foreach (string arg in spec.BuildArguments(runnerExe, folder))
-                psi.ArgumentList.Add(arg);
-            Process.Start(psi);
-            StatusText.Text = F("status.launched", runnerName, runnerExe);
+            // Сборка не установлена (или нет exe игры) — подсказка вместо падения запуска.
+            string hint = T("toast.need_download");
+            StatusText.Text = hint;
+            ShowToast(hint, isError: true);
             return;
         }
 
-        // 2) Fallback — базовый exe игры (game_scarlett_master.exe) с теми же аргументами
-        //    (без 'run <exe>' — это синтаксис larp.exe; игре передаются --execute --console ...).
-        string gameExe = Path.Combine(folder, DirectLaunchSpec.GameExeName);
-        if (File.Exists(gameExe))
+        var psi = new ProcessStartInfo(runnerExe)
         {
-            var psi = new ProcessStartInfo(gameExe) { WorkingDirectory = folder, UseShellExecute = true };
-            foreach (string arg in spec.BuildArguments(gameExe, folder).Skip(2))
-                psi.ArgumentList.Add(arg);
-            Process.Start(psi);
-            StatusText.Text = F("status.launched", runnerName, gameExe);
-            return;
-        }
-
-        StatusText.Text = T("status.game_not_found");
+            WorkingDirectory = folder, // vodka резолвит игровые ассеты относительно папки игры
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (string arg in spec.BuildArguments(runnerExe, folder))
+            psi.ArgumentList.Add(arg);
+        Process.Start(psi);
+        StatusText.Text = F("status.launched", runnerName, runnerExe);
     }
 
     // ---------- VRAM-профиль NVIDIA: одна кнопка «nv-profile --mb <N>» (§1) ----------
@@ -1366,6 +1361,7 @@ public partial class MainWindow : Window
 
         foreach (string baseDir in new[]
         {
+            Path.Combine(folder, DirectLaunchSpec.LeonidaNetDirName, DirectLaunchSpec.LarpSubDir),
             folder,
             Directory.GetParent(folder.TrimEnd('\\'))?.FullName ?? string.Empty,
         })
@@ -1406,46 +1402,30 @@ public partial class MainWindow : Window
         ConsoleXButton.Foreground = (Brush)FindResource(isS ? "TextMuted" : "NeonCyan");
     }
 
-    // ---------- Ambient Cursor Glow (§4 п.1) + настройки ⚙ ----------
+    // ---------- «Запустить после установки» + состояние кнопки «⬇ Скачать» ----------
 
-    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    private void RunAfterInstallToggle_Changed(object sender, RoutedEventArgs e)
     {
-        // Toggle попапа настроек ⚙ (тумблер Ambient Cursor Glow).
-        SettingsPopup.IsOpen = !SettingsPopup.IsOpen;
-    }
-
-    private void GlowToggle_Changed(object sender, RoutedEventArgs e)
-    {
-        // XAML-инициализация: Checked/Unchecked срабатывают до инициализации _prefs в OnLoaded —
-        // guard: во время загрузки окна только применяем видимость, prefs не трогаем.
-        bool enabled = GlowToggle.IsChecked == true;
-        if (_prefs is null)
-        {
-            ApplyCursorGlow();
+        // Guard: Checked/Unchecked срабатывают ещё при загрузке XAML (до OnLoaded) —
+        // во время загрузки prefs не трогаем, состояние уже применено из prefs.json.
+        if (!IsLoaded)
             return;
-        }
         var prefs = _prefs.Load();
-        prefs.CursorGlowEnabled = enabled;
+        prefs.RunAfterInstall = RunAfterInstallToggle.IsChecked == true;
         _prefs.Save(prefs);
-        ApplyCursorGlow();
-    }
-
-    private void ApplyCursorGlow()
-    {
-        CursorGlow.Visibility = GlowToggle.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
-    /// Неоновое пятно следует за курсором мгновенно: TranslateTransform обновляется напрямую
-    /// (аппаратный рендер на видеокарте — без CPU BlurEffect и без анимационных задержек).
+    /// Кнопка скачивания: «⬇ Скачать» (сборки нет) / «✔ Скачано» (сборка на месте,
+    /// клик — повторное скачивание «↻ Обновить» во время загрузки).
     /// </summary>
-    private void OnPreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    private void UpdateUpdateButton()
     {
-        if (CursorGlow.Visibility != Visibility.Visible)
-            return;
-        var pos = e.GetPosition(GlowLayer);
-        CursorGlowTransform.X = pos.X - 250; // эллипс 500×500 — центрируем по курсору
-        CursorGlowTransform.Y = pos.Y - 250;
+        string folder = GameFolderBox.Text;
+        bool installed = !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder)
+            && InstalledBuildDetector.Detect(folder).IsReady;
+        UpdateButton.Content = T(installed ? "btn.downloaded" : "btn.download");
+        UpdateButton.ToolTip = T(installed ? "tooltip.re_download" : "tooltip.download");
     }
 
     // ---------- Мини-лента новостей (§4 п.3) ----------

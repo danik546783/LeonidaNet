@@ -44,6 +44,8 @@ public static class UiText
         ["badge.selected"] = ("ВЫБРАНО", "SELECTED"),
         ["label.version"] = ("Версия: {0}", "Version: {0}"),
         ["toggle.clean_save"] = ("Авто-установка чистого сейва (без тюрьмы)", "Auto-install clean save (no jail)"),
+        ["toggle.run_after_install"] = ("Запустить после установки", "Launch after install"),
+        ["tooltip.run_after_install"] = ("Если включено — игра запустится сразу после распаковки сборки", "When on — the game launches right after the build is extracted"),
         ["btn.pick_build_folder"] = ("Указать папку готовой сборки", "Point to an installed build folder"),
         ["btn.cancel_download"] = ("✕ Отменить", "✕ Cancel"),
         ["tooltip.open_folder"] = ("Открыть папку игры в проводнике", "Open game folder in Explorer"),
@@ -53,7 +55,11 @@ public static class UiText
 
         // ── Action dock ──
         ["btn.play"] = ("▶  ИГРАТЬ", "▶  PLAY"),
-        ["btn.update"] = ("↻  Обновить файлы", "↻  Update files"),
+        ["btn.download"] = ("⬇  Скачать", "⬇  Download"),
+        ["btn.update"] = ("↻  Обновить", "↻  Update"),
+        ["btn.downloaded"] = ("✔  Скачано", "✔  Downloaded"),
+        ["tooltip.download"] = ("Скачает сборку раннера в папку игры \\_LeonidaNet", "Downloads the runner build into the game folder \\_LeonidaNet"),
+        ["tooltip.re_download"] = ("Сборка уже установлена — нажми, чтобы скачать заново", "Build is installed — click to download again"),
         ["btn.repair"] = ("🛠  Починить", "🛠  Repair"),
         ["status.ready"] = ("Готов к запуску.", "Ready to launch."),
 
@@ -110,6 +116,9 @@ public static class UiText
         ["toast.no"] = ("Нет", "No"),
         ["toast.install_ok"] = ("{0} {1} установлен и распакован — папка открыта в Проводнике.",
             "{0} {1} installed and extracted — folder opened in Explorer."),
+        ["toast.need_download"] = ("Сборка не установлена — сначала нажмите «⬇ Скачать».",
+            "Build not installed — press «⬇ Download» first."),
+        ["download.extracted_to"] = ("Распаковано в {0}", "Extracted to {0}"),
 
         // ── Диалоги ──
         ["dialog.pick_game_folder"] = ("Укажи папку с игрой", "Select the game folder"),
@@ -182,7 +191,6 @@ public static class UiText
         ["card.news"] = ("НОВОСТИ", "NEWS"),
 
         // ── Onboarding (первый запуск, 3 шага) ──
-        ["settings.glow"] = ("Неоновое свечение за курсором", "Neon cursor glow"),
         ["onboarding.step"] = ("Шаг {0} из 3", "Step {0} of 3"),
         ["onboarding.next"] = ("Далее →", "Next →"),
         ["onboarding.start"] = ("Начать игру", "Start playing"),

@@ -17,6 +17,14 @@ public sealed class DirectLaunchSpec
     public const string LarpExeName = "larp.exe";
     public const string VodkaExeName = "vodka.exe";
 
+    /// <summary>Изолированный каталог скачанных сборок внутри папки игры.</summary>
+    public const string LeonidaNetDirName = "_LeonidaNet";
+
+    /// <summary>Подпапки _LeonidaNet: сборка раннера / файлы Menyoo Co-Op.</summary>
+    public const string VodkaSubDir = "Vodka";
+    public const string LarpSubDir = "LarpCity";
+    public const string MenyooSubDir = "Menyoo";
+
     /// <summary>Профиль консоли ('series-s' / 'series-x').</summary>
     public string Console { get; }
 
@@ -60,6 +68,61 @@ public sealed class DirectLaunchSpec
         if (SkipIntro)
             args.Add("-skipToIIS");
         return args;
+    }
+
+    /// <summary>Стандартная папка сборки раннера: &lt;gameFolder&gt;\_LeonidaNet\{Vodka,LarpCity}.</summary>
+    public static string GetBuildDir(string gameFolder, bool vodka)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameFolder);
+        return Path.Combine(gameFolder.TrimEnd('\\', '/'), LeonidaNetDirName, vodka ? VodkaSubDir : LarpSubDir);
+    }
+
+    /// <summary>
+    /// Найти исполняемый файл раннера для папки игры: сначала стандартный layout
+    /// &lt;gameFolder&gt;\_LeonidaNet\{Vodka,LarpCity}\(bin\)\&lt;runnerExeName&gt;, затем legacy-locations
+    /// (корень папки игры и родительская папка сборки). null — раннер не установлен.
+    /// </summary>
+    public static string? FindRunnerExeIn(string gameFolder, string runnerExeName)
+    {
+        if (string.IsNullOrWhiteSpace(gameFolder) || string.IsNullOrWhiteSpace(runnerExeName)
+            || !Directory.Exists(gameFolder))
+            return null;
+
+        // 1) Стандартный layout: _LeonidaNet\Vodka и _LeonidaNet\LarpCity (корень + bin).
+        foreach (string sub in new[] { VodkaSubDir, LarpSubDir })
+        {
+            string baseDir = Path.Combine(gameFolder, LeonidaNetDirName, sub);
+            foreach (string candidate in new[]
+            {
+                Path.Combine(baseDir, runnerExeName),
+                Path.Combine(baseDir, "bin", runnerExeName),
+            })
+            {
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+        }
+
+        // 2) Legacy: корень папки игры и родительская папка сборки (корень + bin).
+        foreach (string baseDir in new[]
+        {
+            gameFolder,
+            Directory.GetParent(gameFolder.TrimEnd('\\'))?.FullName ?? string.Empty,
+        })
+        {
+            if (string.IsNullOrEmpty(baseDir) || !Directory.Exists(baseDir))
+                continue;
+            foreach (string candidate in new[]
+            {
+                Path.Combine(baseDir, runnerExeName),
+                Path.Combine(baseDir, "bin", runnerExeName),
+            })
+            {
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+        }
+        return null;
     }
 
     /// <summary>Найти исполняемый файл раннера в папке сборки (larp.exe/bin\larp.exe, vodka.exe/bin\vodka.exe).</summary>
