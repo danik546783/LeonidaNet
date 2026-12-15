@@ -653,10 +653,20 @@
                                        FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,4,0,8"
                                        TextWrapping="Wrap" />
                             <TextBlock x:Name="GpuText" FontSize="12" Foreground="{StaticResource TextSecondary}"
-                                       Margin="0,0,0,10" Text="GPU: определяется…" />
+                                       Margin="0,0,0,6" Text="GPU: определяется…" />
+
+                            <!-- VRAM-профиль NVIDIA одной кнопкой: vodka.exe nvprofile (без аргументов), UAC, тихо, Toast.
+                                 Компактная кнопка сразу под строкой GPU (§5 п.2) -->
+                            <Button x:Name="VramProfileButton" Style="{StaticResource GlassActionButton}"
+                                    Height="30" Margin="0,0,0,10" Click="VramProfileButton_Click"
+                                    BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}"
+                                    ToolTip="Тихо применит 'vodka.exe nvprofile' (нужны права администратора)">
+                                <TextBlock x:Name="VramProfileButtonText" Text="⚡ Применить VRAM-профиль"
+                                           FontSize="11.5" HorizontalAlignment="Center" />
+                            </Button>
                             <!-- Переключатель профиля консоли Series S | Series X (§4 п.2):
                                  сохраняется в prefs.json; по умолчанию — S для ≤8 ГБ VRAM, X для >8 ГБ. -->
-                            <Grid Margin="0,12,0,0">
+                            <Grid>
                                 <TextBlock x:Name="ConsoleProfileLabel" Text="Профиль консоли" FontSize="12"
                                            FontWeight="Medium" Foreground="{StaticResource TextSecondary}"
                                            VerticalAlignment="Center" />
@@ -678,49 +688,54 @@
                                        Foreground="{StaticResource AmberGold}" Margin="0,8,0,0"
                                        TextWrapping="Wrap" Visibility="Collapsed"
                                        Text="Обнаружено ≤16 ГБ ОЗУ — рекомендуется профиль Series S и файл подкачки от 16 ГБ" />
+                            <!-- Тумблеры + кнопка привязки: две колонки 1*/1* (§5 п.2) -->
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="1*" />
+                                </Grid.ColumnDefinitions>
 
-                            <!-- VRAM-профиль NVIDIA одной кнопкой: vodka.exe nvprofile (без аргументов), UAC, тихо, Toast -->
-                            <Button x:Name="VramProfileButton" Style="{StaticResource GlassActionButton}"
-                                    Height="36" Margin="0,12,0,0" Click="VramProfileButton_Click"
-                                    BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}"
-                                    ToolTip="Тихо применит 'vodka.exe nvprofile' (нужны права администратора)">
-                                <TextBlock x:Name="VramProfileButtonText" Text="⚡ Применить VRAM-профиль"
-                                           FontSize="12" HorizontalAlignment="Center" />
-                            </Button>
+                                <!-- Колонка 1: чистый сейв + автозапуск после установки -->
+                                <StackPanel Grid.Column="0">
+                                    <!-- Toggle: авто-установка чистого сейва (§5 п.2, вкл. по умолчанию) -->
+                                    <CheckBox x:Name="CleanSaveToggle" Style="{StaticResource NeonToggle}"
+                                              IsChecked="True"
+                                              Content="Авто-установка чистого сейва (без тюрьмы)" />
 
-                            <!-- Toggle: авто-установка чистого сейва (§5 п.2, вкл. по умолчанию) -->
-                            <CheckBox x:Name="CleanSaveToggle" Style="{StaticResource NeonToggle}"
-                                      IsChecked="True" Margin="0,12,0,0"
-                                      Content="Авто-установка чистого сейва (без тюрьмы)" />
-
-                            <!-- Toggle: запустить игру сразу после установки сборки (по умолчанию ВЫКЛ,
-                                 состояние в prefs.json → RunAfterInstall) -->
-                            <CheckBox x:Name="RunAfterInstallToggle" Style="{StaticResource NeonToggle}"
-                                      IsChecked="False" Margin="0,8,0,0"
-                                      Checked="RunAfterInstallToggle_Changed"
-                                      Unchecked="RunAfterInstallToggle_Changed"
-                                      Content="Запустить после установки" />
-
-                            <!-- Toggle: тихое автообновление сборки/аддона/мода при запуске (по умолчанию ВКЛ,
-                                 состояние в prefs.json → AutoUpdateEnabled). Сам лаунчер (self-update)
-                                 обновляется ВСЕГДА, независимо от этого тумблера (решение владельца, 2026-12). -->
-                            <CheckBox x:Name="AutoUpdateToggle" Style="{StaticResource NeonToggle}"
-                                      IsChecked="True" Margin="0,8,0,0"
-                                      Checked="AutoUpdateToggle_Changed"
-                                      Unchecked="AutoUpdateToggle_Changed"
-                                      Content="Автообновление сборки и мода" />
-
-                            <!-- Кнопка привязки уже установленной сборки (Vodka, без .zip) -->
-                            <Button x:Name="PickBuildFolderButton" Style="{StaticResource GlassSmallButton}"
-                                    Height="36" Margin="0,12,0,0"
-                                    BorderBrush="{StaticResource GlassEdge}" Foreground="{StaticResource TextSecondary}"
-                                    Click="PickBuildFolderButton_Click">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="📁" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <TextBlock x:Name="PickBuildFolderText" Text="Указать папку готовой сборки"
-                                               FontSize="12" VerticalAlignment="Center" />
+                                    <!-- Toggle: запустить игру сразу после установки сборки (по умолчанию ВЫКЛ,
+                                         состояние в prefs.json → RunAfterInstall) -->
+                                    <CheckBox x:Name="RunAfterInstallToggle" Style="{StaticResource NeonToggle}"
+                                              IsChecked="False" Margin="0,8,0,0"
+                                              Checked="RunAfterInstallToggle_Changed"
+                                              Unchecked="RunAfterInstallToggle_Changed"
+                                              Content="Запустить после установки" />
                                 </StackPanel>
-                            </Button>
+
+                                <!-- Колонка 2: автообновление + привязка папки сборки -->
+                                <StackPanel Grid.Column="2">
+                                    <!-- Toggle: тихое автообновление сборки/аддона/мода при запуске (по умолчанию ВКЛ,
+                                         состояние в prefs.json → AutoUpdateEnabled). Сам лаунчер (self-update)
+                                         обновляется ВСЕГДА, независимо от этого тумблера (решение владельца, 2026-12). -->
+                                    <CheckBox x:Name="AutoUpdateToggle" Style="{StaticResource NeonToggle}"
+                                              IsChecked="True"
+                                              Checked="AutoUpdateToggle_Changed"
+                                              Unchecked="AutoUpdateToggle_Changed"
+                                              Content="Автообновление сборки и мода" />
+
+                                    <!-- Кнопка привязки уже установленной сборки (Vodka, без .zip) -->
+                                    <Button x:Name="PickBuildFolderButton" Style="{StaticResource GlassSmallButton}"
+                                            Height="36" Margin="0,8,0,0"
+                                            BorderBrush="{StaticResource GlassEdge}" Foreground="{StaticResource TextSecondary}"
+                                            Click="PickBuildFolderButton_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="📁" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBlock x:Name="PickBuildFolderText" Text="Указать папку готовой сборки"
+                                                       FontSize="12" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
                         </StackPanel>
                     </Border>
 
@@ -752,21 +767,25 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Action Dock (§5 п.3): адаптивная сетка 1.4* / 1* / 1* — ИГРАТЬ / Обновить / Починить -->
+                    <!-- Action Dock (§5 п.3): сетка 1.6* / 1* — «▶ ИГРАТЬ» слева; «⬇ Скачать» + «🛠 Починить»
+                         компактной стопкой (2×21px + зазор 6px = 48px) справа -->
                     <Grid Grid.Row="5">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.4*" />
-                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="1.6*" />
                             <ColumnDefinition Width="1*" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="PlayButton" Grid.Column="0" Content="▶  ИГРАТЬ" Click="PlayButton_Click"
-                                Style="{StaticResource CtaPinkButton}" Margin="0,0,10,0" />
-                        <Button x:Name="UpdateButton" Grid.Column="1" Content="⬇  Скачать" Click="UpdateButton_Click"
-                                Style="{StaticResource GlassActionButton}" Margin="0,0,10,0" Padding="14,0"
-                                BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}" />
-                        <Button x:Name="RepairButton" Grid.Column="2" Content="🛠  Починить" Click="RepairButton_Click"
-                                Style="{StaticResource GlassActionButton}" Padding="14,0"
-                                BorderBrush="#6600E676" Foreground="{StaticResource NeonMint}" />
+                                Style="{StaticResource CtaPinkButton}" Margin="0,0,12,0" />
+                        <StackPanel Grid.Column="1">
+                            <Button x:Name="UpdateButton" Content="⬇  Скачать" Click="UpdateButton_Click"
+                                    Style="{StaticResource GlassActionButton}" Height="21" FontSize="10"
+                                    Margin="0,0,0,6" Padding="6,0"
+                                    BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}" />
+                            <Button x:Name="RepairButton" Content="🛠  Починить" Click="RepairButton_Click"
+                                    Style="{StaticResource GlassActionButton}" Height="21" FontSize="10"
+                                    Padding="6,0"
+                                    BorderBrush="#6600E676" Foreground="{StaticResource NeonMint}" />
+                        </StackPanel>
                     </Grid>
                 </Grid>
                 <!-- ─────────── Правая колонка: профиль и сообщество (§5) ─────────── -->
