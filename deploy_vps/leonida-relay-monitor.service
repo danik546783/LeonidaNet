@@ -1,0 +1,14 @@
+[Unit]
+Description=LeonidaNet relay monitor (LNPING health probes + auto-restart)
+After=network.target leonidanet-relay@27019.service leonidanet-relay@27020.service leonidanet-relay@27021.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/leonidanet/relay_monitor.py
+Restart=always
+RestartSec=5
+MemoryMax=64M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

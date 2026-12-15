@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# ============================================================================
+# LeonidaNet VPS setup — идемпотентный деплой 3 релеев (27019-27021) + монитор.
+#
+# Запуск на Ubuntu 24.04 от root:
+#   scp -r deploy_vps/ root@<vps>:/opt/leonidanet-src/ && ssh root@<vps> \
+#     'cd /opt/leonidanet-src && bash setup.sh'
+# Флаги:
+#   (нет)     — установить/запустить недостающее, не трогая работающее;
+#   --update  — перекачать бинарник и перезапустить все инстансы.
+# ============================================================================
+set -euo pipefail
+
+PORTS=(27019 27020 27021)
+PREFIX=/opt/leonidanet
+# v4.3.0+ не содержит Linux-ассет relay; последний тег с menyoo-relay-linux-x86_64 — v4.1.1.
+RELEASE_BIN_URL="https://github.com/joeplenty/menyoo-dx12/releases/download/v4.1.1/menyoo-relay-linux-x86_64"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MODE="${1:-}"
+
+log() { echo "[setup] $*"; }
+
+# 0. Нормализация CRLF->LF (scp из Windows может добавить CR).
+for f in setup.sh relay_monitor.py leonidanet-relay@.service leonida-relay-monitor.service; do
+  if [ -f "$HERE/$f" ] && tr -cd '\015' < "$HERE/$f" | grep -q .; then
+    tr -d '\015' < "$HERE/$f" > "$HERE/$f.lf"
+    log "normalized CRLF -> LF: $f.lf"
+  fi
+done
+if [ -z "${LEONIDA_RELAY_CRLF_REEXEC:-}" ]; then
+  if tr -cd '\015' < "$HERE/setup.sh" | grep -q .; then
+    export LEONIDA_RELAY_CRLF_REEXEC=1
+    exec bash "$HERE/setup.sh.lf" "$@"
+  fi
+  [ -f "$HERE/relay_monitor.py.lf" ] && mv -f "$HERE/relay_monitor.py.lf" "$HERE/relay_monitor.py"
+  [ -f "$HERE/leonidanet-relay@.service.lf" ] && mv -f "$HERE/leonidanet-relay@.service.lf" "$HERE/leonidanet-relay@.service"
+  [ -f "$HERE/leonida-relay-monitor.service.lf" ] && mv -f "$HERE/leonida-relay-monitor.service.lf" "$HERE/leonida-relay-monitor.service"
+fi
+
+# 1. Директория и непривилегированный сервис-пользователь
+mkdir -p "$PREFIX"
+id -u menyoo &>/dev/null || \
+  useradd --system --no-create-home --shell /usr/sbin/nologin menyoo
+
+# 2. Бинарник релея: локальный из бандла или скачанный с GitHub Releases
+BIN="$PREFIX/menyoo-relay"
+if [[ ! -x "$BIN" || "$MODE" == "--update" ]]; then
+  if [[ -f "$HERE/menyoo-relay-linux-x86_64" ]]; then
+    log "использую бинарник из бандла deploy_vps/"
+    cp "$HERE/menyoo-relay-linux-x86_64" "$BIN.tmp"
+  else
+    log "скачиваю бинарник релея ($RELEASE_BIN_URL)"
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 15 \
+      -o "$BIN.tmp" "$RELEASE_BIN_URL"
+  fi
+  head -c 4 "$BIN.tmp" | grep -q $'\x7fELF' || { log "ОШИБКА: загруженный файл не ELF"; exit 1; }
+  chmod +x "$BIN.tmp"
+  "$BIN.tmp" --help >/dev/null 2>&1 || true
+  mv "$BIN.tmp" "$BIN"
+  chown root:menyoo "$BIN"
+  chmod 755 "$BIN"
+  log "бинарник готов: $BIN ($("$BIN" --version 2>/dev/null || echo unknown))"
+fi
+
+# 3. systemd-юниты и монитор
+install -m 644 "$HERE/leonidanet-relay@.service" /etc/systemd/system/leonidanet-relay@.service
+install -m 644 "$HERE/leonida-relay-monitor.service" /etc/systemd/system/leonida-relay-monitor.service
+install -m 755 "$HERE/relay_monitor.py" "$PREFIX/relay_monitor.py"
+systemctl daemon-reload
+
+for p in "${PORTS[@]}"; do
+  unit="leonidanet-relay@$p.service"
+  if systemctl is-active --quiet "$unit"; then
+    if [[ "$MODE" == "--update" ]]; then
+      systemctl restart "$unit"
+      log "релей $p: перезапущен (--update)"
+    else
+      log "релей $p: уже активен"
+    fi
+  else
+    systemctl enable --now "$unit"
+    log "релей $p: запущен"
+  fi
+done
+systemctl enable --now leonida-relay-monitor.service
+log "монитор: активен"
+
+# 4. UDP-тюнинг ядра
+cat > /etc/sysctl.d/99-leonidanet-relay.conf <<'EOF'
+net.core.rmem_max=16777216
+net.core.wmem_max=16777216
+net.core.netdev_max_backlog=16384
+EOF
+sysctl --system >/dev/null 2>&1 || log "WARNING: sysctl apply partial"
+
+# 5. Файрвол (только если ufw установлен; SSH-порт детектится автоматически)
+SSH_PORT="$(awk '/^Port /{print $2}' /etc/ssh/sshd_config 2>/dev/null | head -1)"
+SSH_PORT="${SSH_PORT:-22}"
+if command -v ufw >/dev/null 2>&1; then
+  ufw limit "${SSH_PORT}/tcp" >/dev/null 2>&1 || true
+  ufw allow 27019:27021/udp >/dev/null
+  ufw --force enable >/dev/null 2>&1 || true
+  log "ufw: ssh=$SSH_PORT/tcp, udp 27019-27021 разрешены"
+else
+  log "WARNING: ufw не установлен — файрвол не настроен (apt-get install -y ufw)"
+fi
+
+# 6. Итоговый статус
+FAIL=0
+for p in "${PORTS[@]}"; do
+  if systemctl is-active --quiet "leonidanet-relay@$p.service"; then
+    log "релей $p: ACTIVE"
+  else
+    log "релей $p: FAILED"; FAIL=1
+  fi
+done
+[[ $FAIL -eq 0 ]] || exit 1
+log "ГОВОТО: 3 релея + монитор работают."

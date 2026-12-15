@@ -9,14 +9,16 @@ namespace LeonidaNet.Core.Net;
 public readonly record struct RelayProbeResult(bool Online, long RoundtripMs);
 
 /// <summary>
-/// Read-only UDP-проба доступности релея (AGENTS.md §Relay Protocol): короткий
-/// статус-пакет с монотонным request_id (больший endianness); ответ в пределах
+/// Read-only UDP-проба доступности релея (AGENTS.md §Relay Protocol): статус-пакет
+/// MYRL v1 PING (kind=14; payload: nonce u32 + client_ms u64, LE). Ответ в пределах
 /// таймаута = онлайн, время round-trip = пинг. Пиры НЕ регистрируются.
+/// ВАЖНО: реальный menyoo-relay (MYRL v1) игнорирует не-протокольные пакеты
+/// (например старый LNPING), поэтому проба обязана быть валидным MYRL-пакетом.
 /// </summary>
 public static class RelayProbe
 {
-    /// <summary>Магическая сигнатура статус-пакта (read-only, без регистрации пиров).</summary>
-    public static readonly byte[] StatusMagic = "LNPING"u8.ToArray();
+    /// <summary>MYRL v1 заголовок PING: magic "MYRL" + ver=1 + kind=14 (PING) + payload_len=12 (u16 LE).</summary>
+    public static readonly byte[] PingHeader = { (byte)'M', (byte)'Y', (byte)'R', (byte)'L', 1, 14, 12, 0 };
 
     /// <summary>
     /// Отправить статус-пакет на relay и дождаться любого ответа в пределах таймаута.
@@ -28,9 +30,10 @@ public static class RelayProbe
         if (port is < 1 or > 65535)
             return new RelayProbeResult(false, -1);
 
-        var payload = new byte[StatusMagic.Length + 8];
-        StatusMagic.CopyTo(payload, 0);
-        BinaryPrimitives.WriteInt64BigEndian(payload.AsSpan(StatusMagic.Length), requestId);
+        var payload = new byte[PingHeader.Length + 12];
+        PingHeader.CopyTo(payload, 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(PingHeader.Length), (uint)(requestId & 0xFFFFFFFFL));
+        BinaryPrimitives.WriteUInt64LittleEndian(payload.AsSpan(PingHeader.Length + 4), (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
         try
         {

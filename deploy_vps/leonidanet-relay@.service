@@ -1,0 +1,26 @@
+[Unit]
+Description=LeonidaNet relay instance (UDP port %i)
+Documentation=https://github.com/joeplenty/menyoo-dx12/blob/main/docs/RELAY_HOSTING.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=menyoo
+Group=menyoo
+ExecStart=/opt/leonidanet/menyoo-relay --bind 0.0.0.0:%i --region custom --max-unauth-pps-per-ip 25 --max-rooms-per-ip 4
+Restart=always
+RestartSec=2
+MemoryMax=256M
+CPUQuota=45%
+TasksMax=64
+LimitNOFILE=65536
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
