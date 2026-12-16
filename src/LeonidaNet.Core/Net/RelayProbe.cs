@@ -7,8 +7,15 @@ using System.Text.Json.Serialization;
 
 namespace LeonidaNet.Core.Net;
 
-/// <summary>Результат read-only UDP-пробы релея: онлайн-флаг и время round-trip в мс.</summary>
-public readonly record struct RelayProbeResult(bool Online, long RoundtripMs);
+/// <summary>
+/// Результат read-only UDP-пробы релея: онлайн-флаг, round-trip в мс и (опционально)
+/// число игроков из нового PONG («&lt;online&gt;/&lt;max&gt;»); null — релей число не отдал.
+/// </summary>
+public readonly record struct RelayProbeResult(
+    bool Online,
+    long RoundtripMs,
+    int? Players = null,
+    int? MaxPlayers = null);
 
 /// <summary>
 /// Read-only UDP-проба доступности релея (AGENTS.md §Relay Protocol): статус-пакет
@@ -48,13 +55,48 @@ public static class RelayProbe
             await udp.SendAsync(payload, payload.Length, host, port).ConfigureAwait(false);
             var resp = await udp.ReceiveAsync().ConfigureAwait(false); // любой валидный ответ = релеи живы
             sw.Stop();
-            return new RelayProbeResult(true, Math.Max(0, sw.ElapsedMilliseconds));
+            var (players, max) = ParsePlayerCount(resp.Buffer); // новый PONG несёт «<online>/<max>»; старый — нет.
+            return new RelayProbeResult(true, Math.Max(0, sw.ElapsedMilliseconds), players, max);
         }
         catch (Exception e) when (e is SocketException or ObjectDisposedException or ArgumentException)
         {
             // Таймаут/недоступность/невалидный host — офлайн (без исключений в UI).
             return new RelayProbeResult(false, -1);
         }
+    }
+
+    /// <summary>Длина legacy PONG: MYRL-заголовок (8) + эхо nonce u32 + client_ms u64 (12).</summary>
+    public const int LegacyPongSize = 20;
+
+    /// <summary>
+    /// Вынуть «&lt;online&gt;/&lt;max&gt;» из ответа релея: новый PONG дописывает ASCII-хвост
+    /// после legacy-плейлоада (20 байт), старый PONG числа не несёт → (null, null).
+    /// Скан строго ПОСЛЕ первых 20 байт — случайные цифры в эхо-timestamp не ловим.
+    /// </summary>
+    public static (int? Online, int? Max) ParsePlayerCount(ReadOnlySpan<byte> resp)
+    {
+        int start = LegacyPongSize;
+        if (resp.Length <= start)
+            return (null, null);
+
+        for (int i = start; i < resp.Length; i++)
+        {
+            if (resp[i] is < (byte)'0' or >(byte)'9')
+                continue;
+            int digitsStart = i;
+            while (i < resp.Length && resp[i] is >= (byte)'0' and <= (byte)'9') i++;
+            if (i >= resp.Length || resp[i] != (byte)'/' || i == digitsStart)
+                continue;
+            int slash = i++;
+            int maxStart = i;
+            while (i < resp.Length && resp[i] is >= (byte)'0' and <= (byte)'9') i++;
+            if (i == maxStart)
+                continue; // после «/» нет цифр — не паттерн «online/max»
+            if (int.TryParse(resp.Slice(digitsStart, slash - digitsStart).ToArray(), out int online)
+                && int.TryParse(resp.Slice(maxStart, i - maxStart).ToArray(), out int max))
+                return (online, max);
+        }
+        return (null, null);
     }
 }
 

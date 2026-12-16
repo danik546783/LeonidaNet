@@ -28,6 +28,9 @@ public static class UiText
         ["tooltip.game_folder"] = ("Полный путь к папке с игрой", "Full path to the game folder"),
         ["hint.game_folder"] = ("Выбери папку, внутри которой лежит файл game_scarlett_master.exe",
             "Select the folder containing game_scarlett_master.exe"),
+        ["link.no_gta_files"] = ("Нет файлов GTA 6?", "No GTA 6 files?"),
+        ["tooltip.no_gta_files"] = ("Открыть Telegram-канал — там гайд по файлам игры",
+            "Open the Telegram channel — game files guide is there"),
         ["pill.game"] = (" Игра", " Game"),
         ["pill.build"] = (" Сборка", " Build"),
         ["pill.build_ready"] = (" Сборка готова", " Build ready"),
@@ -132,6 +135,12 @@ public static class UiText
             "{0} {1} installed and extracted — folder opened in Explorer."),
         ["toast.need_download"] = ("Сборка не установлена — сначала нажмите «⬇ Скачать».",
             "Build not installed — press «⬇ Download» first."),
+        ["toast.missing_sdl3"] = ("SDL3.dll не найден в папке игры — сборка скопирована не полностью. «Нет файлов GTA 6?» → докопируйте игру и повторите.",
+            "SDL3.dll is missing from the game folder — the build copy is incomplete. Use «No GTA 6 files?» → finish copying the game and retry."),
+        ["toast.no_rpf"] = ("В папке игры нет .rpf-архивов — файлы игры не скопированы. «Нет файлов GTA 6?» → закончите перенос.",
+            "No .rpf archives found in the game folder — game files were not copied. Use «No GTA 6 files?» → finish the transfer."),
+        ["toast.corrupt_rpf"] = ("Файл {0} пустой или обрезан — докопируйте игру с диска и повторите.",
+            "File {0} is empty or truncated — finish copying the game from disk and retry."),
         ["download.extracted_to"] = ("Распаковано в {0}", "Extracted to {0}"),
 
         // ── Диалоги ──

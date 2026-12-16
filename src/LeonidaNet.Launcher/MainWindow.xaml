@@ -568,9 +568,18 @@
                                             Click="PickFolderButton_Click" />
                                 </StackPanel>
                             </Grid>
-                            <TextBlock x:Name="GameFolderHint" FontSize="11" Foreground="{StaticResource TextMuted}"
-                                       Margin="0,6,0,0" TextWrapping="Wrap"
-                                       Text="Выбери папку, внутри которой лежит файл game_scarlett_master.exe" />
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <TextBlock x:Name="GameFolderHint" FontSize="11" Foreground="{StaticResource TextMuted}"
+                                           TextWrapping="Wrap"
+                                           Text="Выбери папку, внутри которой лежит файл game_scarlett_master.exe" />
+                                <!-- «Нет файлов GTA 6?» — неоновая текст-ссылка на telegram_url из
+                                     manifest.json (§5 п.2): гайд по переносу файлов игры в Telegram. -->
+                                <TextBlock x:Name="NoGtaFilesLink" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{StaticResource NeonCyan}" TextDecorations="Underline"
+                                           Margin="8,0,0,0" Cursor="Hand"
+                                           Text="Нет файлов GTA 6?"
+                                           MouseLeftButtonUp="NoGtaFilesLink_Click" />
+                            </StackPanel>
 
                             <!-- 4 компактных статус-пилюли (§5 п.1). Красные пилюли кликабельны:
                                  клик сразу доустанавливает недостающий компонент (§ скачивание). -->

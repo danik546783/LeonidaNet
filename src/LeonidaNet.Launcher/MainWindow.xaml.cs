@@ -94,6 +94,10 @@ public partial class MainWindow : Window
     private int _maxPlayers = 25;
     private bool _statusFresh; // false → бейдж показывает «—/25» (VPS спит/нет сети).
 
+    /// <summary>Число игроков из PONG релея («&lt;online&gt;/&lt;max&gt;»); null — старый релей не отдаёт.</summary>
+    private int? _relayPlayers;
+    private int? _relayMaxPlayers;
+
     /// <summary>Канонический HWID (32 нижних hex): в буфер по клику на бейдж + в addon.ini + POST /profile.</summary>
     private string _canonicalHwid = string.Empty;
 
@@ -265,11 +269,16 @@ public partial class MainWindow : Window
             {
                 _serverOnline = true;
                 _lastPingMs = online.Min(r => r.RoundtripMs);
+                // Новый релей может дописывать в PONG «<online>/<max>» — берём первое число.
+                _relayPlayers = online.Select(r => r.Players).FirstOrDefault(p => p is not null);
+                _relayMaxPlayers = online.Select(r => r.MaxPlayers).FirstOrDefault(p => p is not null);
             }
             else
             {
                 _serverOnline = false;
                 _lastPingMs = null;
+                _relayPlayers = null;
+                _relayMaxPlayers = null;
             }
 
             // Живой счётчик игроков: HTTP GET /status VPS (relay_monitor на 27026).
@@ -307,10 +316,13 @@ public partial class MainWindow : Window
         OnlineBadgeText.Text = T(online ? "badge.online" : "badge.offline");
         OnlineBadgeText.Foreground = (Brush)FindResource(online ? "NeonMint" : "CrimsonRed");
         OnlineBadge.BorderBrush = (Brush)FindResource(online ? "NeonCyan" : "CrimsonRed");
-        // Игроки: живой счётчик из VPS HTTP /status (relay_monitor 27026); «—/25» — если API спит.
+        // Игроки: приоритет — живой HTTP /status VPS (27026); затем число из PONG релея
+        // («<online>/<max>», новый протокол); «—/25» — если ни источник не отдал счётчик.
         OnlinePlayersText.Text = _statusFresh
             ? F("badge.players", $"{_onlinePlayers}/{_maxPlayers}")
-            : F("badge.players", $"—/{_maxPlayers}");
+            : _relayPlayers is int relayPlayers
+                ? F("badge.players", $"{relayPlayers}/{_relayMaxPlayers ?? _maxPlayers}")
+                : F("badge.players", $"—/{_maxPlayers}");
         OnlinePingText.Text = _lastPingMs is long ms
             ? F("badge.ping", ms)
             : F("badge.ping", "—");
@@ -362,6 +374,8 @@ public partial class MainWindow : Window
         GameFolderTitle.Text = T("card.game_folder");
         PickFolderButton.Content = T("btn.browse");
         GameFolderHint.Text = T("hint.game_folder");
+        NoGtaFilesLink.Text = T("link.no_gta_files");
+        NoGtaFilesLink.ToolTip = T("tooltip.no_gta_files");
         PillGameText.Text = T("pill.game");
         PillBuildText.Text = T("pill.build");
         PillCoopText.Text = T("pill.coop");
@@ -1474,6 +1488,13 @@ public partial class MainWindow : Window
 
     private void TelegramButton_Click(object sender, RoutedEventArgs e) => OpenUrl(TelegramUrl);
 
+    /// <summary>«Нет файлов GTA 6?» — telegram_url из manifest.json (fallback — константа §5 п.2).</summary>
+    private void NoGtaFilesLink_Click(object sender, RoutedEventArgs e)
+    {
+        string? url = LoadManifest()?.TelegramUrl;
+        OpenUrl(string.IsNullOrWhiteSpace(url) ? TelegramUrl : url);
+    }
+
     private static void OpenUrl(string url)
     {
         try
@@ -1565,8 +1586,8 @@ public partial class MainWindow : Window
             StrictCoOpConfig.WriteAutoJoin(folder, serverHost, serverPort);
 
             // §3.5/§7.2: синхронизация профиля (ник/роль/скин/телосложение/стиль) в
-            // %LOCALAPPDATA%\LeonidaNet\addon.ini — LeonidaNet_Addon.dll читает его при входе в мир.
-            WriteAddonIni();
+            // %LOCALAPPDATA%\LeonidaNet\addon.ini И в папку игры (рядом с LeonidaNet_Addon.dll).
+            WriteAddonIni(folder);
 
             // Карантин посторонних бинарников (§3.4 п.4): белый список — файлы самого мода.
             var whitelisted = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -1600,12 +1621,13 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// §3.5/§7.2: записать профиль (ник, роль, скин, телосложение, стиль одежды) в
-    /// %LOCALAPPDATA%\LeonidaNet\addon.ini. Файл читает LeonidaNet_Addon.dll при входе
-    /// в мир и по «Reload addon.ini» (ключи: nickname/role/color/skin_id/weight/style).
+    /// §3.5/§7.2: записать профиль (ник, hwid, роль+цвет, скин, телосложение, стиль одежды) в
+    /// %LOCALAPPDATA%\LeonidaNet\addon.ini И в папку игры рядом с LeonidaNet_Addon.dll.
+    /// Файл читает LeonidaNet_Addon.dll при входе в мир и по «Reload addon.ini»
+    /// (ключи: nickname/role/color/hwid/skin_id/weight/style).
     /// Ошибка записи не прерывает запуск игры — это best-effort синхронизация.
     /// </summary>
-    private void WriteAddonIni()
+    private void WriteAddonIni(string gameFolder)
     {
         try
         {
@@ -1619,13 +1641,15 @@ public partial class MainWindow : Window
 
             // Лаунчер знает только две роли из матрицы сервера (§3.5): creator (creator.key) и player.
             string role = _isCreator ? "creator" : "player";
+            // Цвет роли (Dark Neon): creator — золото, player — неоновый cyan.
+            string roleColor = _isCreator ? "FFD24D" : "00F0FF";
             var lines = new List<string>
             {
                 "# LeonidaNet addon.ini — сгенерировано лаунчером при «▶ ИГРАТЬ».",
                 $"nickname={prefs.Nickname}",
                 $"role={role}",
                 $"hwid={_canonicalHwid}",
-                "color=00F0FF",
+                $"color={roleColor}",
                 $"skin_id={prefs.SkinId}",
                 $"weight={prefs.BodyWeight ?? 3}",
                 $"style={prefs.ClothStyle ?? 3}",
@@ -1637,6 +1661,17 @@ public partial class MainWindow : Window
                 "LeonidaNet");
             Directory.CreateDirectory(dir);
             File.WriteAllLines(Path.Combine(dir, "addon.ini"), lines);
+
+            // Копия в папку игры: аддон может читать addon.ini и из игрового каталога.
+            try
+            {
+                if (Directory.Exists(gameFolder))
+                    File.WriteAllLines(Path.Combine(gameFolder, "addon.ini"), lines);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Нет прав на игровой каталог — не роняем запуск; %LOCALAPPDATA% копия уже записана.
+            }
 
             // POST /profile на VPS (best-effort, fire-and-forget): внешний вид по каноническому
             // HWID подтянется автоматически при входе в мир (leonida-core читает KV leonida_hwprofile).
@@ -1683,6 +1718,22 @@ public partial class MainWindow : Window
             string hint = T("toast.need_download");
             StatusText.Text = hint;
             ShowToast(hint, isError: true);
+            return;
+        }
+
+        // Целостность игровых файлов: SDL3.dll + хотя бы один непустой .rpf. Поймать
+        // недокопированную игру до старта vodka.exe — понятный красный Toast вместо вылета.
+        var integrity = GameFileIntegrity.ValidateFolder(folder);
+        if (integrity.Issue != GameFileIssue.None)
+        {
+            string msg = integrity.Issue switch
+            {
+                GameFileIssue.MissingSdl3 => T("toast.missing_sdl3"),
+                GameFileIssue.NoRpf => T("toast.no_rpf"),
+                _ => F("toast.corrupt_rpf", integrity.IssueFile ?? "?"),
+            };
+            StatusText.Text = msg;
+            ShowToast(msg, isError: true);
             return;
         }
 
