@@ -1,52 +1,5255 @@
 {
-  "skins": [
-    { "id": "1",   "name_ru": "Гражданка-1",             "name_en": "Citizen 1",           "category": "female",    "min_role": "player",  "model": "a_f_y_beach_01" },
-    { "id": "2",   "name_ru": "Гражданка-2",             "name_en": "Citizen 2",           "category": "female",    "min_role": "player",  "model": "a_f_y_beachtats_01" },
-    { "id": "3",   "name_ru": "Гражданин-1",             "name_en": "Citizen 3",           "category": "male",      "min_role": "player",  "model": "a_m_m_beach_01" },
-    { "id": "4",   "name_ru": "Гражданин-2",             "name_en": "Citizen 4",           "category": "male",      "min_role": "player",  "model": "a_m_m_armchair_01" },
-    { "id": "5",   "name_ru": "Уличный бизнесмен",       "name_en": "Street businessman",  "category": "male",      "min_role": "player",  "model": "a_m_m_business_01" },
-    { "id": "6",   "name_ru": "Офисный клерк",           "name_en": "Office clerk",        "category": "male",      "min_role": "player",  "model": "s_m_m_office_01" },
-    { "id": "7",   "name_ru": "Повар",                   "name_en": "Cook",                "category": "male",      "min_role": "player",  "model": "s_m_m_linecook" },
-    { "id": "8",   "name_ru": "Автомастер",              "name_en": "Mechanic",            "category": "male",      "min_role": "player",  "model": "s_m_m_autoshop_01" },
-    { "id": "9",   "name_ru": "Промоутер",               "name_en": "Promoter",            "category": "male",      "min_role": "player",  "model": "s_m_m_prolhost_01" },
-    { "id": "10",  "name_ru": "Деловая леди",            "name_en": "Business lady",       "category": "female",    "min_role": "player",  "model": "a_f_y_business_01" },
-    { "id": "11",  "name_ru": "Туристка",                "name_en": "Tourist",             "category": "female",    "min_role": "player",  "model": "a_f_y_hiker_01" },
-    { "id": "12",  "name_ru": "Студент-скейтер",         "name_en": "Skater student",      "category": "male",      "min_role": "player",  "model": "a_m_y_skater_01" },
-    { "id": "13",  "name_ru": "Спортсмен",               "name_en": "Athlete",             "category": "male",      "min_role": "player",  "model": "a_m_y_golfer_01" },
-    { "id": "14",  "name_ru": "Продавец",                "name_en": "Shopkeeper",          "category": "male",      "min_role": "player",  "model": "s_m_m_armenian_01" },
-    { "id": "15",  "name_ru": "Бомж",                    "name_en": "Tramp",               "category": "male",      "min_role": "player",  "model": "a_m_m_tramp_01" },
-    { "id": "16",  "name_ru": "Охранник",                "name_en": "Security guard",      "category": "male",      "min_role": "player",  "model": "s_m_m_prolsec_02" },
-    { "id": "101", "name_ru": "Дон «Круговорота»",       "name_en": "Don of the Circle",   "category": "gang",      "min_role": "vip",     "model": "a_m_m_business_01" },
-    { "id": "102", "name_ru": "Консольере",              "name_en": "Fixer",               "category": "gang",      "min_role": "vip",     "model": "s_m_m_office_01" },
-    { "id": "103", "name_ru": "Телохранитель",           "name_en": "Bodyguard",           "category": "gang",      "min_role": "vip",     "model": "a_m_m_armchair_01" },
-    { "id": "104", "name_ru": "Водитель картеля",        "name_en": "Cartel driver",       "category": "gang",      "min_role": "vip",     "model": "a_m_m_beach_01" },
-    { "id": "105", "name_ru": "Барон портовый",          "name_en": "Docks baron",         "category": "gang",      "min_role": "vip",     "model": "s_m_m_prolhost_01" },
-    { "id": "106", "name_ru": "Криптомагнат",            "name_en": "Crypto magnate",      "category": "female",    "min_role": "vip",     "model": "a_f_y_business_01" },
-    { "id": "107", "name_ru": "Переговорщик",            "name_en": "Negotiator",          "category": "gang",      "min_role": "vip",     "model": "s_m_m_office_01" },
-    { "id": "108", "name_ru": "Ночной клерк",            "name_en": "Night clerk",         "category": "gang",      "min_role": "vip",     "model": "a_m_m_armchair_01" },
-    { "id": "109", "name_ru": "Старый клан",             "name_en": "Old clan",            "category": "gang",      "min_role": "vip",     "model": "s_m_m_autoshop_01" },
-    { "id": "110", "name_ru": "Мессир",                  "name_en": "Messer",              "category": "gang",      "min_role": "vip",     "model": "a_m_m_business_01" },
-    { "id": "111", "name_ru": "Тень порта",              "name_en": "Shadow of the docks", "category": "female",    "min_role": "vip",     "model": "a_f_y_metro_01" },
-    { "id": "112", "name_ru": "Легенда квартала",        "name_en": "Legend of the quarter","category": "female",   "min_role": "vip",     "model": "a_f_y_beachtats_01" },
-    { "id": "201", "name_ru": "Полицейский",             "name_en": "Police officer",      "category": "gov",       "min_role": "moder",   "model": "s_m_m_prolsec_01" },
-    { "id": "202", "name_ru": "Частный охранник",        "name_en": "Private security",    "category": "gov",       "min_role": "moder",   "model": "s_m_m_security_01" },
-    { "id": "203", "name_ru": "Инспектор",               "name_en": "Inspector",           "category": "gov",       "min_role": "moder",   "model": "s_m_m_cop_01" },
-    { "id": "204", "name_ru": "Агент федеральной службы","name_en": "Federal agent",       "category": "gov",       "min_role": "admin",   "model": "s_m_m_armoured_01" },
-    { "id": "205", "name_ru": "Кинолог",                 "name_en": "K-9 handler",         "category": "gov",       "min_role": "moder",   "model": "s_m_m_k9_01" },
-    { "id": "206", "name_ru": "Полномочный агент",       "name_en": "Special agent",       "category": "gov",       "min_role": "admin",   "model": "s_m_m_fiboffice_01" },
-    { "id": "301", "name_ru": "Штурмовик SWAT",          "name_en": "SWAT operative",      "category": "swat",      "min_role": "admin",   "model": "s_m_y_swat_01" },
-    { "id": "302", "name_ru": "Спецназовец",             "name_en": "Task force",          "category": "swat",      "min_role": "admin",   "model": "s_m_y_blackops_01" },
-    { "id": "303", "name_ru": "Снайпер",                 "name_en": "Sniper",              "category": "swat",      "min_role": "admin",   "model": "s_m_y_blackops_02" },
-    { "id": "304", "name_ru": "Диверсант",               "name_en": "Demolition",          "category": "swat",      "min_role": "admin",   "model": "s_m_y_armychief_01" },
-    { "id": "305", "name_ru": "Командир SWAT",           "name_en": "SWAT commander",      "category": "swat",      "min_role": "admin",   "model": "s_m_y_swat_02" },
-    { "id": "306", "name_ru": "Агент IAA",               "name_en": "IAA agent",           "category": "swat",      "min_role": "creator", "model": "s_m_y_agent_01" },
-    { "id": "401", "name_ru": "Эксклюзив «Ночной Майами»","name_en": "Exclusive 'Night Miami'", "category": "exclusive", "min_role": "creator", "model": "a_f_y_beach_01" },
-    { "id": "402", "name_ru": "Эксклюзив «Рубин»",       "name_en": "Exclusive 'Ruby'",    "category": "exclusive", "min_role": "creator", "model": "a_f_y_business_02" },
-    { "id": "403", "name_ru": "Эксклюзив «Закат»",       "name_en": "Exclusive 'Sunset'",  "category": "exclusive", "min_role": "creator", "model": "a_m_beach_01" },
-    { "id": "404", "name_ru": "Эксклюзив «Неон»",        "name_en": "Exclusive 'Neon'",    "category": "exclusive", "min_role": "creator", "model": "a_f_y_thrift_01" },
-    { "id": "405", "name_ru": "Эксклюзив «Волна»",       "name_en": "Exclusive 'Wave'",     "category": "exclusive", "min_role": "creator", "model": "a_f_y_vinewood_03" },
-    { "id": "406", "name_ru": "Эксклюзив «Пальмы»",      "name_en": "Exclusive 'Palm'",     "category": "exclusive", "min_role": "creator", "model": "a_m_y_beach_01" },
-    { "id": "407", "name_ru": "Эксклюзив «Легенда»",     "name_en": "Exclusive 'Legend'",   "category": "exclusive", "min_role": "creator", "model": "a_m_y_vinewood_01" },
-    { "id": "408", "name_ru": "Эксклюзив «Тень города»", "name_en": "Exclusive 'City Shadow'", "category": "exclusive", "min_role": "creator", "model": "a_m_y_skater_02" }
-  ]
+ "catalog_version": 2,
+ "skins": [
+  {
+   "id": "1",
+   "name_ru": "Создатель",
+   "name_en": "Creator",
+   "model": "a_m_m_agent_02",
+   "category": "exclusive",
+   "gender": "male",
+   "min_role": "creator",
+   "tags": [
+    "Эксклюзив",
+    "Exclusive",
+    "Male",
+    "creator"
+   ]
+  },
+  {
+   "id": "2",
+   "name_ru": "Оперативник-2",
+   "name_en": "Officer 2",
+   "model": "s_m_m_highsec_02",
+   "category": "swat",
+   "gender": "male",
+   "min_role": "admin",
+   "tags": [
+    "Спецназ",
+    "SWAT",
+    "Male",
+    "admin"
+   ]
+  },
+  {
+   "id": "3",
+   "name_ru": "Оперативник-3",
+   "name_en": "Officer 3",
+   "model": "s_m_y_xmech_01",
+   "category": "swat",
+   "gender": "male",
+   "min_role": "admin",
+   "tags": [
+    "Спецназ",
+    "SWAT",
+    "Male",
+    "admin"
+   ]
+  },
+  {
+   "id": "4",
+   "name_ru": "Оперативник-4",
+   "name_en": "Officer 4",
+   "model": "s_m_y_cop_01",
+   "category": "swat",
+   "gender": "male",
+   "min_role": "admin",
+   "tags": [
+    "Спецназ",
+    "SWAT",
+    "Male",
+    "admin"
+   ]
+  },
+  {
+   "id": "5",
+   "name_ru": "Оперативник-5",
+   "name_en": "Officer 5",
+   "model": "s_m_y_swb_01",
+   "category": "swat",
+   "gender": "male",
+   "min_role": "admin",
+   "tags": [
+    "Спецназ",
+    "SWAT",
+    "Male",
+    "admin"
+   ]
+  },
+  {
+   "id": "6",
+   "name_ru": "Оперативник-6",
+   "name_en": "Officer 6",
+   "model": "s_m_y_sheriff_01",
+   "category": "swat",
+   "gender": "male",
+   "min_role": "admin",
+   "tags": [
+    "Спецназ",
+    "SWAT",
+    "Male",
+    "admin"
+   ]
+  },
+  {
+   "id": "7",
+   "name_ru": "Оперативник-7",
+   "name_en": "Officer 7",
+   "model": "s_m_y_state_01",
+   "category": "swat",
+   "gender": "male",
+   "min_role": "admin",
+   "tags": [
+    "Спецназ",
+    "SWAT",
+    "Male",
+    "admin"
+   ]
+  },
+  {
+   "id": "8",
+   "name_ru": "Оперативник-8",
+   "name_en": "Officer 8",
+   "model": "s_m_y_ranger_01",
+   "category": "swat",
+   "gender": "male",
+   "min_role": "admin",
+   "tags": [
+    "Спецназ",
+    "SWAT",
+    "Male",
+    "admin"
+   ]
+  },
+  {
+   "id": "9",
+   "name_ru": "Оперативник-9",
+   "name_en": "Officer 9",
+   "model": "s_m_y_prisoner_01",
+   "category": "swat",
+   "gender": "male",
+   "min_role": "admin",
+   "tags": [
+    "Спецназ",
+    "SWAT",
+    "Male",
+    "admin"
+   ]
+  },
+  {
+   "id": "10",
+   "name_ru": "Оперативник-10",
+   "name_en": "Officer 10",
+   "model": "s_m_y_fibm_01",
+   "category": "swat",
+   "gender": "male",
+   "min_role": "admin",
+   "tags": [
+    "Спецназ",
+    "SWAT",
+    "Male",
+    "admin"
+   ]
+  },
+  {
+   "id": "11",
+   "name_ru": "Чиновник-11",
+   "name_en": "Civil Servant 11",
+   "model": "s_m_m_security_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "12",
+   "name_ru": "Чиновник-12",
+   "name_en": "Civil Servant 12",
+   "model": "s_m_m_doc_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "13",
+   "name_ru": "Чиновник-13",
+   "name_en": "Civil Servant 13",
+   "model": "s_m_m_armoured_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "14",
+   "name_ru": "Чиновник-14",
+   "name_en": "Civil Servant 14",
+   "model": "s_m_m_cop_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "15",
+   "name_ru": "Чиновник-15",
+   "name_en": "Civil Servant 15",
+   "model": "s_m_m_prison_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "16",
+   "name_ru": "Чиновник-16",
+   "name_en": "Civil Servant 16",
+   "model": "s_m_m_strprof_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "17",
+   "name_ru": "Чиновник-17",
+   "name_en": "Civil Servant 17",
+   "model": "s_m_m_transit_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "18",
+   "name_ru": "Чиновник-18",
+   "name_en": "Civil Servant 18",
+   "model": "s_m_m_finance_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "19",
+   "name_ru": "Чиновник-19",
+   "name_en": "Civil Servant 19",
+   "model": "s_m_m_pilot_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "20",
+   "name_ru": "Чиновник-20",
+   "name_en": "Civil Servant 20",
+   "model": "s_m_m_strserv_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "21",
+   "name_ru": "Чиновник-21",
+   "name_en": "Civil Servant 21",
+   "model": "s_m_m_highsec_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "22",
+   "name_ru": "Чиновник-22",
+   "name_en": "Civil Servant 22",
+   "model": "s_m_m_lowsec_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "23",
+   "name_ru": "Чиновник-23",
+   "name_en": "Civil Servant 23",
+   "model": "s_m_m_sweatshop_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "24",
+   "name_ru": "Чиновник-24",
+   "name_en": "Civil Servant 24",
+   "model": "s_m_m_migrant_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "25",
+   "name_ru": "Чиновник-25",
+   "name_en": "Civil Servant 25",
+   "model": "s_m_m_mariachi_01",
+   "category": "gov",
+   "gender": "male",
+   "min_role": "moder",
+   "tags": [
+    "Гос. структура",
+    "Government",
+    "Male",
+    "moder"
+   ]
+  },
+  {
+   "id": "26",
+   "name_ru": "Бандит-26",
+   "name_en": "Gangster 26",
+   "model": "s_m_m_strdeal_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "27",
+   "name_ru": "Бандит-27",
+   "name_en": "Gangster 27",
+   "model": "a_m_m_vagos_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "28",
+   "name_ru": "Бандит-28",
+   "name_en": "Gangster 28",
+   "model": "a_m_m_dealer_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "29",
+   "name_ru": "Бандит-29",
+   "name_en": "Gangster 29",
+   "model": "a_m_m_armenian_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "30",
+   "name_ru": "Бандит-30",
+   "name_en": "Gangster 30",
+   "model": "a_b_m_man_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "31",
+   "name_ru": "Бандит-31",
+   "name_en": "Gangster 31",
+   "model": "a_b_m_man_02",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "32",
+   "name_ru": "Бандит-32",
+   "name_en": "Gangster 32",
+   "model": "a_m_y_blackops_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "33",
+   "name_ru": "Бандит-33",
+   "name_en": "Gangster 33",
+   "model": "a_m_y_blackops_02",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "34",
+   "name_ru": "Бандит-34",
+   "name_en": "Gangster 34",
+   "model": "s_m_y_blackops_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "35",
+   "name_ru": "Бандит-35",
+   "name_en": "Gangster 35",
+   "model": "s_m_y_blackops_02",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "36",
+   "name_ru": "Бандит-36",
+   "name_en": "Gangster 36",
+   "model": "s_m_y_ballas01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "37",
+   "name_ru": "Бандит-37",
+   "name_en": "Gangster 37",
+   "model": "s_m_y_gang_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "38",
+   "name_ru": "Бандит-38",
+   "name_en": "Gangster 38",
+   "model": "a_m_y_famca_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "39",
+   "name_ru": "Бандит-39",
+   "name_en": "Gangster 39",
+   "model": "a_m_y_famdnf_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "40",
+   "name_ru": "Бандит-40",
+   "name_en": "Gangster 40",
+   "model": "a_m_y_ho_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "41",
+   "name_ru": "Бандит-41",
+   "name_en": "Gangster 41",
+   "model": "a_m_y_juggalo_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "42",
+   "name_ru": "Бандит-42",
+   "name_en": "Gangster 42",
+   "model": "a_m_y_lane_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "43",
+   "name_ru": "Бандит-43",
+   "name_en": "Gangster 43",
+   "model": "a_m_y_latino_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "44",
+   "name_ru": "Бандит-44",
+   "name_en": "Gangster 44",
+   "model": "a_m_y_ls_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "45",
+   "name_ru": "Бандит-45",
+   "name_en": "Gangster 45",
+   "model": "a_m_y_methhead_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "46",
+   "name_ru": "Бандит-46",
+   "name_en": "Gangster 46",
+   "model": "a_m_y_odjak_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "47",
+   "name_ru": "Бандит-47",
+   "name_en": "Gangster 47",
+   "model": "a_m_y_stbla_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "48",
+   "name_ru": "Бандит-48",
+   "name_en": "Gangster 48",
+   "model": "a_m_y_strvard_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "49",
+   "name_ru": "Бандит-49",
+   "name_en": "Gangster 49",
+   "model": "a_m_y_prisblb_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "50",
+   "name_ru": "Бандит-50",
+   "name_en": "Gangster 50",
+   "model": "a_m_k_boy_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "51",
+   "name_ru": "Бандит-51",
+   "name_en": "Gangster 51",
+   "model": "a_m_y_copless_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "52",
+   "name_ru": "Бандит-52",
+   "name_en": "Gangster 52",
+   "model": "s_m_m_strdeal_02",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "53",
+   "name_ru": "Бандит-53",
+   "name_en": "Gangster 53",
+   "model": "a_m_m_poppy_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "54",
+   "name_ru": "Бандит-54",
+   "name_en": "Gangster 54",
+   "model": "a_m_y_chip_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "55",
+   "name_ru": "Бандит-55",
+   "name_en": "Gangster 55",
+   "model": "a_m_y_ktown_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "56",
+   "name_ru": "Бандит-56",
+   "name_en": "Gangster 56",
+   "model": "a_m_y_korean_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "57",
+   "name_ru": "Бандит-57",
+   "name_en": "Gangster 57",
+   "model": "a_m_y_jetset_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "58",
+   "name_ru": "Бандит-58",
+   "name_en": "Gangster 58",
+   "model": "s_m_y_hipster_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "59",
+   "name_ru": "Бандит-59",
+   "name_en": "Gangster 59",
+   "model": "a_m_y_hippy_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "60",
+   "name_ru": "Бандит-60",
+   "name_en": "Gangster 60",
+   "model": "a_m_y_soucent_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "61",
+   "name_ru": "Бандит-61",
+   "name_en": "Gangster 61",
+   "model": "a_m_y_vinewood_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "62",
+   "name_ru": "Бандит-62",
+   "name_en": "Gangster 62",
+   "model": "a_m_y_beach_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "63",
+   "name_ru": "Бандит-63",
+   "name_en": "Gangster 63",
+   "model": "a_m_y_beachtats_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "64",
+   "name_ru": "Бандит-64",
+   "name_en": "Gangster 64",
+   "model": "a_m_y_basketball_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "65",
+   "name_ru": "Бандит-65",
+   "name_en": "Gangster 65",
+   "model": "a_m_y_brifcase_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "66",
+   "name_ru": "Бандит-66",
+   "name_en": "Gangster 66",
+   "model": "s_m_y_pilot_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "67",
+   "name_ru": "Бандит-67",
+   "name_en": "Gangster 67",
+   "model": "s_m_y_security_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "68",
+   "name_ru": "Бандит-68",
+   "name_en": "Gangster 68",
+   "model": "a_m_y_ballas_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "69",
+   "name_ru": "Бандит-69",
+   "name_en": "Gangster 69",
+   "model": "a_m_y_problack_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "70",
+   "name_ru": "Бандит-70",
+   "name_en": "Gangster 70",
+   "model": "a_m_y_prisblu_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "71",
+   "name_ru": "Бандит-71",
+   "name_en": "Gangster 71",
+   "model": "a_m_y_genstreet_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "72",
+   "name_ru": "Бандит-72",
+   "name_en": "Gangster 72",
+   "model": "a_m_y_grill_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "73",
+   "name_ru": "Бандит-73",
+   "name_en": "Gangster 73",
+   "model": "a_m_y_gumbo_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "74",
+   "name_ru": "Бандит-74",
+   "name_en": "Gangster 74",
+   "model": "s_m_m_southpark_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "75",
+   "name_ru": "Бандит-75",
+   "name_en": "Gangster 75",
+   "model": "a_m_y_skater_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "76",
+   "name_ru": "Бандит-76",
+   "name_en": "Gangster 76",
+   "model": "a_m_y_stbla_02",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "77",
+   "name_ru": "Бандит-77",
+   "name_en": "Gangster 77",
+   "model": "a_m_y_tattoo_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "78",
+   "name_ru": "Бандит-78",
+   "name_en": "Gangster 78",
+   "model": "a_m_y_hick_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "79",
+   "name_ru": "Бандит-79",
+   "name_en": "Gangster 79",
+   "model": "a_m_y_motobike_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "80",
+   "name_ru": "Бандит-80",
+   "name_en": "Gangster 80",
+   "model": "a_m_y_strcome_01",
+   "category": "gang",
+   "gender": "male",
+   "min_role": "vip",
+   "tags": [
+    "Банды",
+    "Gangs",
+    "Male",
+    "vip"
+   ]
+  },
+  {
+   "id": "81",
+   "name_ru": "Гражданин-81",
+   "name_en": "Citizen 81",
+   "model": "a_m_m_business_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "82",
+   "name_ru": "Гражданка-82",
+   "name_en": "Citizen 82",
+   "model": "a_f_y_beach_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "83",
+   "name_ru": "Гражданин-83",
+   "name_en": "Citizen 83",
+   "model": "a_m_m_fieldworker_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "84",
+   "name_ru": "Гражданка-84",
+   "name_en": "Citizen 84",
+   "model": "a_f_y_business_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "85",
+   "name_ru": "Гражданин-85",
+   "name_en": "Citizen 85",
+   "model": "a_m_m_prolhost_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "86",
+   "name_ru": "Гражданка-86",
+   "name_en": "Citizen 86",
+   "model": "a_f_y_vinos_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "87",
+   "name_ru": "Гражданин-87",
+   "name_en": "Citizen 87",
+   "model": "a_m_m_trucker_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "88",
+   "name_ru": "Гражданка-88",
+   "name_en": "Citizen 88",
+   "model": "a_f_y_tourist_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "89",
+   "name_ru": "Гражданин-89",
+   "name_en": "Citizen 89",
+   "model": "a_m_m_hasjew_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "90",
+   "name_ru": "Гражданка-90",
+   "name_en": "Citizen 90",
+   "model": "a_f_y_runner_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "91",
+   "name_ru": "Гражданин-91",
+   "name_en": "Citizen 91",
+   "model": "a_m_m_socl_desert01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "92",
+   "name_ru": "Гражданка-92",
+   "name_en": "Citizen 92",
+   "model": "a_f_y_sweatshop_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "93",
+   "name_ru": "Гражданин-93",
+   "name_en": "Citizen 93",
+   "model": "a_m_m_strpreach_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "94",
+   "name_ru": "Гражданка-94",
+   "name_en": "Citizen 94",
+   "model": "a_f_y_top_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "95",
+   "name_ru": "Гражданин-95",
+   "name_en": "Citizen 95",
+   "model": "a_m_m_soucent_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "96",
+   "name_ru": "Гражданка-96",
+   "name_en": "Citizen 96",
+   "model": "a_f_y_skater_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "97",
+   "name_ru": "Гражданин-97",
+   "name_en": "Citizen 97",
+   "model": "a_m_m_genfat_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "98",
+   "name_ru": "Гражданка-98",
+   "name_en": "Citizen 98",
+   "model": "a_f_y_thief_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "99",
+   "name_ru": "Гражданин-99",
+   "name_en": "Citizen 99",
+   "model": "a_m_m_strpreach_02",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "100",
+   "name_ru": "Гражданка-100",
+   "name_en": "Citizen 100",
+   "model": "a_f_y_hooker_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "101",
+   "name_ru": "Гражданин-101",
+   "name_en": "Citizen 101",
+   "model": "a_m_m_citysociety_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "102",
+   "name_ru": "Гражданка-102",
+   "name_en": "Citizen 102",
+   "model": "a_f_y_prostit_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "103",
+   "name_ru": "Гражданин-103",
+   "name_en": "Citizen 103",
+   "model": "a_m_m_behaviour_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "104",
+   "name_ru": "Гражданка-104",
+   "name_en": "Citizen 104",
+   "model": "a_f_y_juggalo_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "105",
+   "name_ru": "Гражданин-105",
+   "name_en": "Citizen 105",
+   "model": "a_m_m_blwdress_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "106",
+   "name_ru": "Гражданка-106",
+   "name_en": "Citizen 106",
+   "model": "a_f_y_american_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "107",
+   "name_ru": "Гражданин-107",
+   "name_en": "Citizen 107",
+   "model": "a_m_m_dockworker_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "108",
+   "name_ru": "Гражданка-108",
+   "name_en": "Citizen 108",
+   "model": "a_f_y_hippie_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "109",
+   "name_ru": "Гражданин-109",
+   "name_en": "Citizen 109",
+   "model": "a_m_m_prisguard_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "110",
+   "name_ru": "Гражданка-110",
+   "name_en": "Citizen 110",
+   "model": "a_f_y_stripper_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "111",
+   "name_ru": "Гражданин-111",
+   "name_en": "Citizen 111",
+   "model": "a_m_m_mov_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "112",
+   "name_ru": "Гражданка-112",
+   "name_en": "Citizen 112",
+   "model": "a_f_y_shop_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "113",
+   "name_ru": "Гражданин-113",
+   "name_en": "Citizen 113",
+   "model": "a_m_m_farmer_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "114",
+   "name_ru": "Гражданка-114",
+   "name_en": "Citizen 114",
+   "model": "a_f_y_fitness_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "115",
+   "name_ru": "Гражданин-115",
+   "name_en": "Citizen 115",
+   "model": "a_m_m_chicold_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "116",
+   "name_ru": "Гражданка-116",
+   "name_en": "Citizen 116",
+   "model": "a_f_y_beachtats_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "117",
+   "name_ru": "Гражданин-117",
+   "name_en": "Citizen 117",
+   "model": "a_m_m_eatsssa_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "118",
+   "name_ru": "Гражданка-118",
+   "name_en": "Citizen 118",
+   "model": "a_f_y_cityskater_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "119",
+   "name_ru": "Гражданин-119",
+   "name_en": "Citizen 119",
+   "model": "a_m_m_strperf_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "120",
+   "name_ru": "Гражданка-120",
+   "name_en": "Citizen 120",
+   "model": "a_f_y_hiker_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "121",
+   "name_ru": "Гражданин-121",
+   "name_en": "Citizen 121",
+   "model": "a_m_m_jewelsec_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "122",
+   "name_ru": "Гражданка-122",
+   "name_en": "Citizen 122",
+   "model": "a_f_y_basketball_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "123",
+   "name_ru": "Гражданин-123",
+   "name_en": "Citizen 123",
+   "model": "a_m_m_stewi_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "124",
+   "name_ru": "Гражданка-124",
+   "name_en": "Citizen 124",
+   "model": "a_f_y_tramp_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "125",
+   "name_ru": "Гражданин-125",
+   "name_en": "Citizen 125",
+   "model": "a_m_m_skidrow_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "126",
+   "name_ru": "Гражданка-126",
+   "name_en": "Citizen 126",
+   "model": "a_f_y_tennis_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "127",
+   "name_ru": "Гражданин-127",
+   "name_en": "Citizen 127",
+   "model": "a_m_m_trampbeac_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "128",
+   "name_ru": "Гражданка-128",
+   "name_en": "Citizen 128",
+   "model": "a_f_y_yoga_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "129",
+   "name_ru": "Гражданин-129",
+   "name_en": "Citizen 129",
+   "model": "a_m_m_bouncer_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "130",
+   "name_ru": "Гражданка-130",
+   "name_en": "Citizen 130",
+   "model": "a_f_y_movprem_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "131",
+   "name_ru": "Гражданин-131",
+   "name_en": "Citizen 131",
+   "model": "a_m_m_hillbilly_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "132",
+   "name_ru": "Гражданка-132",
+   "name_en": "Citizen 132",
+   "model": "a_f_y_ranger_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "133",
+   "name_ru": "Гражданин-133",
+   "name_en": "Citizen 133",
+   "model": "a_m_m_videoeditor_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "134",
+   "name_ru": "Гражданка-134",
+   "name_en": "Citizen 134",
+   "model": "a_f_y_messy_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "135",
+   "name_ru": "Гражданин-135",
+   "name_en": "Citizen 135",
+   "model": "a_m_m_rurmeth_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "136",
+   "name_ru": "Гражданка-136",
+   "name_en": "Citizen 136",
+   "model": "a_f_y_elementary_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "137",
+   "name_ru": "Гражданин-137",
+   "name_en": "Citizen 137",
+   "model": "a_m_m_agent_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "138",
+   "name_ru": "Гражданка-138",
+   "name_en": "Citizen 138",
+   "model": "a_f_y_deaf_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "139",
+   "name_ru": "Гражданин-139",
+   "name_en": "Citizen 139",
+   "model": "a_m_m_copless_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "140",
+   "name_ru": "Гражданка-140",
+   "name_en": "Citizen 140",
+   "model": "a_f_y_lamales_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "141",
+   "name_ru": "Гражданин-141",
+   "name_en": "Citizen 141",
+   "model": "a_m_m_gardener_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "142",
+   "name_ru": "Гражданка-142",
+   "name_en": "Citizen 142",
+   "model": "a_f_y_agent_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "143",
+   "name_ru": "Гражданин-143",
+   "name_en": "Citizen 143",
+   "model": "a_m_m_strvendor_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "144",
+   "name_ru": "Гражданка-144",
+   "name_en": "Citizen 144",
+   "model": "a_f_y_prolhost_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "145",
+   "name_ru": "Гражданин-145",
+   "name_en": "Citizen 145",
+   "model": "a_m_m_transit_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "146",
+   "name_ru": "Гражданка-146",
+   "name_en": "Citizen 146",
+   "model": "a_f_y_military_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "147",
+   "name_ru": "Гражданин-147",
+   "name_en": "Citizen 147",
+   "model": "a_m_m_barman_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "148",
+   "name_ru": "Гражданка-148",
+   "name_en": "Citizen 148",
+   "model": "a_f_y_police_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "149",
+   "name_ru": "Гражданин-149",
+   "name_en": "Citizen 149",
+   "model": "a_m_m_chef_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "150",
+   "name_ru": "Гражданка-150",
+   "name_en": "Citizen 150",
+   "model": "a_f_y_fiboffice_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "151",
+   "name_ru": "Гражданин-151",
+   "name_en": "Citizen 151",
+   "model": "a_m_m_mma_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "152",
+   "name_ru": "Гражданка-152",
+   "name_en": "Citizen 152",
+   "model": "a_f_y_ciaagent_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "153",
+   "name_ru": "Гражданин-153",
+   "name_en": "Citizen 153",
+   "model": "a_m_m_golfer_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "154",
+   "name_ru": "Гражданка-154",
+   "name_en": "Citizen 154",
+   "model": "a_f_y_golfer_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "155",
+   "name_ru": "Гражданин-155",
+   "name_en": "Citizen 155",
+   "model": "a_m_m_glenstank_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "156",
+   "name_ru": "Гражданка-156",
+   "name_en": "Citizen 156",
+   "model": "a_f_y_highsecurity_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "157",
+   "name_ru": "Гражданин-157",
+   "name_en": "Citizen 157",
+   "model": "a_m_m_hippie_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "158",
+   "name_ru": "Гражданка-158",
+   "name_en": "Citizen 158",
+   "model": "a_f_y_strperf_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "159",
+   "name_ru": "Гражданин-159",
+   "name_en": "Citizen 159",
+   "model": "a_m_m_janitor_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "160",
+   "name_ru": "Гражданка-160",
+   "name_en": "Citizen 160",
+   "model": "a_f_y_beach_02",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "161",
+   "name_ru": "Гражданин-161",
+   "name_en": "Citizen 161",
+   "model": "a_m_m_photographe_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "162",
+   "name_ru": "Гражданка-162",
+   "name_en": "Citizen 162",
+   "model": "a_f_y_business_02",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "163",
+   "name_ru": "Гражданин-163",
+   "name_en": "Citizen 163",
+   "model": "a_m_m_politics_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "164",
+   "name_ru": "Гражданка-164",
+   "name_en": "Citizen 164",
+   "model": "a_f_y_tourist_02",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "165",
+   "name_ru": "Гражданин-165",
+   "name_en": "Citizen 165",
+   "model": "a_m_m_houseoffice_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "166",
+   "name_ru": "Гражданка-166",
+   "name_en": "Citizen 166",
+   "model": "a_f_y_sofia_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "167",
+   "name_ru": "Гражданин-167",
+   "name_en": "Citizen 167",
+   "model": "a_m_m_software_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "168",
+   "name_ru": "Гражданка-168",
+   "name_en": "Citizen 168",
+   "model": "a_f_y_ktown_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "169",
+   "name_ru": "Гражданин-169",
+   "name_en": "Citizen 169",
+   "model": "a_m_m_topless_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "170",
+   "name_ru": "Гражданка-170",
+   "name_en": "Citizen 170",
+   "model": "a_f_y_chin_goon_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "171",
+   "name_ru": "Гражданин-171",
+   "name_en": "Citizen 171",
+   "model": "a_m_m_ciaagent_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "172",
+   "name_ru": "Гражданка-172",
+   "name_en": "Citizen 172",
+   "model": "a_f_y_hipster_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "173",
+   "name_ru": "Гражданин-173",
+   "name_en": "Citizen 173",
+   "model": "a_m_m_fiboffice_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "174",
+   "name_ru": "Гражданка-174",
+   "name_en": "Citizen 174",
+   "model": "a_f_y_grill_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "175",
+   "name_ru": "Гражданин-175",
+   "name_en": "Citizen 175",
+   "model": "a_m_m_highsecurity_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "176",
+   "name_ru": "Гражданка-176",
+   "name_en": "Citizen 176",
+   "model": "a_f_y_strvend_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "177",
+   "name_ru": "Гражданин-177",
+   "name_en": "Citizen 177",
+   "model": "a_m_m_armoured_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "178",
+   "name_ru": "Гражданка-178",
+   "name_en": "Citizen 178",
+   "model": "a_f_y_vinewood_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "179",
+   "name_ru": "Гражданин-179",
+   "name_en": "Citizen 179",
+   "model": "a_m_m_migrant_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "180",
+   "name_ru": "Гражданка-180",
+   "name_en": "Citizen 180",
+   "model": "a_f_y_sexschool_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "181",
+   "name_ru": "Гражданин-181",
+   "name_en": "Citizen 181",
+   "model": "a_m_m_convcctv_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "182",
+   "name_ru": "Гражданка-182",
+   "name_en": "Citizen 182",
+   "model": "a_f_y_terrortourist_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "183",
+   "name_ru": "Гражданин-183",
+   "name_en": "Citizen 183",
+   "model": "a_m_m_ktown_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "184",
+   "name_ru": "Гражданка-184",
+   "name_en": "Citizen 184",
+   "model": "s_f_y_runner_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "185",
+   "name_ru": "Гражданин-185",
+   "name_en": "Citizen 185",
+   "model": "a_m_m_lathandy_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "186",
+   "name_ru": "Гражданка-186",
+   "name_en": "Citizen 186",
+   "model": "s_f_y_mounter_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "187",
+   "name_ru": "Гражданин-187",
+   "name_en": "Citizen 187",
+   "model": "a_m_m_odjson_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "188",
+   "name_ru": "Гражданка-188",
+   "name_en": "Citizen 188",
+   "model": "s_f_y_scaffold_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "189",
+   "name_ru": "Гражданин-189",
+   "name_en": "Citizen 189",
+   "model": "a_m_m_cbus_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "190",
+   "name_ru": "Гражданка-190",
+   "name_en": "Citizen 190",
+   "model": "s_f_y_stripperlite_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "191",
+   "name_ru": "Гражданин-191",
+   "name_en": "Citizen 191",
+   "model": "a_m_m_bikehire_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "192",
+   "name_ru": "Гражданка-192",
+   "name_en": "Citizen 192",
+   "model": "s_f_y_stockings_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "193",
+   "name_ru": "Гражданин-193",
+   "name_en": "Citizen 193",
+   "model": "a_m_m_commutex_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "194",
+   "name_ru": "Гражданка-194",
+   "name_en": "Citizen 194",
+   "model": "s_f_y_airhostess_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "195",
+   "name_ru": "Гражданин-195",
+   "name_en": "Citizen 195",
+   "model": "a_m_m_wifes_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "196",
+   "name_ru": "Гражданка-196",
+   "name_en": "Citizen 196",
+   "model": "s_f_y_bar_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "197",
+   "name_ru": "Гражданин-197",
+   "name_en": "Citizen 197",
+   "model": "s_m_m_linecook",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "198",
+   "name_ru": "Гражданка-198",
+   "name_en": "Citizen 198",
+   "model": "s_f_y_bartender_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "199",
+   "name_ru": "Гражданин-199",
+   "name_en": "Citizen 199",
+   "model": "s_m_m_pilot_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "200",
+   "name_ru": "Гражданка-200",
+   "name_en": "Citizen 200",
+   "model": "s_f_y_beach_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "201",
+   "name_ru": "Гражданин-201",
+   "name_en": "Citizen 201",
+   "model": "s_m_m_security_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "202",
+   "name_ru": "Гражданка-202",
+   "name_en": "Citizen 202",
+   "model": "s_f_y_beachvesp_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "203",
+   "name_ru": "Гражданин-203",
+   "name_en": "Citizen 203",
+   "model": "s_m_m_strserv_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "204",
+   "name_ru": "Гражданка-204",
+   "name_en": "Citizen 204",
+   "model": "s_f_y_bodybuild_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "205",
+   "name_ru": "Гражданин-205",
+   "name_en": "Citizen 205",
+   "model": "s_m_m_sweatshop_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "206",
+   "name_ru": "Гражданка-206",
+   "name_en": "Citizen 206",
+   "model": "s_f_y_coastguard_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "207",
+   "name_ru": "Гражданин-207",
+   "name_en": "Citizen 207",
+   "model": "s_m_m_finance_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "208",
+   "name_ru": "Гражданка-208",
+   "name_en": "Citizen 208",
+   "model": "s_f_y_cop_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "209",
+   "name_ru": "Гражданин-209",
+   "name_en": "Citizen 209",
+   "model": "s_m_m_highsec_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "210",
+   "name_ru": "Гражданка-210",
+   "name_en": "Citizen 210",
+   "model": "s_f_y_factory_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "211",
+   "name_ru": "Гражданин-211",
+   "name_en": "Citizen 211",
+   "model": "s_m_m_lowsec_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "212",
+   "name_ru": "Гражданка-212",
+   "name_en": "Citizen 212",
+   "model": "s_f_y_fat_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "213",
+   "name_ru": "Гражданин-213",
+   "name_en": "Citizen 213",
+   "model": "s_m_m_mariachi_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "214",
+   "name_ru": "Гражданка-214",
+   "name_en": "Citizen 214",
+   "model": "s_f_y_hooker_02",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "215",
+   "name_ru": "Гражданин-215",
+   "name_en": "Citizen 215",
+   "model": "s_m_m_migrant_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "216",
+   "name_ru": "Гражданка-216",
+   "name_en": "Citizen 216",
+   "model": "s_f_y_hooker_03",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "217",
+   "name_ru": "Гражданин-217",
+   "name_en": "Citizen 217",
+   "model": "s_m_m_southpark_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "218",
+   "name_ru": "Гражданка-218",
+   "name_en": "Citizen 218",
+   "model": "s_f_y_juggler_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "219",
+   "name_ru": "Гражданин-219",
+   "name_en": "Citizen 219",
+   "model": "s_m_m_stockman_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "220",
+   "name_ru": "Гражданка-220",
+   "name_en": "Citizen 220",
+   "model": "s_f_y_metalfarm_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "221",
+   "name_ru": "Гражданин-221",
+   "name_en": "Citizen 221",
+   "model": "s_m_m_bankman_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "222",
+   "name_ru": "Гражданка-222",
+   "name_en": "Citizen 222",
+   "model": "s_f_y_movprem_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "223",
+   "name_ru": "Гражданин-223",
+   "name_en": "Citizen 223",
+   "model": "s_m_m_strout_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "224",
+   "name_ru": "Гражданка-224",
+   "name_en": "Citizen 224",
+   "model": "s_f_y_spy_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "225",
+   "name_ru": "Гражданин-225",
+   "name_en": "Citizen 225",
+   "model": "s_m_m_doc_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "226",
+   "name_ru": "Гражданка-226",
+   "name_en": "Citizen 226",
+   "model": "s_f_y_stewardess_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "227",
+   "name_ru": "Гражданин-227",
+   "name_en": "Citizen 227",
+   "model": "s_m_m_strdeal_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "228",
+   "name_ru": "Гражданка-228",
+   "name_en": "Citizen 228",
+   "model": "s_f_y_stripper_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "229",
+   "name_ru": "Гражданин-229",
+   "name_en": "Citizen 229",
+   "model": "s_m_m_studio_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "230",
+   "name_ru": "Гражданка-230",
+   "name_en": "Citizen 230",
+   "model": "s_f_y_stripper_pro",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "231",
+   "name_ru": "Гражданин-231",
+   "name_en": "Citizen 231",
+   "model": "s_m_m_dock_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "232",
+   "name_ru": "Гражданка-232",
+   "name_en": "Citizen 232",
+   "model": "s_f_y_sweatshop_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "233",
+   "name_ru": "Гражданин-233",
+   "name_en": "Citizen 233",
+   "model": "s_m_m_transit_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "234",
+   "name_ru": "Гражданка-234",
+   "name_en": "Citizen 234",
+   "model": "s_f_y_tools_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "235",
+   "name_ru": "Гражданин-235",
+   "name_en": "Citizen 235",
+   "model": "s_m_m_autoshop_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "236",
+   "name_ru": "Гражданка-236",
+   "name_en": "Citizen 236",
+   "model": "s_f_y_tramp_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "237",
+   "name_ru": "Гражданин-237",
+   "name_en": "Citizen 237",
+   "model": "a_m_y_beachvesp_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "238",
+   "name_ru": "Гражданка-238",
+   "name_en": "Citizen 238",
+   "model": "s_f_y_maintenance_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "239",
+   "name_ru": "Гражданин-239",
+   "name_en": "Citizen 239",
+   "model": "a_m_y_beach_02",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "240",
+   "name_ru": "Гражданка-240",
+   "name_en": "Citizen 240",
+   "model": "s_f_y_shop_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "241",
+   "name_ru": "Гражданин-241",
+   "name_en": "Citizen 241",
+   "model": "a_m_y_beachtats_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "242",
+   "name_ru": "Гражданка-242",
+   "name_en": "Citizen 242",
+   "model": "s_f_y_security_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "243",
+   "name_ru": "Гражданин-243",
+   "name_en": "Citizen 243",
+   "model": "a_m_y_basketball_02",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "244",
+   "name_ru": "Гражданка-244",
+   "name_en": "Citizen 244",
+   "model": "a_f_m_beachst_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "245",
+   "name_ru": "Гражданин-245",
+   "name_en": "Citizen 245",
+   "model": "a_m_y_beach_03",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "246",
+   "name_ru": "Гражданка-246",
+   "name_en": "Citizen 246",
+   "model": "a_f_m_business_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "247",
+   "name_ru": "Гражданин-247",
+   "name_en": "Citizen 247",
+   "model": "a_m_y_brifcase_02",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "248",
+   "name_ru": "Гражданка-248",
+   "name_en": "Citizen 248",
+   "model": "a_f_m_prolhost_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "249",
+   "name_ru": "Гражданин-249",
+   "name_en": "Citizen 249",
+   "model": "a_m_y_business_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "250",
+   "name_ru": "Гражданка-250",
+   "name_en": "Citizen 250",
+   "model": "a_f_m_sweatsh_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "251",
+   "name_ru": "Гражданин-251",
+   "name_en": "Citizen 251",
+   "model": "a_m_y_business_02",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "252",
+   "name_ru": "Гражданка-252",
+   "name_en": "Citizen 252",
+   "model": "a_f_m_trampbeac_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "253",
+   "name_ru": "Гражданин-253",
+   "name_en": "Citizen 253",
+   "model": "a_m_y_chin_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "254",
+   "name_ru": "Гражданка-254",
+   "name_en": "Citizen 254",
+   "model": "a_f_y_beach_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "255",
+   "name_ru": "Гражданин-255",
+   "name_en": "Citizen 255",
+   "model": "a_m_y_construction_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "256",
+   "name_ru": "Гражданка-256",
+   "name_en": "Citizen 256",
+   "model": "a_f_y_business_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "257",
+   "name_ru": "Гражданин-257",
+   "name_en": "Citizen 257",
+   "model": "a_m_y_deniscool_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "258",
+   "name_ru": "Гражданка-258",
+   "name_en": "Citizen 258",
+   "model": "a_f_y_vinos_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "259",
+   "name_ru": "Гражданин-259",
+   "name_en": "Citizen 259",
+   "model": "a_m_y_devin_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "260",
+   "name_ru": "Гражданка-260",
+   "name_en": "Citizen 260",
+   "model": "a_f_y_tourist_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "261",
+   "name_ru": "Гражданин-261",
+   "name_en": "Citizen 261",
+   "model": "a_m_y_fixer_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "262",
+   "name_ru": "Гражданка-262",
+   "name_en": "Citizen 262",
+   "model": "a_f_y_runner_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "263",
+   "name_ru": "Гражданин-263",
+   "name_en": "Citizen 263",
+   "model": "a_m_y_hockey_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "264",
+   "name_ru": "Гражданка-264",
+   "name_en": "Citizen 264",
+   "model": "a_f_y_sweatshop_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "265",
+   "name_ru": "Гражданин-265",
+   "name_en": "Citizen 265",
+   "model": "a_m_y_juggalo_02",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "266",
+   "name_ru": "Гражданка-266",
+   "name_en": "Citizen 266",
+   "model": "a_f_y_top_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "267",
+   "name_ru": "Гражданин-267",
+   "name_en": "Citizen 267",
+   "model": "a_m_y_ktown_02",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "268",
+   "name_ru": "Гражданка-268",
+   "name_en": "Citizen 268",
+   "model": "a_f_y_skater_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "269",
+   "name_ru": "Гражданин-269",
+   "name_en": "Citizen 269",
+   "model": "a_m_y_military_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "270",
+   "name_ru": "Гражданка-270",
+   "name_en": "Citizen 270",
+   "model": "a_f_y_thief_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "271",
+   "name_ru": "Гражданин-271",
+   "name_en": "Citizen 271",
+   "model": "a_m_y_mma_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "272",
+   "name_ru": "Гражданка-272",
+   "name_en": "Citizen 272",
+   "model": "a_f_y_hooker_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "273",
+   "name_ru": "Гражданин-273",
+   "name_en": "Citizen 273",
+   "model": "a_m_y_moor_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "274",
+   "name_ru": "Гражданка-274",
+   "name_en": "Citizen 274",
+   "model": "a_f_y_prostit_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "275",
+   "name_ru": "Гражданин-275",
+   "name_en": "Citizen 275",
+   "model": "a_m_y_mountainer_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "276",
+   "name_ru": "Гражданка-276",
+   "name_en": "Citizen 276",
+   "model": "a_f_y_juggalo_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "277",
+   "name_ru": "Гражданин-277",
+   "name_en": "Citizen 277",
+   "model": "a_m_y_pillbox_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "278",
+   "name_ru": "Гражданка-278",
+   "name_en": "Citizen 278",
+   "model": "a_f_y_american_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "279",
+   "name_ru": "Гражданин-279",
+   "name_en": "Citizen 279",
+   "model": "a_m_y_prisoner_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "280",
+   "name_ru": "Гражданка-280",
+   "name_en": "Citizen 280",
+   "model": "a_f_y_hippie_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "281",
+   "name_ru": "Гражданин-281",
+   "name_en": "Citizen 281",
+   "model": "a_m_y_skidrow_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "282",
+   "name_ru": "Гражданка-282",
+   "name_en": "Citizen 282",
+   "model": "a_f_y_stripper_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "283",
+   "name_ru": "Гражданин-283",
+   "name_en": "Citizen 283",
+   "model": "a_m_y_stwhi_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "284",
+   "name_ru": "Гражданка-284",
+   "name_en": "Citizen 284",
+   "model": "a_f_y_shop_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "285",
+   "name_ru": "Гражданин-285",
+   "name_en": "Citizen 285",
+   "model": "a_m_y_thread_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "286",
+   "name_ru": "Гражданка-286",
+   "name_en": "Citizen 286",
+   "model": "a_f_y_fitness_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "287",
+   "name_ru": "Гражданин-287",
+   "name_en": "Citizen 287",
+   "model": "a_m_y_trevor_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "288",
+   "name_ru": "Гражданка-288",
+   "name_en": "Citizen 288",
+   "model": "a_f_y_beachtats_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "289",
+   "name_ru": "Гражданин-289",
+   "name_en": "Citizen 289",
+   "model": "a_m_y_trucker_02",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "290",
+   "name_ru": "Гражданка-290",
+   "name_en": "Citizen 290",
+   "model": "a_f_y_cityskater_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "291",
+   "name_ru": "Гражданин-291",
+   "name_en": "Citizen 291",
+   "model": "a_m_y_westy_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "292",
+   "name_ru": "Гражданка-292",
+   "name_en": "Citizen 292",
+   "model": "a_f_y_hiker_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "293",
+   "name_ru": "Гражданин-293",
+   "name_en": "Citizen 293",
+   "model": "a_m_m_business_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "294",
+   "name_ru": "Гражданка-294",
+   "name_en": "Citizen 294",
+   "model": "a_f_y_basketball_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "295",
+   "name_ru": "Гражданин-295",
+   "name_en": "Citizen 295",
+   "model": "a_m_m_fieldworker_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "296",
+   "name_ru": "Гражданка-296",
+   "name_en": "Citizen 296",
+   "model": "a_f_y_tramp_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "297",
+   "name_ru": "Гражданин-297",
+   "name_en": "Citizen 297",
+   "model": "a_m_m_prolhost_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "298",
+   "name_ru": "Гражданка-298",
+   "name_en": "Citizen 298",
+   "model": "a_f_y_tennis_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "299",
+   "name_ru": "Гражданин-299",
+   "name_en": "Citizen 299",
+   "model": "a_m_m_trucker_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "300",
+   "name_ru": "Гражданка-300",
+   "name_en": "Citizen 300",
+   "model": "a_f_y_yoga_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "301",
+   "name_ru": "Гражданин-301",
+   "name_en": "Citizen 301",
+   "model": "a_m_m_hasjew_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "302",
+   "name_ru": "Гражданка-302",
+   "name_en": "Citizen 302",
+   "model": "a_f_y_movprem_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "303",
+   "name_ru": "Гражданин-303",
+   "name_en": "Citizen 303",
+   "model": "a_m_m_socl_desert01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "304",
+   "name_ru": "Гражданка-304",
+   "name_en": "Citizen 304",
+   "model": "a_f_y_ranger_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "305",
+   "name_ru": "Гражданин-305",
+   "name_en": "Citizen 305",
+   "model": "a_m_m_strpreach_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "306",
+   "name_ru": "Гражданка-306",
+   "name_en": "Citizen 306",
+   "model": "a_f_y_messy_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "307",
+   "name_ru": "Гражданин-307",
+   "name_en": "Citizen 307",
+   "model": "a_m_m_soucent_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "308",
+   "name_ru": "Гражданка-308",
+   "name_en": "Citizen 308",
+   "model": "a_f_y_elementary_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "309",
+   "name_ru": "Гражданин-309",
+   "name_en": "Citizen 309",
+   "model": "a_m_m_genfat_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "310",
+   "name_ru": "Гражданка-310",
+   "name_en": "Citizen 310",
+   "model": "a_f_y_deaf_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "311",
+   "name_ru": "Гражданин-311",
+   "name_en": "Citizen 311",
+   "model": "a_m_m_strpreach_02",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "312",
+   "name_ru": "Гражданка-312",
+   "name_en": "Citizen 312",
+   "model": "a_f_y_lamales_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "313",
+   "name_ru": "Гражданин-313",
+   "name_en": "Citizen 313",
+   "model": "a_m_m_citysociety_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "314",
+   "name_ru": "Гражданка-314",
+   "name_en": "Citizen 314",
+   "model": "a_f_y_agent_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "315",
+   "name_ru": "Гражданин-315",
+   "name_en": "Citizen 315",
+   "model": "a_m_m_behaviour_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "316",
+   "name_ru": "Гражданка-316",
+   "name_en": "Citizen 316",
+   "model": "a_f_y_prolhost_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "317",
+   "name_ru": "Гражданин-317",
+   "name_en": "Citizen 317",
+   "model": "a_m_m_blwdress_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "318",
+   "name_ru": "Гражданка-318",
+   "name_en": "Citizen 318",
+   "model": "a_f_y_military_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "319",
+   "name_ru": "Гражданин-319",
+   "name_en": "Citizen 319",
+   "model": "a_m_m_dockworker_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "320",
+   "name_ru": "Гражданка-320",
+   "name_en": "Citizen 320",
+   "model": "a_f_y_police_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "321",
+   "name_ru": "Гражданин-321",
+   "name_en": "Citizen 321",
+   "model": "a_m_m_prisguard_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "322",
+   "name_ru": "Гражданка-322",
+   "name_en": "Citizen 322",
+   "model": "a_f_y_fiboffice_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "323",
+   "name_ru": "Гражданин-323",
+   "name_en": "Citizen 323",
+   "model": "a_m_m_mov_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "324",
+   "name_ru": "Гражданка-324",
+   "name_en": "Citizen 324",
+   "model": "a_f_y_ciaagent_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "325",
+   "name_ru": "Гражданин-325",
+   "name_en": "Citizen 325",
+   "model": "a_m_m_farmer_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "326",
+   "name_ru": "Гражданка-326",
+   "name_en": "Citizen 326",
+   "model": "a_f_y_golfer_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "327",
+   "name_ru": "Гражданин-327",
+   "name_en": "Citizen 327",
+   "model": "a_m_m_chicold_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "328",
+   "name_ru": "Гражданка-328",
+   "name_en": "Citizen 328",
+   "model": "a_f_y_highsecurity_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "329",
+   "name_ru": "Гражданин-329",
+   "name_en": "Citizen 329",
+   "model": "a_m_m_eatsssa_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "330",
+   "name_ru": "Гражданка-330",
+   "name_en": "Citizen 330",
+   "model": "a_f_y_strperf_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "331",
+   "name_ru": "Гражданин-331",
+   "name_en": "Citizen 331",
+   "model": "a_m_m_strperf_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "332",
+   "name_ru": "Гражданка-332",
+   "name_en": "Citizen 332",
+   "model": "a_f_y_beach_02",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "333",
+   "name_ru": "Гражданин-333",
+   "name_en": "Citizen 333",
+   "model": "a_m_m_jewelsec_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "334",
+   "name_ru": "Гражданка-334",
+   "name_en": "Citizen 334",
+   "model": "a_f_y_business_02",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "335",
+   "name_ru": "Гражданин-335",
+   "name_en": "Citizen 335",
+   "model": "a_m_m_stewi_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "336",
+   "name_ru": "Гражданка-336",
+   "name_en": "Citizen 336",
+   "model": "a_f_y_tourist_02",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "337",
+   "name_ru": "Гражданин-337",
+   "name_en": "Citizen 337",
+   "model": "a_m_m_skidrow_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "338",
+   "name_ru": "Гражданка-338",
+   "name_en": "Citizen 338",
+   "model": "a_f_y_sofia_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "339",
+   "name_ru": "Гражданин-339",
+   "name_en": "Citizen 339",
+   "model": "a_m_m_trampbeac_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "340",
+   "name_ru": "Гражданка-340",
+   "name_en": "Citizen 340",
+   "model": "a_f_y_ktown_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "341",
+   "name_ru": "Гражданин-341",
+   "name_en": "Citizen 341",
+   "model": "a_m_m_bouncer_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "342",
+   "name_ru": "Гражданка-342",
+   "name_en": "Citizen 342",
+   "model": "a_f_y_chin_goon_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "343",
+   "name_ru": "Гражданин-343",
+   "name_en": "Citizen 343",
+   "model": "a_m_m_hillbilly_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "344",
+   "name_ru": "Гражданка-344",
+   "name_en": "Citizen 344",
+   "model": "a_f_y_hipster_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "345",
+   "name_ru": "Гражданин-345",
+   "name_en": "Citizen 345",
+   "model": "a_m_m_videoeditor_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "346",
+   "name_ru": "Гражданка-346",
+   "name_en": "Citizen 346",
+   "model": "a_f_y_grill_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "347",
+   "name_ru": "Гражданин-347",
+   "name_en": "Citizen 347",
+   "model": "a_m_m_rurmeth_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "348",
+   "name_ru": "Гражданка-348",
+   "name_en": "Citizen 348",
+   "model": "a_f_y_strvend_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  },
+  {
+   "id": "349",
+   "name_ru": "Гражданин-349",
+   "name_en": "Citizen 349",
+   "model": "a_m_m_agent_01",
+   "category": "male",
+   "gender": "male",
+   "min_role": "player",
+   "tags": [
+    "Гражданские",
+    "Civilian",
+    "Male",
+    "player"
+   ]
+  },
+  {
+   "id": "350",
+   "name_ru": "Гражданка-350",
+   "name_en": "Citizen 350",
+   "model": "a_f_y_vinewood_01",
+   "category": "female",
+   "gender": "female",
+   "min_role": "player",
+   "tags": [
+    "Гражданки",
+    "Civilians",
+    "Female",
+    "player"
+   ]
+  }
+ ]
 }

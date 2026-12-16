@@ -219,6 +219,24 @@ public static class UiText
 
         // ── Мини-лента новостей ──
         ["card.news"] = ("НОВОСТИ", "NEWS"),
+        ["news.empty"] = ("Новостей пока нет — заглядывай позже.", "No news yet — check back later."),
+
+        // ── Галерея скинов (страница «Скины») ──
+        ["gallery.title"] = ("ГАЛЕРЕЯ СКИНОВ", "SKIN GALLERY"),
+        ["gallery.section.caste"] = ("Каста", "Caste"),
+        ["gallery.section.gender"] = ("Пол", "Gender"),
+        ["gallery.section.tags"] = ("Теги", "Tags"),
+        ["gallery.search"] = ("Поиск скина или тега…", "Search skins or tags…"),
+        ["gallery.found"] = ("Найдено: {0}", "Found: {0}"),
+        ["gallery.empty"] = ("Ничего не найдено — измени запрос или фильтры.", "Nothing found — change the query or filters."),
+        ["gallery.locked"] = ("Недоступно для твоей роли", "Not available for your role"),
+        ["btn.character"] = ("🎭 Настроить персонажа", "🎭 Customize character"),
+
+        // ── Неоновый статус-бейдж «● ОНЛАЙН · Игроки · Пинг» ──
+        ["badge.online"] = ("● ОНЛАЙН", "● ONLINE"),
+        ["badge.offline"] = ("● ОФФЛАЙН", "● OFFLINE"),
+        ["badge.players"] = ("Игроки: {0}", "Players: {0}"),
+        ["badge.ping"] = ("Пинг: {0} мс", "Ping: {0} ms"),
 
         // ── Onboarding (первый запуск, 3 шага) ──
         ["onboarding.step"] = ("Шаг {0} из 3", "Step {0} of 3"),

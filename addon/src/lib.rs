@@ -37,6 +37,12 @@ struct AddonConfig {
     rgba: u32,
     autostart: bool,
     features: Vec<String>,
+    /// Catalog skin id (1–350, LeonidaNet `assets/skins.json`); 0 — not picked in the launcher.
+    skin_id: u32,
+    /// Body preset 1–5 (launcher weight presets, synced via the server `/weight` command).
+    weight: u8,
+    /// Clothing style preset 1–5 (launcher style presets, synced via the server `/style` command).
+    style: u8,
 }
 
 impl Default for AddonConfig {
@@ -47,6 +53,9 @@ impl Default for AddonConfig {
             rgba: 0x00e5ffaa, // cyan accent, matching the launcher palette
             autostart: true,
             features: Vec::new(),
+            skin_id: 0,
+            weight: 3,
+            style: 3,
         }
     }
 }
@@ -57,6 +66,9 @@ static CONFIG: Mutex<AddonConfig> = Mutex::new(AddonConfig {
     rgba: 0x00e5ffaa,
     autostart: true,
     features: Vec::new(),
+    skin_id: 0,
+    weight: 3,
+    style: 3,
 });
 /// Trainer feature key used for vanish; discovered lazily from the capabilities catalog.
 static VANISH_KEY: Mutex<Option<String>> = Mutex::new(None);
@@ -125,15 +137,21 @@ fn load_config(ctx: &PluginContext) -> AddonConfig {
                     .filter(|s| !s.is_empty())
                     .collect();
             }
+            "skin_id" => cfg.skin_id = value.parse().unwrap_or(0),
+            "weight" => cfg.weight = value.parse().unwrap_or(3).clamp(1, 5),
+            "style" => cfg.style = value.parse().unwrap_or(3).clamp(1, 5),
             _ => {}
         }
     }
     ctx.log_info(&format!(
-        "addon.ini loaded: nick={} role={} autostart={} features={}",
+        "addon.ini loaded: nick={} role={} autostart={} features={} skin_id={} weight={} style={}",
         cfg.nickname,
         cfg.role,
         cfg.autostart,
-        cfg.features.join(",")
+        cfg.features.join(","),
+        cfg.skin_id,
+        cfg.weight,
+        cfg.style
     ));
     cfg
 }
@@ -245,7 +263,7 @@ fn on_init(ctx: PluginContext) -> Result<(), String> {
 
     menu.on_action(
         "Reload addon.ini",
-        "Re-reads %LOCALAPPDATA%\\LeonidaNet\\addon.ini (nickname, role, color, features).",
+        "Re-reads %LOCALAPPDATA%\\LeonidaNet\\addon.ini (nickname, role, color, features, skin_id, weight, style).",
         move || {
             let cfg = load_config(&ctx);
             *CONFIG.lock().unwrap_or_else(|e| e.into_inner()) = cfg;

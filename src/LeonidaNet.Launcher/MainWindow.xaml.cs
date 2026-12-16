@@ -65,8 +65,14 @@ public partial class MainWindow : Window
     /// <summary>Каталог скинов (assets/skins.json; битый/отсутствующий файл → встроенный дефолт).</summary>
     private IReadOnlyList<SkinCatalogEntry> _skins = SkinCatalog.DefaultCatalog;
 
-    /// <summary>Активный чип-фильтр каталога скинов ('all'/'male'/'female'/'gang'/'gov'/'vip') (§4 п.2).</summary>
-    private string _skinFilter = "all";
+    /// <summary>Выбранный скин (Id); null → первый доступный роли (§3.5, prefs.json).</summary>
+    private string? _selectedSkinId;
+
+    /// <summary>Состояние фильтров галереи скинов (§3): Каста/Пол/Теги + поисковый запрос.</summary>
+    private string _galleryCategory = "all";
+    private string _galleryGender = "all";
+    private string? _galleryTag;
+    private string _galleryQuery = string.Empty;
 
     /// <summary>Создатель (creator.key рядом с .exe → бейдж [CREATOR] + вкладка «Эксклюзив»).</summary>
     private bool _isCreator;
@@ -74,6 +80,13 @@ public partial class MainWindow : Window
     /// <summary>Лента новостей из manifest.json «news» (§4 п.3) + индекс текущей.</summary>
     private IReadOnlyList<NewsItem> _news = Array.Empty<NewsItem>();
     private int _newsIndex;
+
+    /// <summary>Авто-ротация тикера новостей: один пункт раз в 6с (§1, полоса 28px над Action Dock).</summary>
+    private DispatcherTimer? _newsTimer;
+
+    /// <summary>Живое состояние сервера для неоновой плашки «● ОНЛАЙН · Игроки · Пинг» (§1).</summary>
+    private bool _serverOnline;
+    private long? _lastPingMs;
 
     /// <summary>Onboarding-оверлей: текущий шаг 1..3 (§4 п.4).</summary>
     private int _onboardingStep = 1;
@@ -127,13 +140,18 @@ public partial class MainWindow : Window
 
         // Каталог скинов (§4 п.2): assets/skins.json рядом с exe, fallback — встроенный дефолт.
         _skins = SkinCatalog.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "assets", "skins.json"));
-        BuildSkinFilterChips();
-        PopulateSkinBox(prefs.SkinId);
+        SelectSkin(prefs.SkinId, persist: false);
 
-        // Лента новостей из manifest.json (§4 п.3).
+        // Лента новостей из manifest.json (§4 п.3) + тикер-полоса 28px над Action Dock (§1).
         try { _news = LoadManifest()?.News ?? (IReadOnlyList<NewsItem>)Array.Empty<NewsItem>(); }
         catch (Exception) { _news = Array.Empty<NewsItem>(); }
         RenderNewsItem();
+        if (_news.Count > 1)
+        {
+            _newsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+            _newsTimer.Tick += (_, _) => { _newsIndex = (_newsIndex + 1) % _news.Count; RenderNewsItem(); };
+            _newsTimer.Start();
+        }
 
         // §3.1 п.4: показать определённую карту (DXGI → реестр → WMI Win32_VideoController — 100% фоллбэк).
         try
@@ -184,7 +202,7 @@ public partial class MainWindow : Window
         // Живой статус сервера: UDP-пробы релея раз в 2с (§2, AGENTS.md §Relay Protocol —
         // read-only статус-пакеты; dev.txt → 127.0.0.1, иначе релеи из manifest.json).
         StartRelayPolling();
-        Closed += (_, _) => _relayTimer?.Stop();
+        Closed += (_, _) => { _relayTimer?.Stop(); _newsTimer?.Stop(); };
 
         // Тихое автообновление при запуске (self-update лаунчера — всегда; сборка/аддон/мод —
         // при включённом тумблере). Никогда не блокирует запуск игры: все сбои — в строку статуса.
@@ -235,13 +253,18 @@ public partial class MainWindow : Window
                 ServerStatusDot.Fill = (Brush)FindResource("NeonMint");
                 ServerStatusText.Text = T("status.online");
                 PingText.Text = F("ping.value", bestMs);
+                _serverOnline = true;
+                _lastPingMs = bestMs;
             }
             else
             {
                 ServerStatusDot.Fill = (Brush)FindResource("CrimsonRed");
                 ServerStatusText.Text = T("status.offline");
                 PingText.Text = T("ping");
+                _serverOnline = false;
+                _lastPingMs = null;
             }
+            UpdateOnlineBadge(); // неоновая плашка «● ОНЛАЙН · Игроки · Пинг» (§1)
         }
         catch (Exception)
         {
@@ -251,6 +274,20 @@ public partial class MainWindow : Window
         {
             _relayProbeRunning = false;
         }
+    }
+
+    /// <summary>Неоновая плашка «● ОНЛАЙН · Игроки · Пинг» (§1): cyan/mint при живом реле, crimson — оффлайн.</summary>
+    private void UpdateOnlineBadge()
+    {
+        bool online = _serverOnline;
+        OnlineBadgeText.Text = T(online ? "badge.online" : "badge.offline");
+        OnlineBadgeText.Foreground = (Brush)FindResource(online ? "NeonMint" : "CrimsonRed");
+        OnlineBadge.BorderBrush = (Brush)FindResource(online ? "NeonCyan" : "CrimsonRed");
+        // Игроков read-only проб не отдаёт (AGENTS.md §Relay Protocol) — держим заглушку «—/25».
+        OnlinePlayersText.Text = F("badge.players", "—/25");
+        OnlinePingText.Text = _lastPingMs is long ms
+            ? F("badge.ping", ms)
+            : F("badge.ping", "—");
     }
 
     // ---------- Локализация RU/EN ----------
@@ -328,7 +365,7 @@ public partial class MainWindow : Window
         // Карточка 3.
         ProfileCardTitle.Text = T("card.profile");
         NicknameLabel.Text = T("label.nickname");
-        SkinLabel.Text = T("label.skin");
+        CharacterButton.Content = T("btn.character");
         WeightLabel.Text = T("label.weight");
         StyleLabel.Text = T("label.style");
         CreatorBadgeText.Text = T("badge.creator");
@@ -342,6 +379,19 @@ public partial class MainWindow : Window
         CrashLogButton.Content = T("btn.crash_log");
         NewsCard.ToolTip = T("card.news");
 
+        // Галерея скинов (§3): строки оверлея + перерисовка при открытом окне.
+        GalleryTitleText.Text = T("gallery.title");
+        GallerySearchHint.Text = T("gallery.search");
+        GalleryEmptyText.Text = T("gallery.empty");
+        if (SkinGalleryOverlay.Visibility == Visibility.Visible)
+        {
+            BuildGallerySidebar();
+            BuildGalleryCards();
+        }
+
+        // Неоновая плашка «● ОНЛАЙН · Игроки · Пинг» (§1).
+        UpdateOnlineBadge();
+
         // VRAM-профиль + профиль консоли + ОЗУ-подсказка + тумблер запуска после установки.
         ConsoleProfileLabel.Text = T("label.console_profile");
         LowRamHint.Text = T("hint.low_ram");
@@ -353,8 +403,6 @@ public partial class MainWindow : Window
 
         UpdateGpuText();
         UpdateServerInfoText();
-        BuildSkinFilterChips();
-        PopulateSkinBox(SkinBox.SelectedItem is ComboBoxItem { Tag: string id } ? id : null);
         PopulateWeightStyleBoxes();
         if (string.IsNullOrWhiteSpace(StatusText.Text)
             || StatusText.Text == "Готов к запуску." || StatusText.Text == "Ready to launch.")
@@ -516,117 +564,315 @@ public partial class MainWindow : Window
 
     // ---------- Каталог скинов: чипы-фильтры + бейдж роли (§4 п.2) ----------
 
-    /// <summary>Построить чипы-фильтры: Все / Мужчины / Женщины / Бандиты / Гос. служащие / VIP.</summary>
-    private void BuildSkinFilterChips()
-    {
-        var chips = new (string Key, string KeyRu)[]
-        {
-            ("all", "skin.filter.all"),
-            ("male", "skin.filter.male"),
-            ("female", "skin.filter.female"),
-            ("gang", "skin.filter.gang"),
-            ("gov", "skin.filter.gov"),
-            ("vip", "skin.filter.vip"),
-        };
+    // ---------- Галерея скинов (§3): сайдбар-фильтры + карточная сетка + поиск ----------
 
-        SkinFilterPanel.Children.Clear();
-        var activeFill = new SolidColorBrush(Color.FromArgb(0x22, 0x00, 0xF0, 0xFF));
-        var innerFill = (Brush)FindResource("GlassInner");
-        foreach (var (key, labelKey) in chips)
+    /// <summary>Выбрать скин по Id (§3.5): не найден/недоступен → первый доступный роли; persist → prefs.json.</summary>
+    private void SelectSkin(string? skinId, bool persist)
+    {
+        string role = _isCreator ? SkinRoles.Creator : SkinRoles.Player;
+        SkinCatalogEntry? entry = skinId is not null
+            ? _skins.FirstOrDefault(s => s.Id == skinId && SkinCatalog.IsAvailableForRole(s, role))
+            : null;
+        entry ??= _skins.FirstOrDefault(s => SkinCatalog.IsAvailableForRole(s, role))
+                  ?? _skins.FirstOrDefault();
+
+        _selectedSkinId = entry?.Id;
+        if (persist && entry is not null)
         {
-            bool active = key == _skinFilter;
-            var chip = new System.Windows.Controls.Button
-            {
-                Content = T(labelKey),
-                Tag = key,
-                FontSize = 10.5,
-                FontWeight = FontWeights.SemiBold,
-                Cursor = System.Windows.Input.Cursors.Hand,
-                Padding = new Thickness(9, 3, 9, 3),
-                Margin = new Thickness(0, 0, 6, 0),
-                Foreground = (Brush)FindResource(active ? "NeonCyan" : "TextMuted"),
-                Background = active ? activeFill : innerFill,
-                BorderBrush = (Brush)FindResource(active ? "NeonCyan" : "GlassEdge"),
-                BorderThickness = new Thickness(1),
-            };
-            chip.Click += SkinFilterChip_Click;
-            SkinFilterPanel.Children.Add(chip);
+            var prefs = _prefs.Load();
+            prefs.SkinId = entry.Id;
+            _prefs.Save(prefs);
         }
-    }
-
-    private void SkinFilterChip_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not System.Windows.Controls.Button { Tag: string key } || key == _skinFilter)
-            return;
-        _skinFilter = key;
-        BuildSkinFilterChips(); // перерисовать подсветку активного чипа
-        PopulateSkinBox(null);
-    }
-
-    /// <summary>Список скинов с учётом активного фильтра и роли создателя (creator.key).</summary>
-    private void PopulateSkinBox(string? savedSkinId)
-    {
-        SkinBox.Items.Clear();
-
-        // Фильтр «VIP» — минимальная роль vip; остальные категории бандитов тоже скрыты, если фильтр = all.
-        var categoryOrder = new (SkinCategory Cat, string FilterKey)[]
-        {
-            (SkinCategory.Male, "male"),
-            (SkinCategory.Female, "female"),
-            (SkinCategory.Gang, "gang"),
-            (SkinCategory.Gov, "gov"),
-            (SkinCategory.Exclusive, "vip"), // эксклюзив показываем под VIP-чипом/всем — если создатель.
-        };
-
-        foreach (var (cat, filterKey) in categoryOrder)
-        {
-            if (_skinFilter != "all" && _skinFilter != filterKey)
-                continue;
-
-            IEnumerable<SkinCatalogEntry> skins = _skins.Where(s => s.Category == cat);
-            if (_skinFilter == "all" && cat == SkinCategory.Exclusive && !_isCreator)
-                continue; // «Эксклюзив» без creator.key скрыт.
-
-            var visible = skins.Where(s => SkinCatalog.IsAvailableForRole(s, _isCreator ? SkinRoles.Creator : SkinRoles.Player)).ToList();
-            if (visible.Count == 0)
-                continue;
-
-            var header = new ComboBoxItem
-            {
-                Content = CategoryHeader(cat),
-                IsEnabled = false,
-                Foreground = (Brush)FindResource("NeonCyan"),
-            };
-            SkinBox.Items.Add(header);
-            foreach (SkinCatalogEntry skin in visible)
-            {
-                var item = new ComboBoxItem { Content = $"   {skin.NameFor(_lang)}", Tag = skin.Id };
-                SkinBox.Items.Add(item);
-            }
-        }
-
-        // Восстановить сохранённый выбор (§3.5, prefs.json); дефолт — первый доступный скин.
-        foreach (var obj in SkinBox.Items)
-            if (obj is ComboBoxItem { Tag: string tag } && tag == savedSkinId)
-            {
-                SkinBox.SelectedItem = obj;
-                return;
-            }
-        foreach (var obj in SkinBox.Items)
-            if (obj is ComboBoxItem { Tag: not null }) { SkinBox.SelectedItem = obj; break; }
-
         UpdateSkinPreview();
     }
 
-    private string CategoryHeader(SkinCategory cat) => cat switch
+    /// <summary>Кнопка «🎭 Настроить персонажа» — открыть галерею скинов (§3).</summary>
+    private void CharacterButton_Click(object sender, RoutedEventArgs e)
     {
-        SkinCategory.Male => T("skin.filter.male"),
-        SkinCategory.Female => T("skin.filter.female"),
-        SkinCategory.Gang => T("skin.filter.gang"),
-        SkinCategory.Gov => T("skin.filter.gov"),
-        SkinCategory.Exclusive => T("skin.tab.exclusive"),
-        _ => cat.ToString(),
-    };
+        BuildGallerySidebar();
+        BuildGalleryCards();
+        SkinGalleryOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void GalleryCloseButton_Click(object sender, RoutedEventArgs e)
+        => SkinGalleryOverlay.Visibility = Visibility.Collapsed;
+
+    private void GallerySearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _galleryQuery = GallerySearchBox.Text.Trim();
+        GallerySearchHint.Visibility = string.IsNullOrEmpty(_galleryQuery) ? Visibility.Visible : Visibility.Collapsed;
+        BuildGalleryCards();
+    }
+
+    /// <summary>Чип-фильтр сайдбара галереи: активный — cyan-подсветка.</summary>
+    private System.Windows.Controls.Button MakeGalleryChip(string label, string tag, bool active)
+    {
+        var chip = new System.Windows.Controls.Button
+        {
+            Content = label,
+            Tag = tag,
+            FontSize = 10.5,
+            FontWeight = FontWeights.SemiBold,
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Padding = new Thickness(9, 3, 9, 3),
+            Margin = new Thickness(0, 0, 6, 6),
+            Foreground = (Brush)FindResource(active ? "NeonCyan" : "TextMuted"),
+            Background = active
+                ? new SolidColorBrush(Color.FromArgb(0x22, 0x00, 0xF0, 0xFF))
+                : (Brush)FindResource("GlassInner"),
+            BorderBrush = (Brush)FindResource(active ? "NeonCyan" : "GlassEdge"),
+            BorderThickness = new Thickness(1),
+        };
+        chip.Click += GalleryChip_Click;
+        return chip;
+    }
+
+    private void GalleryChip_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: string tag })
+            return;
+
+        // Секция определяется префиксом тега: cast:/gender:/tag:
+        if (tag.StartsWith("cast:", StringComparison.Ordinal)) _galleryCategory = tag[5..];
+        else if (tag.StartsWith("gender:", StringComparison.Ordinal)) _galleryGender = tag[7..];
+        else if (tag.StartsWith("tag:", StringComparison.Ordinal)) _galleryTag = tag[4..] == "all" ? null : tag[4..];
+        BuildGallerySidebar(); // перерисовать подсветку активного чипа
+        BuildGalleryCards();
+    }
+
+    /// <summary>Сайдбар галереи: секции «Каста», «Пол», «Теги» (теги — топ из каталога).</summary>
+    private void BuildGallerySidebar()
+    {
+        GallerySidebar.Children.Clear();
+
+        void Section(string titleKey) => GallerySidebar.Children.Add(new TextBlock
+        {
+            Text = T(titleKey),
+            FontSize = 11,
+            FontWeight = FontWeights.Bold,
+            Foreground = (Brush)FindResource("NeonCyan"),
+            Margin = new Thickness(2, 10, 2, 6),
+        });
+
+        Section("gallery.section.caste");
+        var castePanel = new WrapPanel();
+        foreach (var (key, labelKey) in new (string, string)[]
+        {
+            ("all", "skin.filter.all"), ("male", "skin.filter.male"), ("female", "skin.filter.female"),
+            ("gang", "skin.filter.gang"), ("gov", "skin.filter.gov"), ("swat", "skin.tab.swat"),
+            ("vip", "skin.tab.exclusive"),
+        })
+            castePanel.Children.Add(MakeGalleryChip(T(labelKey), $"cast:{key}", _galleryCategory == key));
+        GallerySidebar.Children.Add(castePanel);
+
+        Section("gallery.section.gender");
+        var genderPanel = new WrapPanel();
+        foreach (var (key, labelKey) in new (string, string)[]
+        {
+            ("all", "skin.filter.all"), ("male", "skin.filter.male"), ("female", "skin.filter.female"),
+        })
+            genderPanel.Children.Add(MakeGalleryChip(T(labelKey), $"gender:{key}", _galleryGender == key));
+        GallerySidebar.Children.Add(genderPanel);
+
+        Section("gallery.section.tags");
+        var tagPanel = new WrapPanel();
+        tagPanel.Children.Add(MakeGalleryChip(T("skin.filter.all"), "tag:all", _galleryTag is null));
+        foreach (string tag in TopTags(14))
+            tagPanel.Children.Add(MakeGalleryChip(tag, $"tag:{tag}",
+                string.Equals(_galleryTag, tag, StringComparison.OrdinalIgnoreCase)));
+        GallerySidebar.Children.Add(tagPanel);
+    }
+
+    /// <summary>Самые частые теги каталога (секция «Теги» сайдбара).</summary>
+    private IEnumerable<string> TopTags(int limit) => _skins
+        .SelectMany(s => s.Tags)
+        .Where(t => !string.IsNullOrWhiteSpace(t))
+        .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
+        .OrderByDescending(g => g.Count())
+        .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+        .Select(g => g.Key)
+        .Take(limit);
+
+    /// <summary>Скины, подходящие под текущие фильтры галереи и роль (creator.key → полный каталог).</summary>
+    private IEnumerable<SkinCatalogEntry> FilteredSkins()
+    {
+        string role = _isCreator ? SkinRoles.Creator : SkinRoles.Player;
+        return _skins.Where(s =>
+        {
+            // «Эксклюзив» без creator.key скрыт из общего вида (§3.5, правило старого списка).
+            if (_galleryCategory == "all" && s.Category == SkinCategory.Exclusive && !_isCreator)
+                return false;
+
+            if (_galleryCategory != "all")
+            {
+                string castKey = s.Category switch
+                {
+                    SkinCategory.Male => "male",
+                    SkinCategory.Female => "female",
+                    SkinCategory.Gang => "gang",
+                    SkinCategory.Gov => "gov",
+                    SkinCategory.Swat => "swat",
+                    _ => "vip", // Exclusive
+                };
+                if (castKey != _galleryCategory)
+                    return false;
+            }
+
+            if (_galleryGender != "all" &&
+                !string.Equals(s.Gender, _galleryGender, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (_galleryTag is not null &&
+                !s.Tags.Any(t => string.Equals(t, _galleryTag, StringComparison.OrdinalIgnoreCase)))
+                return false;
+
+            if (_galleryQuery.Length > 0)
+            {
+                bool hit = s.NameFor(_lang).Contains(_galleryQuery, StringComparison.OrdinalIgnoreCase)
+                    || s.Tags.Any(t => t.Contains(_galleryQuery, StringComparison.OrdinalIgnoreCase))
+                    || s.Id == _galleryQuery;
+                if (!hit)
+                    return false;
+            }
+
+            return SkinCatalog.IsAvailableForRole(s, role);
+        });
+    }
+
+    /// <summary>Карточная сетка галереи (~176×244): портрет + имя + бейдж роли + теги; клик — выбрать скин.</summary>
+    private void BuildGalleryCards()
+    {
+        GalleryCards.Children.Clear();
+        var matches = FilteredSkins().ToList();
+        GalleryFoundText.Text = F("gallery.found", matches.Count);
+        GalleryEmptyText.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        foreach (SkinCatalogEntry skin in matches)
+            GalleryCards.Children.Add(BuildSkinCard(skin));
+    }
+
+    private void SkinCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string skinId })
+            return;
+        SelectSkin(skinId, persist: true);
+        SkinGalleryOverlay.Visibility = Visibility.Collapsed;
+    }
+    /// <summary>Карточка галереи: портрет с неоно-рамкой по цвету касты, имя, бейдж роли и теги.</summary>
+    private FrameworkElement BuildSkinCard(SkinCatalogEntry skin)
+    {
+        var accent = CategoryNeon(skin.Category);
+
+        var card = new Border
+        {
+            Width = 176,
+            Height = 244,
+            Margin = new Thickness(6),
+            CornerRadius = new CornerRadius(10),
+            Background = (Brush)FindResource("GlassInner"),
+            BorderBrush = (Brush)FindResource("GlassEdge"),
+            BorderThickness = new Thickness(1),
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Tag = skin.Id,
+        };
+
+        var grid = new Grid();
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(150) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        // Портрет: фото из assets/skins_img или силуэт с иконкой категории.
+        BitmapSource? bmp = LoadSkinBitmap(skin.PreviewPath);
+        var portraitGrid = new Grid { Margin = new Thickness(6, 6, 6, 0) };
+        if (bmp is not null)
+        {
+            var img = new Image { Source = bmp, Stretch = Stretch.UniformToFill };
+            img.Clip = new RectangleGeometry(new Rect(0, 0, 164, 150), 8, 8);
+            portraitGrid.Children.Add(img);
+        }
+        portraitGrid.Children.Add(new TextBlock
+        {
+            Text = CategoryIcon(skin.Category),
+            FontSize = 40,
+            Foreground = accent,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = bmp is null ? Visibility.Visible : Visibility.Collapsed,
+        });
+        Grid.SetRow(portraitGrid, 0);
+        grid.Children.Add(portraitGrid);
+
+        // Имя + бейдж роли.
+        var namePanel = new StackPanel { Margin = new Thickness(10, 6, 10, 0) };
+        namePanel.Children.Add(new TextBlock
+        {
+            Text = skin.NameFor(_lang),
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("TextPrimary"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        namePanel.Children.Add(new TextBlock
+        {
+            Text = skin.MinRole,
+            FontSize = 10,
+            Foreground = accent,
+            Margin = new Thickness(0, 2, 0, 0),
+        });
+        Grid.SetRow(namePanel, 1);
+        grid.Children.Add(namePanel);
+
+        // Теги (до 3 шт.).
+        var tagsPanel = new WrapPanel { Margin = new Thickness(10, 4, 10, 8) };
+        foreach (string tag in skin.Tags.Take(3))
+            tagsPanel.Children.Add(new TextBlock
+            {
+                Text = tag,
+                FontSize = 9.5,
+                Foreground = (Brush)FindResource("TextMuted"),
+                Margin = new Thickness(0, 0, 8, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 150,
+            });
+        Grid.SetRow(tagsPanel, 2);
+        grid.Children.Add(tagsPanel);
+
+        card.Child = grid;
+        card.MouseLeftButtonUp += SkinCard_Click;
+        return card;
+    }
+
+    /// <summary>Загрузить фото скина в BitmapSource (Null — файла нет/битый: карточка покажет силуэт).</summary>
+    private static BitmapSource? LoadSkinBitmap(string? previewPath)
+    {
+        if (string.IsNullOrWhiteSpace(previewPath))
+            return null;
+        try
+        {
+            string full = Path.IsPathRooted(previewPath)
+                ? previewPath
+                : Path.Combine(AppContext.BaseDirectory, previewPath);
+            if (!File.Exists(full))
+                return null;
+
+            using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var ms = new MemoryStream();
+            fs.CopyTo(ms);
+            ms.Position = 0;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.DecodePixelWidth = 164;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null; // битый файл — силуэт, UI не роняем.
+        }
+    }
 
     /// <summary>
     /// Превью выбранного скина: квадратный портрет 72×72 (реальное фото из
@@ -635,7 +881,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void UpdateSkinPreview()
     {
-        if (SkinBox.SelectedItem is not ComboBoxItem { Tag: string skinId })
+        if (_selectedSkinId is not string skinId)
         {
             SkinPreviewText.Text = string.Empty;
             SkinRoleBadgeText.Text = string.Empty;
@@ -836,16 +1082,8 @@ public partial class MainWindow : Window
         UpdateStatusPills();
     }
 
-    // ---------- Скин (§3.5: выбор сохраняется в prefs) ----------
-
-    private void SkinBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (SkinBox.SelectedItem is not ComboBoxItem { Tag: string skinId }) return;
-        var prefs = _prefs.Load();
-        prefs.SkinId = skinId;
-        _prefs.Save(prefs);
-        UpdateSkinPreview();
-    }
+    // ---------- Скин (§3.5) ----------
+    // Выбор скина и его сохранение в prefs.json инкапсулированы в SelectSkin() (галерея §3).
 
     // ---------- Телосложение / стиль одежды (§7.2: пресеты 1–5, синк через /weight и /style) ----------
 
@@ -1338,6 +1576,10 @@ public partial class MainWindow : Window
             var (serverHost, serverPort) = _dev.ServerEndpoint;
             StrictCoOpConfig.WriteAutoJoin(folder, serverHost, serverPort);
 
+            // §3.5/§7.2: синхронизация профиля (ник/роль/скин/телосложение/стиль) в
+            // %LOCALAPPDATA%\LeonidaNet\addon.ini — LeonidaNet_Addon.dll читает его при входе в мир.
+            WriteAddonIni();
+
             // Карантин посторонних бинарников (§3.4 п.4): белый список — файлы самого мода.
             var whitelisted = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -1366,6 +1608,50 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             StatusText.Text = F("status.launch_error", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// §3.5/§7.2: записать профиль (ник, роль, скин, телосложение, стиль одежды) в
+    /// %LOCALAPPDATA%\LeonidaNet\addon.ini. Файл читает LeonidaNet_Addon.dll при входе
+    /// в мир и по «Reload addon.ini» (ключи: nickname/role/color/skin_id/weight/style).
+    /// Ошибка записи не прерывает запуск игры — это best-effort синхронизация.
+    /// </summary>
+    private void WriteAddonIni()
+    {
+        try
+        {
+            var prefs = _prefs.Load();
+            string nick = NicknameBox.Text.Trim();
+            if (!string.IsNullOrWhiteSpace(nick))
+            {
+                prefs.Nickname = nick;
+                _prefs.Save(prefs);
+            }
+
+            // Лаунчер знает только две роли из матрицы сервера (§3.5): creator (creator.key) и player.
+            string role = _isCreator ? "creator" : "player";
+            var lines = new List<string>
+            {
+                "# LeonidaNet addon.ini — сгенерировано лаунчером при «▶ ИГРАТЬ».",
+                $"nickname={prefs.Nickname}",
+                $"role={role}",
+                "color=00F0FF",
+                $"skin_id={prefs.SkinId}",
+                $"weight={prefs.BodyWeight ?? 3}",
+                $"style={prefs.ClothStyle ?? 3}",
+                "autostart=1",
+            };
+
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "LeonidaNet");
+            Directory.CreateDirectory(dir);
+            File.WriteAllLines(Path.Combine(dir, "addon.ini"), lines);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Нет прав/диска на %LOCALAPPDATA% — не роняем запуск; аддон возьмёт дефолты.
         }
     }
 

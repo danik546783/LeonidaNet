@@ -51,23 +51,25 @@ local function has_level(player, min_role)
 end
 
 -- ------------------------------ Скины (§3.5, §4.1) ---------------------------
--- Каталог синхронизирован с src/LeonidaNet.Core/Skins/SkinList.cs.
--- Каталог скинов = assets/skins.json (48 записей): 1–16 гражданские, 101–112 VIP,
--- 201–206 гос. служащие, 301–306 SWAT, 401–408 эксклюзив (creator.key).
+-- Каталог синхронизирован с src/LeonidaNet.Core/Skins/SkinCatalog.cs
+-- (генератор: tools/gen_skin_catalog.py). Каталог = assets/skins.json (350 записей):
+-- ID 1 — эксклюзив (creator); 2–10 — SWAT (admin); 11–25 — гос. служащие (moder);
+-- 26–80 — банды/VIP-пак (vip); 81–350 — гражданские (player).
 local SKIN_GROUPS = {}
-for id = 1, 16 do SKIN_GROUPS[id] = "civilian" end
-for id = 101, 112 do SKIN_GROUPS[id] = "vip" end
-for id = 201, 206 do SKIN_GROUPS[id] = "gov" end
-for id = 301, 306 do SKIN_GROUPS[id] = "swat" end
-for id = 401, 408 do SKIN_GROUPS[id] = "exclusive" end
+SKIN_GROUPS[1] = "exclusive"
+for id = 2, 10 do SKIN_GROUPS[id] = "swat" end
+for id = 11, 25 do SKIN_GROUPS[id] = "gov" end
+for id = 26, 80 do SKIN_GROUPS[id] = "vip" end
+for id = 81, 350 do SKIN_GROUPS[id] = "civilian" end
 local ALL_GROUPS = { "civilian", "vip", "gov", "swat", "exclusive" }
--- Матрица §4.1: player → гражданские, vip → VIP-пак, moder → гос. служащие (gov),
--- admin → SWAT/спецслужбы, creator → эксклюзив + доступ ко всем группам.
+-- Матрица §4.1 (кумулятивная, как roleRank >= minRole в C# SkinCatalog):
+-- player → гражданские; vip → +VIP-пак; moder → +гос. служащие; admin → +SWAT;
+-- creator → эксклюзив + доступ ко всем группам.
 local SKIN_ALLOWED = {
     player  = { civilian = true },
-    vip     = { vip = true },
-    moder   = { gov = true },
-    admin   = { swat = true },
+    vip     = { civilian = true, vip = true },
+    moder   = { civilian = true, vip = true, gov = true },
+    admin   = { civilian = true, vip = true, gov = true, swat = true },
     creator = { civilian = true, vip = true, gov = true, swat = true, exclusive = true },
 }
 
@@ -437,14 +439,14 @@ commands_table.auth = function(player, args)
 end
 
 -- /skin <id> — смена скина с валидацией группы (§4.1; синк через PED_APPEARANCE)
-reg("skin", "Сменить скин: /skin <id> (1-16, 101-112, 201-206, 301-306, 401-408)")
+reg("skin", "Сменить скин: /skin <id> (1, 2-10, 11-25, 26-80, 81-350)")
 commands_table.skin = function(player, args)
     local id = math.floor(tonumber(args[1]) or -1)
     local role = get_role(player.uid)
     local ok, group, err = validate_skin(role, id)
     if not ok then
         if err == "unknown" then
-            players.chat(player.id, "Неизвестный скин. Доступно: 1-16, 101-112, 201-206, 301-306, 401-408")
+            players.chat(player.id, "Неизвестный скин. Доступно: 1, 2-10, 11-25, 26-80, 81-350")
         else
             players.chat(player.id, "Скин #" .. id .. " недоступен для роли " .. role .. ".")
         end

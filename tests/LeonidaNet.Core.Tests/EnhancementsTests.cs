@@ -276,7 +276,7 @@ public class SkinCatalogTests
     }
 
     [Fact]
-    public void LoadFromFile_RealAssetFile_LoadsFortyEightSkins()
+    public void LoadFromFile_RealAssetFile_Loads350Skins()
     {
         // assets/skins.json лежит в корне репозитория (относительно bin-каталога тестов — поднимаемся).
         string? dir = AppContext.BaseDirectory;
@@ -285,9 +285,35 @@ public class SkinCatalogTests
         Assert.NotNull(dir);
 
         var skins = SkinCatalog.LoadFromFile(Path.Combine(dir!, "assets", "skins.json"));
-        Assert.Equal(48, skins.Count);
-        Assert.Contains(skins, s => s.Id == "401" && s.Category == SkinCategory.Exclusive);
+        Assert.Equal(350, skins.Count);
+        Assert.Contains(skins, s => s.Id == "1" && s.Category == SkinCategory.Exclusive);
         Assert.All(skins, s => Assert.False(string.IsNullOrWhiteSpace(s.Model)));
+        // Строгая возрастающая нумерация ID 1..350 (тиры по ролям §4 п.2).
+        Assert.Equal(Enumerable.Range(1, 350).Select(i => i.ToString()), skins.Select(s => s.Id));
+    }
+
+    [Fact]
+    public void DefaultCatalog_350Skins_TierRolesAndTags()
+    {
+        var def = SkinCatalog.DefaultCatalog;
+        Assert.Equal(350, def.Count);
+        Assert.Equal(Enumerable.Range(1, 350).Select(i => i.ToString()), def.Select(s => s.Id));
+        Assert.Equal(SkinRoles.Creator, def[0].MinRole);      // ID 1 — creator.
+        Assert.Equal(SkinRoles.Admin, def[1].MinRole);        // ID 2-10 — admin.
+        Assert.Equal(SkinRoles.Moder, def[10].MinRole);       // ID 11-25 — moder.
+        Assert.Equal(SkinRoles.Vip, def[25].MinRole);         // ID 26-80 — vip.
+        Assert.Equal(SkinRoles.Player, def[80].MinRole);      // ID 81-350 — player.
+        Assert.All(def, s => Assert.NotEmpty(s.Tags));
+    }
+
+    [Fact]
+    public void Parse_TagsAndGender_Fields()
+    {
+        var parsed = SkinCatalog.Parse(
+            """{"skins":[{"id":"9","name_ru":"Т","category":"male","gender":"male","tags":["Город","Male","player"]}]}""");
+        Assert.Equal("male", parsed[0].Gender);
+        Assert.Equal(SkinCategory.Male, parsed[0].Category); // lowercase из JSON → enum
+        Assert.Equal(new[] { "Город", "Male", "player" }, parsed[0].Tags);
     }
 
     [Fact]
@@ -302,8 +328,8 @@ public class SkinCatalogTests
         // Нет поля preview → дефолт assets/skins_img/<id>.png (в т.ч. во встроенном каталоге).
         var bare = SkinCatalog.Parse("""{"skins":[{"id":"8","name_ru":"Тест","category":"male"}]}""");
         Assert.Equal("assets/skins_img/8.png", bare[0].PreviewPath);
-        var def = SkinCatalog.DefaultCatalog.First(s => s.Id == "401");
-        Assert.Equal("assets/skins_img/401.png", def.PreviewPath);
+        var def = SkinCatalog.DefaultCatalog.First(s => s.Id == "2");
+        Assert.Equal("assets/skins_img/2.png", def.PreviewPath);
 
         // Реальный assets/skins.json: у каждого скина прописан preview-путь.
         string? dir = AppContext.BaseDirectory;
@@ -314,18 +340,9 @@ public class SkinCatalogTests
     }
 
     [Fact]
-    public void SkinList_PreviewPath_PerId()
-    {
-        // SkinList.cs: необязательный preview + дефолтный путь (список обратно совместим).
-        Assert.Equal("assets/skins_img/301.png", SkinList.All.First(s => s.Id == 301).PreviewPath);
-        var custom = new SkinItem(99, "Тест", SkinGroup.Exclusive, "assets/skins_img/custom.png");
-        Assert.Equal("assets/skins_img/custom.png", custom.PreviewPath);
-    }
-
-    [Fact]
     public void IsAvailableForRole_RoleGates()
     {
-        var gang = SkinCatalog.DefaultCatalog.First(s => s.Id == "101"); // min_role=vip.
+        var gang = SkinCatalog.DefaultCatalog.First(s => s.Id == "30"); // min_role=vip (тир 26-80).
         Assert.False(SkinCatalog.IsAvailableForRole(gang, SkinRoles.Player));
         Assert.True(SkinCatalog.IsAvailableForRole(gang, SkinRoles.Vip));
 
@@ -337,9 +354,9 @@ public class SkinCatalogTests
     [Fact]
     public void NameFor_LocalizesRuEn()
     {
-        var citizen = SkinCatalog.DefaultCatalog.First(s => s.Id == "1");
-        Assert.Equal("Гражданка-1", citizen.NameFor(Core.Localization.UiLanguage.Ru));
-        Assert.Equal("Citizen 1", citizen.NameFor(Core.Localization.UiLanguage.En));
+        var citizen = SkinCatalog.DefaultCatalog.First(s => s.Id == "82");
+        Assert.Equal("Гражданка-82", citizen.NameFor(Core.Localization.UiLanguage.Ru));
+        Assert.Equal("Citizen 82", citizen.NameFor(Core.Localization.UiLanguage.En));
     }
 }
 

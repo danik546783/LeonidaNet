@@ -559,6 +559,7 @@
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- Карточка 1: Папка с игрой + 4 статус-пилюли -->
@@ -688,7 +689,7 @@
                                        Foreground="{StaticResource AmberGold}" Margin="0,8,0,0"
                                        TextWrapping="Wrap" Visibility="Collapsed"
                                        Text="Обнаружено ≤16 ГБ ОЗУ — рекомендуется профиль Series S и файл подкачки от 16 ГБ" />
-                            <!-- Тумблеры + кнопка привязки: две колонки 1*/1* (§5 п.2) -->
+                            <!-- 3 тумблера слева + большая кнопка привязки сборки справа (§1, §5 п.2) -->
                             <Grid Margin="0,12,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="1*" />
@@ -696,8 +697,8 @@
                                     <ColumnDefinition Width="1*" />
                                 </Grid.ColumnDefinitions>
 
-                                <!-- Колонка 1: чистый сейв + автозапуск после установки -->
-                                <StackPanel Grid.Column="0">
+                                <!-- Колонка 1: три тумблера стопкой -->
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                     <!-- Toggle: авто-установка чистого сейва (§5 п.2, вкл. по умолчанию) -->
                                     <CheckBox x:Name="CleanSaveToggle" Style="{StaticResource NeonToggle}"
                                               IsChecked="True"
@@ -710,31 +711,31 @@
                                               Checked="RunAfterInstallToggle_Changed"
                                               Unchecked="RunAfterInstallToggle_Changed"
                                               Content="Запустить после установки" />
-                                </StackPanel>
 
-                                <!-- Колонка 2: автообновление + привязка папки сборки -->
-                                <StackPanel Grid.Column="2">
                                     <!-- Toggle: тихое автообновление сборки/аддона/мода при запуске (по умолчанию ВКЛ,
                                          состояние в prefs.json → AutoUpdateEnabled). Сам лаунчер (self-update)
                                          обновляется ВСЕГДА, независимо от этого тумблера (решение владельца, 2026-12). -->
                                     <CheckBox x:Name="AutoUpdateToggle" Style="{StaticResource NeonToggle}"
-                                              IsChecked="True"
+                                              IsChecked="True" Margin="0,8,0,0"
                                               Checked="AutoUpdateToggle_Changed"
                                               Unchecked="AutoUpdateToggle_Changed"
                                               Content="Автообновление сборки и мода" />
-
-                                    <!-- Кнопка привязки уже установленной сборки (Vodka, без .zip) -->
-                                    <Button x:Name="PickBuildFolderButton" Style="{StaticResource GlassSmallButton}"
-                                            Height="36" Margin="0,8,0,0"
-                                            BorderBrush="{StaticResource GlassEdge}" Foreground="{StaticResource TextSecondary}"
-                                            Click="PickBuildFolderButton_Click">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="📁" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                            <TextBlock x:Name="PickBuildFolderText" Text="Указать папку готовой сборки"
-                                                       FontSize="12" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
                                 </StackPanel>
+
+                                <!-- Колонка 2: большая кнопка «📁 Указать папку готовой сборки»,
+                                     растянутая на всю высоту колонки тумблеров (§1) -->
+                                <Button x:Name="PickBuildFolderButton" Grid.Column="2"
+                                        Style="{StaticResource GlassSmallButton}"
+                                        VerticalAlignment="Stretch" MinHeight="64" Padding="10,6"
+                                        BorderBrush="{StaticResource GlassEdge}" Foreground="{StaticResource TextSecondary}"
+                                        Click="PickBuildFolderButton_Click">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <TextBlock Text="📁" FontSize="17" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                        <TextBlock x:Name="PickBuildFolderText" Text="Указать папку готовой сборки"
+                                                   FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                   TextWrapping="Wrap" TextAlignment="Center" MaxWidth="160" />
+                                    </StackPanel>
+                                </Button>
                             </Grid>
                         </StackPanel>
                     </Border>
@@ -767,9 +768,43 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Тикер новостей (§1): полоса 28px над Action Dock, авто-ротация раз в 6с, стрелки ‹ › -->
+                    <Border x:Name="NewsCard" Grid.Row="5" Background="{StaticResource GlassInner}"
+                            CornerRadius="8" Height="28" Margin="0,0,0,8"
+                            MouseLeftButtonUp="NewsItem_Click" Cursor="Hand">
+                        <Grid Margin="8,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="‹" Style="{StaticResource TitleBarButton}" Width="18" Height="18"
+                                        FontSize="11" Padding="0" Click="NewsPrev_Click" ToolTip="Предыдущая новость" />
+                                <Button Content="›" Style="{StaticResource TitleBarButton}" Width="18" Height="18"
+                                        FontSize="11" Padding="0" Click="NewsNext_Click" ToolTip="Следующая новость" Margin="2,0,0,0" />
+                            </StackPanel>
+                            <Grid Grid.Column="1" Margin="8,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="NewsTitleText" Grid.Column="0" FontSize="11" FontWeight="Medium"
+                                           Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="NewsDateText" Grid.Column="1" FontSize="10"
+                                           Foreground="{StaticResource TextMuted}" VerticalAlignment="Center"
+                                           Margin="8,0,0,0" />
+                            </Grid>
+                            <Button Grid.Column="2" Content="✕" Style="{StaticResource TitleBarButton}"
+                                    Width="18" Height="18" FontSize="10" Padding="0"
+                                    VerticalAlignment="Center" Click="NewsClose_Click" ToolTip="Скрыть новости" />
+                        </Grid>
+                    </Border>
+
                     <!-- Action Dock (§5 п.3): сетка 1.6* / 1* — «▶ ИГРАТЬ» слева; «⬇ Скачать» + «🛠 Починить»
                          компактной стопкой (2×21px + зазор 6px = 48px) справа -->
-                    <Grid Grid.Row="5">
+                    <Grid Grid.Row="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1.6*" />
                             <ColumnDefinition Width="1*" />
@@ -819,15 +854,8 @@
                             <TextBlock x:Name="NicknameHint" FontSize="11" Foreground="{StaticResource CrimsonRed}"
                                        Margin="0,4,0,0" Visibility="Collapsed" />
 
-                            <TextBlock x:Name="SkinLabel" Text="Скин персонажа" FontSize="11" FontWeight="Medium"
-                                       Foreground="{StaticResource TextSecondary}" Margin="0,12,0,4" />
-
-                            <!-- Чипы-фильтры каталога скинов (assets/skins.json): Все / Мужчины / Женщины / Бандиты / Гос. / VIP -->
-                            <WrapPanel x:Name="SkinFilterPanel" Margin="0,0,0,8" />
-
-                            <ComboBox x:Name="SkinBox" Style="{StaticResource DarkCombo}"
-                                      ItemContainerStyle="{StaticResource DarkComboItem}"
-                                      SelectionChanged="SkinBox_SelectionChanged" />
+                            <!-- Выбор скинов переехал в галерею (§3): кнопка «🎭 Настроить персонажа»
+                                 под превью открывает оверлей SkinGalleryOverlay. -->
 
                             <!-- Пресеты телосложения и стиля одежды (1–5): синхронизируются с сервером
                                  командами /weight и /style (§7.2); выбор сохраняется в prefs.json -->
@@ -885,6 +913,13 @@
                                 </StackPanel>
                             </Grid>
 
+                            <!-- «🎭 Настроить персонажа» — открывает галерею скинов (§3, mod.io-style) -->
+                            <Button x:Name="CharacterButton" Content="🎭 Настроить персонажа"
+                                    Style="{StaticResource GlassActionButton}"
+                                    Height="36" Margin="0,12,0,0"
+                                    BorderBrush="#66FF2A85" Foreground="{StaticResource TextPrimary}"
+                                    Click="CharacterButton_Click" />
+
                             <!-- HWID-бейдж: клик копирует ID (§5 п.1) -->
                             <Border x:Name="HwidBadgeBorder" Background="{StaticResource GlassInner}"
                                     BorderBrush="{StaticResource GlassEdge}" BorderThickness="1"
@@ -909,6 +944,25 @@
                         <StackPanel>
                             <TextBlock x:Name="ServerCardTitle" Text="СЕРВЕР И ПОДДЕРЖКА" Style="{StaticResource CardTitle}" Margin="0,0,0,10" />
 
+                            <!-- Неоновая плашка «● ОНЛАЙН · Игроки · Пинг» (§1): 38px,
+                                 cyan при онлайне / crimson при оффлайне (обновляет ProbeRelaysAsync) -->
+                            <Border x:Name="OnlineBadge" Height="38" CornerRadius="10" Margin="0,0,0,8"
+                                    Background="{StaticResource GlassInner}" BorderBrush="{StaticResource NeonCyan}"
+                                    BorderThickness="1.2" Padding="12,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="OnlineBadgeText" Text="● ОНЛАЙН" FontSize="12" FontWeight="Bold"
+                                               Foreground="{StaticResource NeonMint}" VerticalAlignment="Center" />
+                                    <TextBlock Text="·" Foreground="{StaticResource TextMuted}"
+                                               VerticalAlignment="Center" Margin="8,0" />
+                                    <TextBlock x:Name="OnlinePlayersText" Text="Игроки: —/25" FontSize="11"
+                                               Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                    <TextBlock Text="·" Foreground="{StaticResource TextMuted}"
+                                               VerticalAlignment="Center" Margin="8,0" />
+                                    <TextBlock x:Name="OnlinePingText" Text="Пинг: — мс" FontSize="11"
+                                               Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+
                             <!-- Плашка статуса: онлайн / пинг / Strict Co-Op -->
                             <Border Background="{StaticResource GlassInner}" CornerRadius="8" Padding="12,8">
                                 <StackPanel>
@@ -918,34 +972,6 @@
                                     <TextBlock x:Name="ServerModeText" Text="Режим: Strict Co-Op Only" FontSize="11" FontWeight="Medium"
                                                Foreground="{StaticResource NeonMint}" Margin="0,4,0,0" />
                                 </StackPanel>
-                            </Border>
-
-                            <!-- Мини-лента новостей (manifest.json "news"): компактный блок ≤64px,
-                                 стрелки < > и скрытие ✕ (§4 п.3) -->
-                            <Border x:Name="NewsCard" Background="{StaticResource GlassInner}" CornerRadius="8"
-                                    Padding="10,6" Margin="0,8,0,0" MaxHeight="64"
-                                    MouseLeftButtonUp="NewsItem_Click" Cursor="Hand">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <TextBlock x:Name="NewsTitleText" FontSize="11" FontWeight="Medium"
-                                                   Foreground="{StaticResource TextSecondary}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="NewsDateText" FontSize="10"
-                                                   Foreground="{StaticResource TextMuted}" Margin="0,2,0,0" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button Content="&lt;" Style="{StaticResource TitleBarButton}" Width="20" Height="20"
-                                                Click="NewsPrev_Click" ToolTip="Предыдущая новость" />
-                                        <Button Content="&gt;" Style="{StaticResource TitleBarButton}" Width="20" Height="20"
-                                                Click="NewsNext_Click" ToolTip="Следующая новость" Margin="2,0,0,0" />
-                                        <Button Content="✕" Style="{StaticResource TitleBarButton}" Width="20" Height="20"
-                                                Click="NewsClose_Click" ToolTip="Скрыть новости" Margin="4,0,0,0" />
-                                    </StackPanel>
-                                </Grid>
                             </Border>
 
                             <Button x:Name="VipButton" Content="VIP и Донат" Style="{StaticResource GlassSmallButton}"
@@ -974,6 +1000,79 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+            </Grid>
+
+            <!-- ═══ Галерея скинов (§3): поиск + сайдбар-фильтры (Каста/Пол/Теги)
+                 + сетка карточек ~185×250. Открывается кнопкой «🎭 Настроить персонажа». ═══ -->
+            <Grid x:Name="SkinGalleryOverlay" Grid.RowSpan="2" Panel.ZIndex="95"
+                  Background="#E607060D" Visibility="Collapsed">
+                <Border MaxWidth="880" MaxHeight="640" Margin="24"
+                        VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="#F2161426" CornerRadius="14" Padding="18,14"
+                        BorderBrush="{StaticResource LogoGradient}" BorderThickness="1.5">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="12" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Шапка: заголовок + поиск + число найденного + закрытие -->
+                        <Grid Grid.Row="0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="GalleryTitleText" Grid.Column="0" Text="ГАЛЕРЕЯ СКИНОВ"
+                                       Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
+                            <Grid Grid.Column="2">
+                                <TextBlock x:Name="GallerySearchHint" Text="Поиск скина или тега…"
+                                           FontSize="11.5" Foreground="{StaticResource TextMuted}"
+                                           VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False" />
+                                <TextBox x:Name="GallerySearchBox" Style="{StaticResource GlassInput}"
+                                         FontSize="11.5" VerticalContentAlignment="Center"
+                                         TextChanged="GallerySearchBox_TextChanged" />
+                            </Grid>
+                            <TextBlock x:Name="GalleryFoundText" Grid.Column="3" FontSize="11"
+                                       Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+                            <Button x:Name="GalleryCloseButton" Grid.Column="5" Content="✕"
+                                    Style="{StaticResource TitleBarButton}" Width="26" Height="26"
+                                    Click="GalleryCloseButton_Click" ToolTip="Закрыть галерею" />
+                        </Grid>
+
+                        <!-- Тело: сайдбар-фильтры слева + сетка карточек справа -->
+                        <Grid Grid.Row="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="190" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="GallerySidebar" />
+                            </ScrollViewer>
+
+                            <Border Grid.Column="2" Background="{StaticResource GlassInner}"
+                                    CornerRadius="10" Padding="8">
+                                <Grid>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <WrapPanel x:Name="GalleryCards" Orientation="Horizontal" />
+                                    </ScrollViewer>
+                                    <TextBlock x:Name="GalleryEmptyText" Text="Ничего не найдено — измени запрос или фильтры."
+                                               FontSize="12" Foreground="{StaticResource TextMuted}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="Collapsed" />
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </Border>
             </Grid>
 
             <!-- ═══ Onboarding Overlay (§4 п.4): при самом первом запуске (first_run в prefs.json)

@@ -461,35 +461,43 @@ def test_move_freeze_pins_position(env):
 
 def test_skin_matrix(env):
     v = env.core.validate_skin
-    ok, group, err = v("player", 1)
+    # 81-350 — гражданские (player); 1 — эксклюзив (creator).
+    ok, group, err = v("player", 81)
     assert ok and group == "civilian" and err == "ok"
-    ok, group, _ = v("player", 101)
+    ok, group, _ = v("player", 30)
     assert not ok and group == "vip"
-    ok, _, _ = v("vip", 105)
+    ok, group, _ = v("player", 1)
+    assert not ok and group == "exclusive"
+    # Кумулятивная матрица: vip может и VIP-пак (26-80), и гражданских.
+    ok, _, _ = v("vip", 50)
     assert ok
-    ok, _, _ = v("moder", 203)
+    ok, _, _ = v("vip", 100)
     assert ok
-    ok, _, _ = v("admin", 303)
-    assert ok
-    ok, _, _ = v("creator", 405)
-    assert ok
+    ok, group, _ = v("vip", 50)
+    assert group == "vip"
+    ok, group, _ = v("moder", 15)
+    assert ok and group == "gov"
+    ok, group, _ = v("admin", 5)
+    assert ok and group == "swat"
+    ok, group, _ = v("creator", 1)
+    assert ok and group == "exclusive"
     ok, group, err = v("creator", 999)
     assert not ok and err == "unknown"
-    # admin не может эксклюзив, creator может
-    ok, _, _ = v("admin", 405)
+    # admin не может эксклюзив (ID 1), creator может.
+    ok, _, _ = v("admin", 1)
     assert not ok
-    ok, _, _ = v("creator", 405)
+    ok, _, _ = v("creator", 1)
     assert ok
 
 
 def test_skin_command_persists(env):
     p = env.join(1, "u-1", "Jason_V")
-    env.cmd("skin", p, ["101"])  # роль player → vip-скин запрещён
+    env.cmd("skin", p, ["30"])  # роль player → VIP-пак (26-80) запрещён
     assert env.db_get(env.core.namespaces["profiles"], "u-1") is None
     env.set_role("u-1", "vip")
-    env.cmd("skin", p, ["105"])
+    env.cmd("skin", p, ["50"])
     prof = env.db_get(env.core.namespaces["profiles"], "u-1")
-    assert prof and prof["skin_id"] == 105 and prof["skin_group"] == "vip"
+    assert prof and prof["skin_id"] == 50 and prof["skin_group"] == "vip"
 
 
 def test_weight_style_presets(env):
