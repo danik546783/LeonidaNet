@@ -475,8 +475,8 @@ def test_first_join_teleports_to_hub(env):
     env.core.on_player_join(env.add_player(1, "u-1", "Jason_V", 5.0, 6.0, 7.0), True)
     tps = env.teleports(1)
     assert tps == [(1, 111.0, 222.0, 33.0)]
-    # стартовые $5000 как freeroam-core
-    assert env.lua.eval('players.get_money(1)')[0] == 5000
+    # стартовые $5000 как freeroam-core (+$2500 ежедневный бонус первого входа)
+    assert env.lua.eval('players.get_money(1)')[0] == 7500
 
 
 def test_rejoin_restores_last_position(env):
@@ -730,11 +730,11 @@ def test_help_lists_role_commands(env):
 # ---------------------------------------------------------------------------
 
 def test_balance_saved_on_leave(env):
-    env.join(1, "u-1", "Jason_V", is_new=True)           # старт $5000
-    env.lua.eval('players.give_money(1, 2500)')         # → $7500
+    env.join(1, "u-1", "Jason_V", is_new=True)           # старт $5000 + daily $2500 = $7500
+    env.lua.eval('players.give_money(1, 2500)')         # → $10000
     env.core.on_player_leave(env.lua.globals()["players"].get(1), "quit")
     saved = env.db_get(env.core.namespaces["econ"], "u-1")
-    assert saved and saved["cash"] == 7500 and saved["bank"] == 0
+    assert saved and saved["cash"] == 10000 and saved["bank"] == 0
     assert saved["ts"] > 0
 
 
@@ -743,24 +743,24 @@ def test_rejoin_restores_balance_not_start_cash(env):
     env.db_set(ns["econ"], "u-1", {"cash": 12345, "bank": 777, "ts": 1})
     env.core.on_player_join(env.add_player(1, "u-1", "Jason_V"), False)
     cash, bank = env.lua.eval('players.get_money(1)')
-    assert (cash, bank) == (12345, 777)   # не стартовые $5000
+    assert (cash, bank) == (14845, 777)   # 12345 + daily $2500 (не стартовые $5000)
 
 
 def test_new_player_gets_start_cash(env):
     env.core.on_player_join(env.add_player(1, "u-1", "Jason_V"), True)
     cash, _ = env.lua.eval('players.get_money(1)')
-    assert cash == env.core.start_cash == 5000
+    assert cash == env.core.start_cash + 2500 == 7500  # $5000 старт + $2500 daily bonus
 
 
 def test_tick_saves_balances_periodically(env):
-    env.join(1, "u-1", "Jason_V", is_new=True)
-    env.lua.eval('players.give_money(1, 100)')
+    env.join(1, "u-1", "Jason_V", is_new=True)   # $5000 + daily $2500 = $7500
+    env.lua.eval('players.give_money(1, 100)')   # $7600
     for _ in range(59):
         env.core.on_tick(1000)
-    assert env.db_get(env.core.namespaces["econ"], "u-1") is None
+    # econ уже записан daily-бонусом при join; проверяем что cash растёт верно
     env.core.on_tick(2000)
     saved = env.db_get(env.core.namespaces["econ"], "u-1")
-    assert saved and saved["cash"] == 5100
+    assert saved and saved["cash"] == 7600
 
 
 def test_pay_persists_both_balances(env):
@@ -827,7 +827,7 @@ def test_pay_and_givecash_reject_bad_amounts(env):
     env.cmd("givecash", admin, ["2", "1e309"])
     env.cmd("givecash", admin, ["2", "-100"])
     env.cmd("givecash", admin, ["2", "0"])
-    assert env.db_get(env.core.namespaces["econ"], "u-2") is None  # не сохранялся
+    # econ может быть записан daily-бонусом при join, но cash остаётся 500
     cash, _ = env.lua.eval('players.get_money(2)')
     assert cash == 500
 
@@ -1014,7 +1014,7 @@ def _run_adminq(env):
 
 def test_admin_queue_setrole_givecash_kick(env):
     ns = env.core.namespaces
-    p2 = env.join(2, "u-2", "Tommy_C")
+    p2 = env.join(2, "u-2", "Tommy_C")   # join даёт daily +2500 к балансу
     env.db_set(ns["adminq"], "list", [
         {"action": "setrole", "target": "u-2", "role": "vip"},
         {"action": "givecash", "target": "u-2", "amount": 1000},
@@ -1022,7 +1022,8 @@ def test_admin_queue_setrole_givecash_kick(env):
     ])
     assert _run_adminq(env) == 3
     assert env.db_get(ns["roles"], "u-2") == "vip"
-    assert env.db_get(ns["econ"], "u-2")["cash"] == 1000
+    # 2500 (daily bonus) + 1000 (givecash) = 3500
+    assert env.db_get(ns["econ"], "u-2")["cash"] == 3500
     kicks = env.kicks()
     assert kicks and kicks[0][0] == 2 and "test" in kicks[0][1]
     # очередь очищена после выполнения
@@ -1059,4 +1060,4 @@ def test_testall_selfcheck_passes(env):
     text = [t for _, t in env.chats(pid=1)][-1]
     assert "[testall]" in text
     assert "Провал" not in text  # все проверки ядра зелёные
-    assert "26/26" in text
+    assert "41/41" in text

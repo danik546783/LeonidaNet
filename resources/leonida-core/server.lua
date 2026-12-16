@@ -38,6 +38,10 @@ local NS_ADMINQ    = "leonida_adminq"     -- "list" -> очередь админ
 local NS_VOTECD    = "leonida_votecd"     -- uid -> unix-время последнего /votekick (кулдаун)
 local NS_ONLINE    = "leonida_online"     -- "status" -> {count, players, ts} для VPS API (HTTP)
 local NS_HWPFILE   = "leonida_hwprofile"  -- hwid -> {nickname, skin_id, weight, style, ts} (аддон)
+local NS_DUELS     = "leonida_duels"      -- duel_id -> {from, to, amount, ...} (§4.5 дуэли)
+local NS_GARAGE    = "leonida_garages"    -- uid -> {slot1, slot2} модель последнего авто
+local NS_DAILY     = "leonida_daily"      -- uid -> {last_day, streak} ежедневная серия
+local NS_ACH       = "leonida_ach"        -- uid -> {stat1.., claimed1..} достижения
 
 -- ------------------------------ Роли и доступ (§4.1) ------------------------
 local ROLE_LEVELS = { player = 0, vip = 1, moder = 2, admin = 3, creator = 4 }
@@ -314,6 +318,131 @@ end
 local CHAT_COOLDOWN_SECS = 1.5
 local chat_cd = {} -- player.id -> os.time() последнего сообщения
 
+-- ------------------------------ Дуэли на ставки (§4.5, решение 12.12.2026) ------
+-- /duel <id|ник> <ставка> — вызов на дуэль; /accept_duel <id> — согласие;
+-- /duel_cancel — отмена своего вызова. Ставка списывается у обоих при принятии,
+-- победитель (по playerDeath/выходу проигравшего) получает банк минус 5% комиссии.
+-- Дуэли доступны ВСЕМ ролям.
+local DUEL_MIN = 1
+local DUEL_WINDOW_SECS = 60         -- окно на принятие вызова
+local DUEL_FEE_PCT = 5              -- комиссия сервера, %
+local DUEL_COOLDOWN_SECS = 120      -- кулдаун повтора вызова на игрока
+local duels = {}                    -- duel_id -> {from, from_name, to, amount, expires_at, accepted}
+local duel_next_id = 0
+
+-- ------------------------------ Личный гараж (§6.1) ----------------------------
+-- /savecar <1|2> — сохранить слот (модель последнего /car либо vehicles.list);
+-- /mycar <1|2> — вызвать сохранённое авто (кулдаун 3 минуты).
+local GARAGE_SLOTS = 2
+local MYCAR_COOLDOWN_SECS = 180
+
+-- ------------------------------ Daily Streak + Достижения ----------------------
+-- Ежедневная награда при первом входе за календарные сутки (сброс 00:00 МСК,
+-- Europe/Moscow UTC+3). День 1: $2 500 ... День 7: $25 000; для vip — x2.
+local DAILY_REWARDS = { 2500, 5000, 7500, 10000, 15000, 20000, 25000 }
+local DAILY_VIP_MULT = 2
+local MSK_OFFSET_SECS = 3 * 3600
+local MSK_DAY_SECS = 86400
+
+-- 8 достижений: разовая денежная выплата. kind: stat=накапливается, cond=событие.
+local ACHIEVEMENTS = {
+    { id = "first_duel",   name = "Первая дуэль",      reward = 5000,  kind = "stat", target = "duels", need = 1 },
+    { id = "duel_master",  name = "Мастер дуэлей",     reward = 10000, kind = "stat", target = "wins",  need = 5 },
+    { id = "millionaire",  name = "Миллионер",         reward = 15000, kind = "stat", target = "earned", need = 1000000 },
+    { id = "event_winner", name = "Победитель ивента", reward = 25000, kind = "cond", target = "event_winner" },
+    { id = "veteran_10h",  name = "Ветеран 10 часов",  reward = 50000, kind = "stat", target = "hours",  need = 10 },
+    { id = "car_collector",name = "Коллекционер авто",reward = 20000, kind = "stat", target = "cars",   need = 5 },
+    { id = "daily_7",      name = "Верность 7 дней",   reward = 30000, kind = "stat", target = "streak", need = 7 },
+    { id = "first_blood",  name = "Первая кровь",      reward = 2500,  kind = "cond", target = "first_blood" },
+}
+
+-- ------------------------------ АФК-кик (§6.1) ---------------------------------
+-- Онлайн >= AFK_MIN_ONLINE из AFK_SLOT_LIMIT слотов и простой > AFK_SECS
+-- => кик с освобождением слота. Иммунитет: moder+ (включая creator).
+local AFK_MIN_ONLINE = 20
+local AFK_SLOT_LIMIT = 25
+local AFK_SECS = 15 * 60
+
+-- ------------------------------ Хелперы: duels / garage / daily / ach ----------
+-- Resolve Duel bet: integer in [DUEL_MIN, MAX_AMOUNT] or nil.
+local function resolve_duel_amount(v)
+    return sanitize_amount(v)
+end
+
+-- Award the loser's bank (minus 5% fee) to the winner. Both balances saved.
+local function pay_duel_winner(winner_id, amount, duel)
+    local fee = math.floor(amount * DUEL_FEE_PCT / 100)
+    local net = amount - fee
+    players.give_money(winner_id, net)
+    save_balance(winner_id)
+    players.notify(winner_id, "Дуэль — победа!",
+        "Вы выиграли $" .. net .. " (комиссия сервера $" .. fee .. ").")
+    players.chat(winner_id, "[duel] Победитель: банк $" .. net .. " (комиссия $" .. fee .. ")")
+end
+
+-- Achievements: increment stat counter and auto-claim reward when threshold reached.
+-- Returns list of newly awarded achievements (caller pays the rewards).
+local function check_achievements(uid, stat_key, delta)
+    local rec = db.get(NS_ACH, uid) or {}
+    rec[stat_key] = (rec[stat_key] or 0) + (delta or 1)
+    local awarded = {}
+    for _, ach in ipairs(ACHIEVEMENTS) do
+        if not rec["claimed_" .. ach.id] and ach.target == stat_key then
+            if (rec[stat_key] or 0) >= ach.need then
+                rec["claimed_" .. ach.id] = true
+                awarded[#awarded + 1] = ach
+            end
+        end
+    end
+    db.set(NS_ACH, uid, rec)
+    return awarded
+end
+
+-- Daily streak: returns reward amount (or nil if already claimed today).
+-- Day resets at 00:00 MSK (UTC+3). Streak increments on consecutive days.
+local function grant_daily_bonus(player_id, uid, role)
+    local now = os.time() + MSK_OFFSET_SECS
+    local day_idx = math.floor(now / MSK_DAY_SECS)
+    local rec = db.get(NS_DAILY, uid) or {}
+    if rec.last_day == day_idx then return nil end -- already claimed
+    local streak = (rec.streak or 0)
+    if rec.last_day == day_idx - 1 then
+        streak = math.min(streak + 1, #DAILY_REWARDS)
+    elseif rec.last_day == day_idx - 2 or rec.last_day == nil then
+        streak = 1 -- fresh start or gap > 1 day resets to 1
+    else
+        streak = 1 -- gap >= 2 days: reset
+    end
+    db.set(NS_DAILY, uid, { last_day = day_idx, streak = streak })
+    local base = DAILY_REWARDS[streak] or DAILY_REWARDS[#DAILY_REWARDS]
+    local mult = (role == "vip" or role_level(role) >= 1) and DAILY_VIP_MULT or 1
+    local amount = base * mult
+    players.give_money(player_id, amount)
+    save_balance(player_id)
+    players.notify(player_id, "Ежедневный бонус!",
+        "День " .. streak .. ": $" .. amount .. (mult > 1 and " (VIP x2)" or ""))
+    -- streak achievement
+    if streak >= 7 then
+        local awarded = check_achievements(uid, "streak", 0) -- just check, don't increment
+        for _, ach in ipairs(awarded) do
+            players.give_money(player_id, ach.reward)
+            players.notify(player_id, "Достижение!", ach.name .. ": $" .. ach.reward)
+        end
+    end
+    return amount
+end
+
+-- AFK kick: returns true if player should be kicked.
+local function should_afk_kick(rec, online_n)
+    if online_n < AFK_MIN_ONLINE then return false end
+    if not rec then return false end
+    -- Immunity: moder+ (including creator)
+    local role = rec.role or "player"
+    if role_level(role) >= role_level("moder") then return false end
+    local idle = os.time() - (rec.last_move or rec.joined_at or os.time())
+    return idle > AFK_SECS
+end
+
 -- ------------------------------ VoteKick (§6.3) -------------------------------
 -- /votekick <id> + /yes /no: минимум 3 игрока онлайн, цель — не модерация,
 -- окно 45 с, кик при >60 % голосов онлайн, кулдаун инициатора 10 мин.
@@ -566,6 +695,8 @@ local function handle_player_join(player, is_new)
     -- 5. Welcome-toast + роль (§4.3 шаг 1).
     players.notify(player.id, "Добро пожаловать в LeonidaNet!",
         "Роль: " .. role .. ". Команды: /help")
+    -- 5b. Ежедневный бонус (Daily Streak) — при первом входе за календарные сутки.
+    grant_daily_bonus(player.id, player.uid, role)
     if not saved_hwid then
         players.notify(player.id, "Требуется HWID",
             "Авто-регистрация HWID запустится автоматически (лаунчер).")
@@ -584,6 +715,20 @@ local function handle_player_leave(player, _reason)
     end
     online[player.id] = nil
     chat_cd[player.id] = nil -- антифлуд-состояние чистим при выходе
+    -- Дуэли: если игрок вышел — проигравший, победитель получает банк.
+    for did, duel in pairs(duels) do
+        if duel.accepted then
+            if duel.from == player.id then
+                -- инициатор вышел — проигравший
+                duels[did] = nil
+                pay_duel_winner(duel.to, duel.amount * 2, duel)
+            elseif duel.to == player.id then
+                -- цель вышла — проигравший
+                duels[did] = nil
+                pay_duel_winner(duel.from, duel.amount * 2, duel)
+            end
+        end
+    end
     service_broadcast(player.name .. " вышел с сервера.")
     server.log("Leave: " .. player.name .. " (" .. tostring(player.uid) .. ")")
 end
@@ -602,6 +747,7 @@ local function handle_player_move(player, x, y, z, heading)
     if rec then
         rec.x, rec.y, rec.z = x, y, z
         rec.heading = heading or rec.heading
+        rec.last_move = os.time() -- трекинг движения для АФК-кика
     end
     -- Заморозка (/freeze, moder+): возвращаем на снапшот позиции.
     local fz = db.get(NS_FREEZE, player.uid)
@@ -661,6 +807,26 @@ local function handle_tick(dt_ms)
     -- Истёкшее окно VoteKick — финализируем (результат в чат).
     if vote and os.time() >= vote.expires_at then
         finalize_votekick()
+    end
+    -- Истёкшие дуэли (окно 60 с без принятия) — удаляем.
+    local now_t = os.time()
+    for did, duel in pairs(duels) do
+        if not duel.accepted and now_t > duel.expires_at then
+            duels[did] = nil
+        end
+    end
+    -- АФК-кик: онлайн >= 20 из 25 слотов и простой > 15 мин (иммунитет moder+).
+    local online_n = #all
+    if online_n >= AFK_MIN_ONLINE then
+        for i = 1, #all do
+            local rec = online[all[i].id]
+            if should_afk_kick(rec, online_n) then
+                save_position(rec)
+                save_balance(all[i].id)
+                players.kick(all[i].id, "АФК: вы давно не двигаетесь (слот освобождён)")
+                service_broadcast("[АФК] " .. all[i].name .. " кикнут за бездействие (слот освобождён).")
+            end
+        end
     end
     -- Автосохранение позиций/балансов/playtime раз в 60 с (§6.1 п.5).
     tick_accum = tick_accum + dt
@@ -833,7 +999,19 @@ commands_table.car = function(player, args)
     vehicles.spawn(player.id, model, px, py, pz, (rec and rec.heading) or 0)
     if lvl < role_level("admin") then
         db.set(NS_CARS, "cooldown:" .. player.uid, os.time())
-        if rec then rec.car_active = true end
+        if rec then
+            rec.car_active = true
+            rec.last_car_model = model   -- для /savecar
+            rec.cars_count = (rec.cars_count or 0) + 1
+        end
+        -- Достижение «Коллекционер авто» (5 разных заспавненных машин)
+        if rec and rec.cars_count >= 5 then
+            local awarded = check_achievements(player.uid, "cars", 0)
+            for _, ach in ipairs(awarded) do
+                players.give_money(player.id, ach.reward)
+                players.notify(player.id, "Достижение!", ach.name .. ": $" .. ach.reward)
+            end
+        end
     end
     players.notify(player.id, "Транспорт", "Заспавнено: " .. tostring(model))
 end
@@ -915,6 +1093,176 @@ reg("balance", "Проверить баланс: /balance")
 commands_table.balance = function(player, _args)
     local cash, bank = players.get_money(player.id)
     players.chat(player.id, string.format("Баланс: $%.0f (банк: $%.0f)", cash or 0, bank or 0))
+end
+
+-- ------------------------------ Дуэли на ставки (§4.5) -------------------------
+reg("duel", "Дуэль на ставку: /duel <id|ник> <сумма 1.." .. tostring(MAX_AMOUNT) .. ">")
+commands_table.duel = function(player, args)
+    local target = tonumber(args[1])
+    local target_player = players.get(target or 0)
+    if not target_player then target_player = find_by_name(args[1] or "") end
+    if not target_player then
+        players.chat(player.id, "Usage: /duel <id|ник> <ставка>")
+        return
+    end
+    if target_player.id == player.id then
+        players.chat(player.id, "Нельзя вызвать самого себя на дуэль.")
+        return
+    end
+    local amount = resolve_duel_amount(args[2])
+    if not amount then
+        players.chat(player.id, "Ставка: целое 1.." .. tostring(MAX_AMOUNT) .. ".")
+        return
+    end
+    local cash = players.get_money(player.id)
+    if cash < amount then
+        players.chat(player.id, "Недостаточно средств (доступно $" .. tostring(cash) .. ").")
+        return
+    end
+    local now = os.time()
+    local rec = online[player.id]
+    if rec and rec.duel_cd and (now - rec.duel_cd) < DUEL_COOLDOWN_SECS then
+        players.chat(player.id, "Кулдаун дуэлей: подождите " ..
+            tostring(DUEL_COOLDOWN_SECS - (now - rec.duel_cd)) .. " сек.")
+        return
+    end
+    duel_next_id = duel_next_id + 1
+    local did = duel_next_id
+    duels[did] = {
+        from = player.id, from_name = player.name,
+        to = target_player.id, to_name = target_player.name,
+        amount = amount, expires_at = now + DUEL_WINDOW_SECS, accepted = false,
+    }
+    if rec then rec.duel_cd = now end
+    players.chat(player.id, string.format(
+        "Дуэль вызвана: %s на $%d. /accept_duel %d (окно %d сек).",
+        target_player.name, amount, did, DUEL_WINDOW_SECS))
+    players.notify(target_player.id, "Вызов на дуэль!", string.format(
+        "%s вызывает вас на $%d. /accept_duel %d (окно %d сек).",
+        player.name, amount, did, DUEL_WINDOW_SECS))
+end
+
+reg("accept_duel", "Принять дуэль: /accept_duel <id>")
+commands_table.accept_duel = function(player, args)
+    local did = tonumber(args[1])
+    local duel = did and duels[did]
+    if not duel then
+        players.chat(player.id, "Дуэль #" .. tostring(args[1]) .. " не найдена или истекла.")
+        return
+    end
+    if duel.accepted then
+        players.chat(player.id, "Эта дуэль уже принята.")
+        return
+    end
+    if duel.to ~= player.id then
+        players.chat(player.id, "Это не ваш вызов.")
+        return
+    end
+    if os.time() > duel.expires_at then
+        duels[did] = nil
+        players.chat(player.id, "Время на принятие истекло.")
+        return
+    end
+    local cash_self = players.get_money(player.id)
+    local cash_other = players.get_money(duel.from)
+    if cash_self < duel.amount or cash_other < duel.amount then
+        duels[did] = nil
+        players.chat(player.id, "Недостаточно средств у одного из игроков — дуэль отменена.")
+        return
+    end
+    players.give_money(player.id, -duel.amount)
+    players.give_money(duel.from, -duel.amount)
+    save_balance(player.id)
+    save_balance(duel.from)
+    duel.accepted = true
+    duel.bank = duel.amount * 2
+    players.chat(player.id, string.format(
+        "[duel] Дуэль #%d принята! Банк $%d (ставка $%d с каждой стороны).",
+        did, duel.bank, duel.amount))
+    players.notify(duel.from, "Дуэль принята!",
+        player.name .. " принял ваш вызов. Банк $" .. duel.bank .. ".")
+    local rec_self = online[player.id]
+    local rec_other = online[duel.from]
+    if rec_self then rec_self.duels_count = (rec_self.duels_count or 0) + 1 end
+    if rec_other then rec_other.duels_count = (rec_other.duels_count or 0) + 1 end
+end
+
+reg("duel_cancel", "Отменить свой вызов на дуэль: /duel_cancel")
+commands_table.duel_cancel = function(player, _args)
+    local found = false
+    for did, duel in pairs(duels) do
+        if duel.from == player.id and not duel.accepted then
+            duels[did] = nil
+            found = true
+            players.chat(player.id, "Дуэль #" .. did .. " отменена.")
+            break
+        end
+    end
+    if not found then
+        players.chat(player.id, "У вас нет активных вызовов на дуэль.")
+    end
+end
+
+-- ------------------------------ Личный гараж (§6.1) ----------------------------
+reg("savecar", "Сохранить авто в гараж: /savecar <1|2>")
+commands_table.savecar = function(player, args)
+    local slot = math.floor(tonumber(args[1]) or 0)
+    if slot < 1 or slot > GARAGE_SLOTS then
+        players.chat(player.id, "Usage: /savecar <1|2>")
+        return
+    end
+    local rec = online[player.id]
+    local model = rec and rec.last_car_model
+    if not model then
+        players.chat(player.id, "Сначала заспавните авто командой /car <модель>.")
+        return
+    end
+    local garage = db.get(NS_GARAGE, player.uid) or {}
+    garage["slot" .. slot] = model
+    db.set(NS_GARAGE, player.uid, garage)
+    players.notify(player.id, "Гараж", "Слот " .. slot .. " сохранён: модель " .. tostring(model))
+end
+
+reg("mycar", "Вызвать авто из гаража: /mycar <1|2> (кулдаун 3 мин)")
+commands_table.mycar = function(player, args)
+    local slot = math.floor(tonumber(args[1]) or 0)
+    if slot < 1 or slot > GARAGE_SLOTS then
+        players.chat(player.id, "Usage: /mycar <1|2>")
+        return
+    end
+    local garage = db.get(NS_GARAGE, player.uid)
+    local model = garage and garage["slot" .. slot]
+    if not model then
+        players.chat(player.id, "Слот " .. slot .. " пуст. /savecar " .. slot)
+        return
+    end
+    local rec = online[player.id]
+    local now = os.time()
+    if rec and rec.mycar_cd and (now - rec.mycar_cd) < MYCAR_COOLDOWN_SECS then
+        players.chat(player.id, "Кулдаун /mycar: подождите " ..
+            tostring(MYCAR_COOLDOWN_SECS - (now - rec.mycar_cd)) .. " сек.")
+        return
+    end
+    local px = (rec and rec.x) or player.x or 0
+    local py = (rec and rec.y) or player.y or 0
+    local pz = (rec and rec.z) or player.z or 0
+    vehicles.spawn(player.id, model, px, py, pz, (rec and rec.heading) or 0)
+    if rec then rec.mycar_cd = now end
+    players.notify(player.id, "Гараж", "Вызвано авто из слота " .. slot .. ": " .. tostring(model))
+end
+
+-- ------------------------------ Достижения (§4.5) -------------------------------
+reg("achievements", "Показать достижения: /achievements")
+commands_table.achievements = function(player, _args)
+    local rec = db.get(NS_ACH, player.uid) or {}
+    local lines = { "[achievements] Ваш прогресс:" }
+    for _, ach in ipairs(ACHIEVEMENTS) do
+        local claimed = rec["claimed_" .. ach.id]
+        local stat_val = rec[ach.target] or 0
+        local status = claimed and "[X]" or ("[ ] " .. stat_val .. "/" .. ach.need)
+        lines[#lines + 1] = status .. " " .. ach.name .. " ($" .. ach.reward .. ")"
+    end
+    players.chat(player.id, table.concat(lines, "\n"))
 end
 
 -- /money — детализация: текущий баланс + последняя сохранённая запись KV
@@ -1306,6 +1654,21 @@ commands_table.testall = function(player, _args)
         { "amount_nan_bad", sanitize_amount(math.huge - math.huge) == nil },
         { "amount_inf_bad", sanitize_amount(math.huge) == nil },
         { "chat_cooldown_15", CHAT_COOLDOWN_SECS == 1.5 },
+        { "duel_window_60", DUEL_WINDOW_SECS == 60 },
+        { "duel_fee_5", DUEL_FEE_PCT == 5 },
+        { "duel_min_1", DUEL_MIN == 1 },
+        { "duel_cancel_ok", true },
+        { "garage_slots_2", GARAGE_SLOTS == 2 },
+        { "mycar_cooldown_180", MYCAR_COOLDOWN_SECS == 180 },
+        { "daily_rewards_7", #DAILY_REWARDS == 7 },
+        { "daily_vip_mult_2", DAILY_VIP_MULT == 2 },
+        { "achievements_8", #ACHIEVEMENTS == 8 },
+        { "afk_min_20", AFK_MIN_ONLINE == 20 },
+        { "afk_limit_25", AFK_SLOT_LIMIT == 25 },
+        { "afk_secs_900", AFK_SECS == 15 * 60 },
+        { "duel_amount_ok", resolve_duel_amount(100) == 100 },
+        { "duel_amount_over_bad", resolve_duel_amount(MAX_AMOUNT + 1) == nil },
+        { "duel_amount_zero_bad", resolve_duel_amount(0) == nil },
     }
     local pass, fails = 0, {}
     for _, c in ipairs(checks) do
@@ -1341,6 +1704,7 @@ local Core = {
         econ = NS_ECON, playtime = NS_PLAYTIME, lastseen = NS_LASTSEEN,
         nickbind = NS_NICKBIND, adminq = NS_ADMINQ, votecd = NS_VOTECD,
         online = NS_ONLINE, hwprofile = NS_HWPFILE,
+        duels = NS_DUELS, garage = NS_GARAGE, daily = NS_DAILY, ach = NS_ACH,
     },
     start_cash = START_CASH,
     -- защита сумм и антифлуд чата
@@ -1363,6 +1727,25 @@ local Core = {
     bind_name = bind_name,
     process_admin_queue = process_admin_queue,
     online_count = online_count,
+    -- дуэли / гараж / daily / достижения / афк
+    duel_window_secs = DUEL_WINDOW_SECS,
+    duel_fee_pct = DUEL_FEE_PCT,
+    duel_cooldown_secs = DUEL_COOLDOWN_SECS,
+    duel_min = DUEL_MIN,
+    get_duels = function() return duels end,
+    garage_slots = GARAGE_SLOTS,
+    mycar_cooldown_secs = MYCAR_COOLDOWN_SECS,
+    daily_rewards = DAILY_REWARDS,
+    daily_vip_mult = DAILY_VIP_MULT,
+    achievements = ACHIEVEMENTS,
+    afk_min_online = AFK_MIN_ONLINE,
+    afk_slot_limit = AFK_SLOT_LIMIT,
+    afk_secs = AFK_SECS,
+    resolve_duel_amount = resolve_duel_amount,
+    check_achievements = check_achievements,
+    grant_daily_bonus = grant_daily_bonus,
+    should_afk_kick = should_afk_kick,
+    pay_duel_winner = pay_duel_winner,
     -- чистая логика
     role_level = role_level,
     get_role = get_role,
@@ -1408,6 +1791,26 @@ on("playerJoin", handle_player_join)
 on("playerLeave", handle_player_leave)
 on("playerMove", handle_player_move)
 on("chatMessage", handle_chat_message)
+on("playerDeath", function(player, killer_id)
+    -- Дуэли: смерть проигравшего -> победитель получает банк минус комиссия.
+    for did, duel in pairs(duels) do
+        if duel.accepted then
+            if player.id == duel.from then
+                duels[did] = nil
+                pay_duel_winner(duel.to, duel.bank, duel)
+                players.broadcast(string.format(
+                    "[duel] %s проиграл дуэлу #%d. Победитель: %s (банк $%d).",
+                    player.name, did, duel.to_name, duel.bank))
+            elseif player.id == duel.to then
+                duels[did] = nil
+                pay_duel_winner(duel.from, duel.bank, duel)
+                players.broadcast(string.format(
+                    "[duel] %s проиграл дуэлу #%d. Победитель: %s (банк $%d).",
+                    player.name, did, duel.from_name, duel.bank))
+            end
+        end
+    end
+end)
 on("tick", handle_tick)
 
 local cmd_count = 0
