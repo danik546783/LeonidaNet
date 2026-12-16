@@ -62,6 +62,10 @@ public partial class MainWindow : Window
     /// <summary>Текущий язык интерфейса (RU по умолчанию; сохраняется в prefs.json).</summary>
     private UiLanguage _lang = UiLanguage.Ru;
 
+    /// <summary>Режим интерфейса: «Новичок» (по умолчанию) или «Эксперт» — переключатель в шапке,
+    /// выбор хранится в prefs.json → SkillLevel ('beginner' / 'expert').</summary>
+    private bool _beginnerMode = true;
+
     /// <summary>Каталог скинов (assets/skins.json; битый/отсутствующий файл → встроенный дефолт).</summary>
     private IReadOnlyList<SkinCatalogEntry> _skins = SkinCatalog.DefaultCatalog;
 
@@ -101,9 +105,6 @@ public partial class MainWindow : Window
     /// <summary>Канонический HWID (32 нижних hex): в буфер по клику на бейдж + в addon.ini + POST /profile.</summary>
     private string _canonicalHwid = string.Empty;
 
-    /// <summary>Onboarding-оверлей: текущий шаг 1..3 (§4 п.4).</summary>
-    private int _onboardingStep = 1;
-
     /// <summary>VRAM игрока в байтах (для vodka.exe nvprofile и авто-профиля консоли); 0 — неизвестно.</summary>
     private ulong _vramBytes;
 
@@ -140,6 +141,8 @@ public partial class MainWindow : Window
         // prefs: язык, ник (§3.7, AGENTS.md п.4) + папка игры (позже — после GPU-рекомендации).
         var prefs = _prefs.Load();
         _lang = UiText.Parse(prefs.Language);
+        // «Новичок | Эксперт»: по умолчанию — «Новичок»; выбор хранится в prefs.json → SkillLevel.
+        _beginnerMode = !string.Equals(prefs.SkillLevel, "expert", StringComparison.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(prefs.Nickname))
             NicknameBox.Text = prefs.Nickname;
 
@@ -210,10 +213,6 @@ public partial class MainWindow : Window
 
         ApplyLanguage();
         UpdateStatusPills();
-
-        // Onboarding-оверлей при самом первом запуске (§4 п.4): first_run в prefs.json.
-        if (prefs.FirstRun)
-            ShowOnboardingStep();
 
         // Живой статус сервера: UDP-пробы релея раз в 2с (§2, AGENTS.md §Relay Protocol —
         // read-only статус-пакеты; dev.txt → 127.0.0.1, иначе релеи из manifest.json).
@@ -373,6 +372,10 @@ public partial class MainWindow : Window
         LangRuButton.Foreground = (Brush)FindResource(_lang == UiLanguage.Ru ? "NeonCyan" : "TextMuted");
         LangEnButton.Foreground = (Brush)FindResource(_lang == UiLanguage.En ? "NeonCyan" : "TextMuted");
 
+        // «Новичок | Эксперт»: активный сегмент + видимость технических элементов + кнопка-шпаргалка.
+        ApplySkillModeUi();
+        CantLaunchButton.Content = T("btn.cant_launch");
+
         SubtitleText.Text = T("app.subtitle");
 
         // Карточка 1.
@@ -386,10 +389,10 @@ public partial class MainWindow : Window
         PillCoopText.Text = T("pill.coop");
         PillSaveText.Text = T("pill.save");
 
-        // Карточка 2.
+        // Карточка 2 («Новичок» — простые подписи; «Эксперт» — технические названия).
         RunnerCardTitle.Text = T("card.runner");
-        RunnerSubtitleText.Text = T("card.runner.subtitle");
-        CleanSaveToggle.Content = T("toggle.clean_save");
+        RunnerSubtitleText.Text = T(_beginnerMode ? "card.runner.subtitle.beginner" : "card.runner.subtitle");
+        CleanSaveToggle.Content = T(_beginnerMode ? "toggle.clean_save.beginner" : "toggle.clean_save");
         CleanSaveToggle.ToolTip = T("tooltip.clean_save");
         PickBuildFolderText.Text = T("btn.pick_build_folder");
 
@@ -415,7 +418,7 @@ public partial class MainWindow : Window
 
         // Карточка 4.
         ServerCardTitle.Text = T("card.server");
-        ServerModeText.Text = T("server.mode");
+        ServerModeText.Text = T(_beginnerMode ? "server.mode.beginner" : "server.mode");
         VipButton.Content = T("btn.vip");
         TelegramButton.Content = T("btn.telegram");
         TrainerLabel.Text = T("toggle.trainer");
@@ -1759,12 +1762,15 @@ public partial class MainWindow : Window
 
     // ---------- VRAM-профиль NVIDIA: одна кнопка «vodka.exe nvprofile» (§1) ----------
 
-    /// <summary>Текст кнопки VRAM-профиля: рассчитанное число МБ для карты игрока.</summary>
+    /// <summary>Текст кнопки VRAM-профиля: рассчитанное число МБ для карты игрока.
+    /// «Новичок» — «Оптимизировать память видеокарты»; «Эксперт» — «Применить VRAM-профиль».</summary>
     private void ApplyVramProfileButton()
     {
         int poolMb = NvProfileAdvisor.RecommendedPoolMb(_vramBytes);
-        VramProfileButtonText.Text = F("btn.vram_profile", poolMb);
-        VramProfileButton.ToolTip = F("tooltip.vram_profile", poolMb);
+        VramProfileButtonText.Text = F(_beginnerMode ? "btn.vram_profile.beginner" : "btn.vram_profile", poolMb);
+        VramProfileButton.ToolTip = _beginnerMode
+            ? T("tooltip.vram_profile.beginner")
+            : F("tooltip.vram_profile", poolMb);
     }
 
     /// <summary>
@@ -1914,38 +1920,65 @@ public partial class MainWindow : Window
             OpenUrl(item.Url);
     }
 
-    // ---------- Onboarding Overlay (§4 п.4): 3 шага при самом первом запуске ----------
+    // ---------- «Новичок | Эксперт» (переключатель в шапке; prefs.json → SkillLevel) ----------
 
-    private void ShowOnboardingStep()
+    private void SkillBeginnerButton_Click(object sender, RoutedEventArgs e) => SetSkillMode(beginner: true);
+
+    private void SkillExpertButton_Click(object sender, RoutedEventArgs e) => SetSkillMode(beginner: false);
+
+    /// <summary>Сохранить выбор режима и переприменить UI (видимость + подписи + пилюли).</summary>
+    private void SetSkillMode(bool beginner)
     {
-        OnboardingStepText.Text = F("onboarding.step", _onboardingStep);
-        OnboardingTitleText.Text = T($"onboarding.{_onboardingStep}.title");
-        OnboardingBodyText.Text = T($"onboarding.{_onboardingStep}.body");
-        OnboardingNextButton.Content = _onboardingStep >= 3 ? T("onboarding.start") : T("onboarding.next");
-        OnboardingSkipButton.Content = T("onboarding.skip");
-        OnboardingOverlay.Visibility = Visibility.Visible;
-    }
-
-    private void OnboardingNext_Click(object sender, RoutedEventArgs e)
-    {
-        if (_onboardingStep >= 3)
-        {
-            FinishOnboarding();
-            return;
-        }
-        _onboardingStep++;
-        ShowOnboardingStep();
-    }
-
-    private void OnboardingSkip_Click(object sender, RoutedEventArgs e) => FinishOnboarding();
-
-    /// <summary>Закрыть обучение и больше никогда не показывать (first_run=false в prefs.json).</summary>
-    private void FinishOnboarding()
-    {
+        _beginnerMode = beginner;
         var prefs = _prefs.Load();
-        prefs.FirstRun = false;
+        prefs.SkillLevel = beginner ? "beginner" : "expert";
         _prefs.Save(prefs);
-        OnboardingOverlay.Visibility = Visibility.Collapsed;
+        ApplyLanguage();
+    }
+
+    /// <summary>
+    /// «Новичок» скрывает технические элементы: версии Vodka, профиль консоли Series S/X,
+    /// кнопку «Указать папку готовой сборки», тумблеры «Запустить после установки» /
+    /// «Автообновление сборки и мода» и строку «Вернуть одиночный трейнер».
+    /// «Эксперт» возвращает всё как было.
+    /// </summary>
+    private void ApplySkillModeUi()
+    {
+        SkillBeginnerButton.Foreground = (Brush)FindResource(_beginnerMode ? "NeonCyan" : "TextMuted");
+        SkillExpertButton.Foreground = (Brush)FindResource(_beginnerMode ? "TextMuted" : "NeonCyan");
+
+        Visibility advanced = _beginnerMode ? Visibility.Collapsed : Visibility.Visible;
+        VodkaVersionBox.Visibility = advanced;
+        ConsoleProfileRow.Visibility = advanced;
+        PickBuildFolderButton.Visibility = advanced;
+        RunAfterInstallToggle.Visibility = advanced;
+        AutoUpdateToggle.Visibility = advanced;
+        TrainerRow.Visibility = advanced;
+    }
+
+    // ---------- «❓ Не могу запустить!» — glass-шпаргалка из 4 шагов ----------
+
+    /// <summary>Открыть карточку-инструкцию из 4 шагов (строки обновляются под текущий язык).</summary>
+    private void CantLaunchButton_Click(object sender, RoutedEventArgs e)
+    {
+        HelpTitleText.Text = T("help.title");
+        HelpStep1Text.Text = T("help.step.1");
+        HelpStep2Text.Text = T("help.step.2");
+        HelpStep3Text.Text = T("help.step.3");
+        HelpStep4Text.Text = T("help.step.4");
+        HelpTelegramButton.Content = T("help.telegram");
+        HelpCloseButton.Content = T("help.close");
+        CantLaunchOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void HelpCloseButton_Click(object sender, RoutedEventArgs e)
+        => CantLaunchOverlay.Visibility = Visibility.Collapsed;
+
+    /// <summary>«✈ Помощь в Telegram» — telegram_url из manifest.json (fallback — константа §5 п.2).</summary>
+    private void HelpTelegramButton_Click(object sender, RoutedEventArgs e)
+    {
+        string? url = LoadManifest()?.TelegramUrl;
+        OpenUrl(string.IsNullOrWhiteSpace(url) ? TelegramUrl : url);
     }
 
     private void RepairButton_Click(object sender, RoutedEventArgs e)

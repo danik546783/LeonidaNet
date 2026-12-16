@@ -29,8 +29,8 @@ public sealed class LauncherPrefs
     /// </summary>
     public string? ConsoleProfile { get; set; }
 
-    /// <summary>Первый запуск ещё не пройден (onboarding-оверлей показывается один раз).</summary>
-    public bool FirstRun { get; set; } = true;
+    /// <summary>Режим интерфейса: 'beginner' (по умолчанию) или 'expert' — переключатель «Новичок | Эксперт» (сохраняется между перезапусками).</summary>
+    public string? SkillLevel { get; set; }
 
     /// <summary>Запускать игру сразу после установки сборки (тумблер «Запустить после установки»; по умолчанию ВЫКЛ).</summary>
     public bool RunAfterInstall { get; set; }

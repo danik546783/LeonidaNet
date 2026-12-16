@@ -502,6 +502,20 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <!-- Статус сервера показывается только неоновым бейджем «● ОНЛАЙН · Игроки · Пинг»
                              в карточке «Сервер и поддержка» (§1); дублирующие пилюли топбара убраны. -->
+                        <!-- Переключатель «Новичок | Эксперт» (§ UX 2026-12): в режиме «Новичок» скрыты
+                             технические элементы (версии Vodka, Series S/X, папка сборки, тумблеры, трейнер).
+                             Выбор сохраняется в prefs.json → SkillLevel (по умолчанию — «Новичок»). -->
+                        <Border Background="{StaticResource GlassInner}" CornerRadius="9"
+                                Padding="2" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="SkillBeginnerButton" Content="Новичок" Style="{StaticResource LangSegmentButton}"
+                                        Width="64" Click="SkillBeginnerButton_Click" />
+                                <TextBlock Text="|" FontSize="11" Foreground="{StaticResource TextMuted}"
+                                           VerticalAlignment="Center" Margin="1,0" />
+                                <Button x:Name="SkillExpertButton" Content="Эксперт" Style="{StaticResource LangSegmentButton}"
+                                        Width="64" Click="SkillExpertButton_Click" />
+                            </StackPanel>
+                        </Border>
                         <!-- Переключатель языков RU | EN (§ локализация) -->
                         <Border Background="{StaticResource GlassInner}" CornerRadius="9"
                                 Padding="2" Margin="0,0,8,0">
@@ -661,8 +675,9 @@
                                            FontSize="11.5" HorizontalAlignment="Center" />
                             </Button>
                             <!-- Переключатель профиля консоли Series S | Series X (§4 п.2):
-                                 сохраняется в prefs.json; по умолчанию — S для ≤8 ГБ VRAM, X для >8 ГБ. -->
-                            <Grid>
+                                 сохраняется в prefs.json; по умолчанию — S для ≤8 ГБ VRAM, X для >8 ГБ.
+                                 В режиме «Новичок» строка скрыта (code-behind, ApplySkillModeUi). -->
+                            <Grid x:Name="ConsoleProfileRow">
                                 <TextBlock x:Name="ConsoleProfileLabel" Text="Профиль консоли" FontSize="12"
                                            FontWeight="Medium" Foreground="{StaticResource TextSecondary}"
                                            VerticalAlignment="Center" />
@@ -905,8 +920,9 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Карточка 4: Сервер и поддержка (растянута до низа вровень с «▶ ИГРАТЬ») -->
-                    <Border Grid.Row="2" Style="{StaticResource GlassCardStyle}">
+                    <!-- Карточка 4: Сервер и поддержка — растягивается на всю оставшуюся высоту
+                         колонки (строка «*» + Stretch), без пустого зазора внизу в обоих режимах. -->
+                    <Border Grid.Row="2" Style="{StaticResource GlassCardStyle}" VerticalAlignment="Stretch">
                         <StackPanel>
                             <TextBlock x:Name="ServerCardTitle" Text="СЕРВЕР И ПОДДЕРЖКА" Style="{StaticResource CardTitle}" Margin="0,0,0,10" />
 
@@ -947,8 +963,20 @@
                                     BorderBrush="#66FF2A85" Foreground="{StaticResource TextPrimary}"
                                     Margin="0,8,0,0" Click="TelegramButton_Click" />
 
-                            <!-- Переключатель одиночного трейнера: текст слева, свитч справа -->
-                            <Grid Margin="0,10,0,0">
+                            <!-- «❓ Не могу запустить!» — заметная янтарная шпаргалка (glass-карточка из 4 шагов,
+                                 CantLaunchOverlay). Мягкая неоновая обводка + лёгкое свечение. -->
+                            <Button x:Name="CantLaunchButton" Content="❓ Не могу запустить!"
+                                    Style="{StaticResource GlassSmallButton}" FontWeight="Bold"
+                                    Margin="0,8,0,0" BorderBrush="#99FFB300"
+                                    Foreground="{StaticResource AmberGold}" Click="CantLaunchButton_Click">
+                                <Button.Effect>
+                                    <DropShadowEffect Color="#FFB300" BlurRadius="12" Opacity="0.35" ShadowDepth="0" />
+                                </Button.Effect>
+                            </Button>
+
+                            <!-- Переключатель одиночного трейнера: текст слева, свитч справа.
+                                 В режиме «Новичок» строка скрыта (code-behind, ApplySkillModeUi). -->
+                            <Grid x:Name="TrainerRow" Margin="0,10,0,0">
                                 <TextBlock x:Name="TrainerLabel" Text="Вернуть одиночный трейнер" FontSize="12"
                                            FontWeight="Medium" Foreground="{StaticResource TextSecondary}"
                                            VerticalAlignment="Center" />
@@ -1186,28 +1214,83 @@
                 </Border>
             </Grid>
 
-            <!-- ═══ Onboarding Overlay (§4 п.4): при самом первом запуске (first_run в prefs.json)
-                 поверх затемнённого окна (#D907060D) — карточка обучения с прогрессом 3 шагов. ═══ -->
-            <Grid x:Name="OnboardingOverlay" Grid.RowSpan="2" Panel.ZIndex="90"
+            <!-- ═══ «❓ Не могу запустить!» — стеклянная карточка-шпаргалка из 4 шагов.
+                 Открывается заметной янтарной кнопкой в карточке «СЕРВЕР И ПОДДЕРЖКА».
+                 Onboarding-оверлей первого запуска УДАЛЁН (UX 2026-12): игрок сразу видит чистый лаунчер. ═══ -->
+            <Grid x:Name="CantLaunchOverlay" Grid.RowSpan="2" Panel.ZIndex="93"
                   Background="#D907060D" Visibility="Collapsed">
-                <Border MaxWidth="440" VerticalAlignment="Center" HorizontalAlignment="Center"
+                <Border MaxWidth="460" VerticalAlignment="Center" HorizontalAlignment="Center"
                         Background="#F2161426" CornerRadius="14" Padding="22,18"
-                        BorderBrush="{StaticResource LogoGradient}" BorderThickness="1.5">
+                        BorderBrush="#99FFB300" BorderThickness="1.5">
                     <StackPanel>
-                        <TextBlock x:Name="OnboardingStepText" Text="Шаг 1 из 3" FontSize="11" FontWeight="Bold"
-                                   Foreground="{StaticResource NeonCyan}" Margin="0,0,0,6" />
-                        <TextBlock x:Name="OnboardingTitleText" Text="Шаг 1. Папка с игрой"
+                        <TextBlock x:Name="HelpTitleText" Text="❓ Как запустить игру за 4 шага"
                                    FontSize="15" FontWeight="Bold" TextWrapping="Wrap"
-                                   Foreground="{StaticResource TextPrimary}" Margin="0,0,0,8" />
-                        <TextBlock x:Name="OnboardingBodyText" Text="" FontSize="12"
-                                   Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" />
-                        <Grid Margin="0,16,0,0">
-                            <Button x:Name="OnboardingNextButton" HorizontalAlignment="Right"
-                                    Content="Далее →" Style="{StaticResource CtaPinkButton}"
-                                    Height="34" Padding="18,0" Click="OnboardingNext_Click" />
-                            <Button x:Name="OnboardingSkipButton" HorizontalAlignment="Left"
-                                    Content="Пропустить" Style="{StaticResource GlassSmallButton}"
-                                    Height="34" Click="OnboardingSkip_Click" />
+                                   Foreground="{StaticResource AmberGold}" Margin="0,0,0,14" />
+
+                        <!-- Шаг 1 — «Обзор» → папка с game_scarlett_master.exe -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <Border Width="20" Height="20" CornerRadius="10" Background="#33FFB300"
+                                    VerticalAlignment="Top">
+                                <TextBlock Text="1" FontSize="10" FontWeight="Bold"
+                                           Foreground="{StaticResource AmberGold}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock x:Name="HelpStep1Text" FontSize="12"
+                                       Foreground="{StaticResource TextSecondary}"
+                                       TextWrapping="Wrap" Margin="10,1,0,0" />
+                        </StackPanel>
+
+                        <!-- Шаг 2 — «⬇ Скачать» → зелёные галочки статуса -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <Border Width="20" Height="20" CornerRadius="10" Background="#33FFB300"
+                                    VerticalAlignment="Top">
+                                <TextBlock Text="2" FontSize="10" FontWeight="Bold"
+                                           Foreground="{StaticResource AmberGold}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock x:Name="HelpStep2Text" FontSize="12"
+                                       Foreground="{StaticResource TextSecondary}"
+                                       TextWrapping="Wrap" Margin="10,1,0,0" />
+                        </StackPanel>
+
+                        <!-- Шаг 3 — «Оптимизировать память видеокарты» -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <Border Width="20" Height="20" CornerRadius="10" Background="#33FFB300"
+                                    VerticalAlignment="Top">
+                                <TextBlock Text="3" FontSize="10" FontWeight="Bold"
+                                           Foreground="{StaticResource AmberGold}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock x:Name="HelpStep3Text" FontSize="12"
+                                       Foreground="{StaticResource TextSecondary}"
+                                       TextWrapping="Wrap" Margin="10,1,0,0" />
+                        </StackPanel>
+
+                        <!-- Шаг 4 — «▶ ИГРАТЬ» (сбой → «🛠 Починить» / краш-лог) -->
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <Border Width="20" Height="20" CornerRadius="10" Background="#33FFB300"
+                                    VerticalAlignment="Top">
+                                <TextBlock Text="4" FontSize="10" FontWeight="Bold"
+                                           Foreground="{StaticResource AmberGold}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock x:Name="HelpStep4Text" FontSize="12"
+                                       Foreground="{StaticResource TextSecondary}"
+                                       TextWrapping="Wrap" Margin="10,1,0,0" />
+                        </StackPanel>
+
+                        <!-- Действия: Telegram-помощь (telegram_url из manifest.json) + «Понятно» -->
+                        <Grid Margin="0,14,0,0">
+                            <Button x:Name="HelpTelegramButton" Content="✈ Помощь в Telegram"
+                                    HorizontalAlignment="Left" Style="{StaticResource GlassSmallButton}"
+                                    Height="34" Padding="14,0"
+                                    BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}"
+                                    Click="HelpTelegramButton_Click" />
+                            <Button x:Name="HelpCloseButton" Content="Понятно"
+                                    HorizontalAlignment="Right" Style="{StaticResource GlassSmallButton}"
+                                    Height="34" Padding="18,0"
+                                    BorderBrush="{StaticResource GlassEdge}"
+                                    Foreground="{StaticResource TextSecondary}" Click="HelpCloseButton_Click" />
                         </Grid>
                     </StackPanel>
                 </Border>

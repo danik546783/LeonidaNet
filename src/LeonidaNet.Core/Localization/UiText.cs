@@ -286,20 +286,29 @@ public static class UiText
         ["admin.action.failed"] = ("Действие не выполнено: {0}", "Action failed: {0}"),
         ["admin.cash_invalid"] = ("Укажи сумму больше нуля в поле «+ $».", "Enter an amount greater than zero."),
 
-        // ── Onboarding (первый запуск, 3 шага) ──
-        ["onboarding.step"] = ("Шаг {0} из 3", "Step {0} of 3"),
-        ["onboarding.next"] = ("Далее →", "Next →"),
-        ["onboarding.start"] = ("Начать игру", "Start playing"),
-        ["onboarding.skip"] = ("Пропустить", "Skip"),
-        ["onboarding.1.title"] = ("Шаг 1. Папка с игрой", "Step 1. Game folder"),
-        ["onboarding.1.body"] = ("Нажми «Обзор» и укажи папку, где лежит game_scarlett_master.exe. Статус-пилюли покажут, чего не хватает.",
-            "Press «Browse» and pick the folder containing game_scarlett_master.exe. Status pills show what's missing."),
-        ["onboarding.2.title"] = ("Шаг 2. Сборка и профиль", "Step 2. Build & profile"),
-        ["onboarding.2.body"] = ("Выбери версию сборки Vodka. Кнопка «Применить VRAM-профиль» сама настроит пул видеопамяти под твою видеокарту.",
-            "Pick the Vodka build version. «Apply VRAM profile» configures the video memory pool for your GPU in one click."),
-        ["onboarding.3.title"] = ("Шаг 3. ИГРАТЬ", "Step 3. PLAY"),
-        ["onboarding.3.body"] = ("Укажи ник (латиница), выбери скин и жми «ИГРАТЬ» — лаунчер сам подготовит ко-оп конфиг и запустит игру.",
-            "Set a nickname (latin), pick a skin and press PLAY — the launcher prepares the co-op config and starts the game."),
+        // ── «❓ Не могу запустить!» — шпаргалка-инструкция из 4 шагов ──
+        ["btn.cant_launch"] = ("❓ Не могу запустить!", "❓ Can't launch?"),
+        ["help.title"] = ("❓ Как запустить игру за 4 шага", "❓ How to launch the game in 4 steps"),
+        ["help.step.1"] = ("Нажми «Обзор» и выбери папку, где лежит game_scarlett_master.exe.",
+            "Press «Browse» and pick the folder containing game_scarlett_master.exe."),
+        ["help.step.2"] = ("Нажми «⬇ Скачать» внизу окна и дождись зелёных галочек статуса.",
+            "Press «⬇ Download» at the bottom of the window and wait for the green status checks."),
+        ["help.step.3"] = ("Нажми «Оптимизировать память видеокарты» (важно для карт на 6–8 ГБ).",
+            "Press «Optimize video memory» (important for 6–8 GB graphics cards)."),
+        ["help.step.4"] = ("Нажми «▶ ИГРАТЬ» (при сбое жми «🛠 Починить» или скопируй краш-лог).",
+            "Press «▶ PLAY» (if it fails, press «🛠 Repair» or copy the crash log)."),
+        ["help.telegram"] = ("✈ Помощь в Telegram", "✈ Help on Telegram"),
+        ["help.close"] = ("Понятно", "Got it"),
+
+        // ── Режим «Новичок | Эксперт» (переключатель в шапке; prefs.json → SkillLevel) ──
+        ["mode.beginner"] = ("Новичок", "Beginner"),
+        ["mode.expert"] = ("Эксперт", "Expert"),
+        ["btn.vram_profile.beginner"] = ("⚡ Оптимизировать память видеокарты ({0} МБ)", "⚡ Optimize video memory ({0} MB)"),
+        ["tooltip.vram_profile.beginner"] = ("Тихо оптимизирует память видеокарты под твою карту (нужны права администратора)",
+            "Quietly optimizes video memory for your GPU (admin rights required)"),
+        ["card.runner.subtitle.beginner"] = ("Движок запуска игры · AMD и NVIDIA", "Game engine · AMD & NVIDIA"),
+        ["toggle.clean_save.beginner"] = ("Пропустить вступление в тюрьме", "Skip the jail intro"),
+        ["server.mode.beginner"] = ("Защита от читеров включена", "Anti-cheat protection enabled"),
     };
 
     /// <summary>Все ключи словаря (для тестов полноты).</summary>

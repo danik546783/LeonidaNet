@@ -422,41 +422,41 @@ public class PrefsEnhancementsTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     [Fact]
-    public void Defaults_FirstRunTrue_RunAfterInstallOff_ConsoleAuto()
+    public void Defaults_RunAfterInstallOff_ConsoleAuto_SkillNull()
     {
         var prefs = new PrefsStore(_temp.Root).Load();
-        Assert.True(prefs.FirstRun);
+        Assert.Null(prefs.SkillLevel); // null = «Новичок» по умолчанию (onboarding удалён, FirstRun упразднён).
         Assert.False(prefs.RunAfterInstall); // «Запустить после установки» — по умолчанию ВЫКЛ.
         Assert.Null(prefs.ConsoleProfile);
     }
 
     [Fact]
-    public void RoundTrip_ConsoleProfile_FirstRun_RunAfterInstall()
+    public void RoundTrip_ConsoleProfile_SkillLevel_RunAfterInstall()
     {
         var store = new PrefsStore(_temp.Root);
         store.Save(new LauncherPrefs
         {
             Nickname = "danik",
             ConsoleProfile = "series-x",
-            FirstRun = false,
+            SkillLevel = "expert",
             RunAfterInstall = true,
         });
 
         var loaded = store.Load();
         Assert.Equal("series-x", loaded.ConsoleProfile);
-        Assert.False(loaded.FirstRun);
+        Assert.Equal("expert", loaded.SkillLevel);
         Assert.True(loaded.RunAfterInstall);
     }
 
     [Fact]
     public void LegacyPrefs_NoNewFields_StillLoadWithDefaults()
     {
-        // prefs.json старого лаунчера без ConsoleProfile/FirstRun — deserialization не падает.
+        // prefs.json старого лаунчера без ConsoleProfile/SkillLevel — deserialization не падает.
         // (PascalCase — PrefsStore пишет System.Text.Json по именам свойств.)
         File.WriteAllText(Path.Combine(_temp.Root, "prefs.json"), """{"Nickname":"old"}""");
         var loaded = new PrefsStore(_temp.Root).Load();
         Assert.Equal("old", loaded.Nickname);
         Assert.Null(loaded.ConsoleProfile);
-        Assert.True(loaded.FirstRun); // дефолт LauncherPrefs.FirstRun.
+        Assert.Null(loaded.SkillLevel); // дефолт — «Новичок».
     }
 }
