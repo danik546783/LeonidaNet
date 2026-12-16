@@ -31,6 +31,11 @@ local NS_HUBS      = "hubs"               -- "jason_house" -> {x,y,z} (§6.1 п.
 local NS_CARS      = "leonida_cars"       -- "cooldown:<uid>" -> unix-время
 local NS_REPORTS   = "leonida_reports"    -- "list" -> журнал жалоб (§6.1 п.4)
 local NS_ECON      = "leonida_economy"    -- uid -> {cash, bank, ts} (§4.5 персистентность)
+local NS_PLAYTIME  = "leonida_playtime"   -- uid -> суммарные секунды в игре
+local NS_LASTSEEN  = "leonida_lastseen"   -- uid -> unix-время последней активности
+local NS_NICKBIND  = "leonida_nickbind"   -- uid -> {name, ts} привязка ник↔HWID (кулдаун)
+local NS_ADMINQ    = "leonida_adminq"     -- "list" -> очередь админ-команд (VPS API → сервер)
+local NS_VOTECD    = "leonida_votecd"     -- uid -> unix-время последнего /votekick (кулдаун)
 
 -- ------------------------------ Роли и доступ (§4.1) ------------------------
 local ROLE_LEVELS = { player = 0, vip = 1, moder = 2, admin = 3, creator = 4 }
@@ -262,6 +267,188 @@ local function load_balance(uid)
     return nil
 end
 
+-- ------------------------------ VoteKick (§6.3) -------------------------------
+-- /votekick <id> + /yes /no: минимум 3 игрока онлайн, цель — не модерация,
+-- окно 45 с, кик при >60 % голосов онлайн, кулдаун инициатора 10 мин.
+local VOTE_WINDOW_SECS = 45
+local VOTE_MIN_ONLINE = 3
+local VOTE_RATIO = 0.60          -- strictly greater than 60 % of online
+local VOTE_COOLDOWN_SECS = 600   -- 10 минут на инициатора
+local vote = nil -- {target_id, target_name, initiator_id, yes={}, no={}, expires_at}
+local finalize_votekick -- forward declaration (cast_vote -> finalize)
+
+local function online_count()
+    return #players.all()
+end
+
+local function is_staff_member(player)
+    return player ~= nil and has_level(player, "moder")
+end
+
+local function find_online_by_uid(uid)
+    local all = players.all()
+    for i = 1, #all do
+        if all[i].uid == uid then
+            return all[i]
+        end
+    end
+    return nil
+end
+
+local function cast_vote(player, approve)
+    if not vote then
+        players.chat(player.id, "Сейчас нет активного голосования.")
+        return
+    end
+    if os.time() >= vote.expires_at then
+        finalize_votekick()
+        return
+    end
+    if vote.yes[player.id] or vote.no[player.id] then
+        players.chat(player.id, "Вы уже голосовали в этом VoteKick.")
+        return
+    end
+    if approve then
+        vote.yes[player.id] = true
+    else
+        vote.no[player.id] = true
+    end
+    local yes, total = 0, online_count()
+    for pid in pairs(vote.yes) do
+        if players.get(pid) then yes = yes + 1 end
+    end
+    players.chat(player.id, string.format("Голос учтён (%d/%d «за»)", yes, total))
+    if yes > total * VOTE_RATIO then
+        finalize_votekick()
+    end
+end
+
+finalize_votekick = function()
+    if not vote then return end
+    local yes, total = 0, online_count()
+    for pid in pairs(vote.yes) do
+        if players.get(pid) then yes = yes + 1 end
+    end
+    local passed = yes > total * VOTE_RATIO
+    local target = players.get(vote.target_id)
+    if passed and target and not is_staff_member(target) then
+        save_position(online[vote.target_id])
+        save_balance(vote.target_id)
+        players.kick(vote.target_id,
+            string.format("VoteKick: %d/%d игроков", yes, total))
+        service_broadcast(string.format(
+            "[VOTEKICK] %s кикнут решением игроков (%d/%d «за»).",
+            vote.target_name, yes, total))
+        server.log(string.format("[votekick] PASSED %s (%d/%d)",
+            vote.target_name, yes, total))
+    elseif passed then
+        service_broadcast(string.format(
+            "[VOTEKICK] Цель %s защищена ролью модерации (%d/%d «за»).",
+            tostring(vote.target_name), yes, total))
+    else
+        service_broadcast(string.format(
+            "[VOTEKICK] Голосование против %s: отклонено (%d/%d «за»).",
+            tostring(vote.target_name), yes, total))
+    end
+    vote = nil
+end
+
+-- ------------------------------ Playtime / last_seen --------------------------
+local function total_playtime(rec)
+    return (rec and rec.base_play or 0) + (rec and rec.play_sec or 0)
+end
+
+local function persist_playtime(rec)
+    if rec and rec.uid then
+        db.set(NS_PLAYTIME, rec.uid, total_playtime(rec))
+    end
+end
+
+-- ------------------------------ Привязка ник↔HWID -----------------------------
+-- Смена ника привязанного HWID ограничена кулдауном по роли:
+-- player — 7 дней; vip/moder/admin — 24 часа; creator — без ограничений.
+local NICKBIND_CD = { creator = 0, vip = 86400, moder = 86400, admin = 86400,
+                      player = 7 * 86400 }
+
+local function nickbind_cooldown_secs(role)
+    local cd = NICKBIND_CD[role]
+    if cd == nil then return NICKBIND_CD.player end
+    return cd -- 0 (creator) истинно в Lua, поэтому явная проверка выше
+end
+
+local function can_rebind_name(uid, new_name)
+    local rec = db.get(NS_NICKBIND, uid)
+    if type(rec) ~= "table" or rec.name == new_name then
+        return true -- нет привязки или имя не меняется
+    end
+    return (os.time() - (rec.ts or 0)) >= nickbind_cooldown_secs(get_role(uid))
+end
+
+local function bind_name(uid, name)
+    db.set(NS_NICKBIND, uid, { name = name, ts = os.time() })
+end
+
+-- ------------------------------ Очередь админ-команд --------------------------
+-- VPS API (admin endpoint relay_monitor) кладёт команды в KV leonida_adminq.list;
+-- сервер выполняет их тиком: kick/ban/unban/setrole/givecash по uid.
+local function process_admin_queue()
+    local q = db.get(NS_ADMINQ, "list")
+    if type(q) ~= "table" or #q == 0 then
+        return 0
+    end
+    db.set(NS_ADMINQ, "list", {}) -- consume до выполнения (без дублей)
+    local done = 0
+    for _, cmd in ipairs(q) do
+        local action = tostring(cmd.action or "")
+        if action == "kick" then
+            local p = find_online_by_uid(cmd.target)
+            if p then
+                save_position(online[p.id])
+                save_balance(p.id)
+                players.kick(p.id, tostring(cmd.reason or "Admin kick"))
+                done = done + 1
+            end
+        elseif action == "ban" then
+            local p = find_online_by_uid(cmd.target)
+            if p then
+                save_position(online[p.id])
+                save_balance(p.id)
+                players.ban(p.id, tostring(cmd.reason or "Admin ban"))
+                done = done + 1
+            end
+        elseif action == "unban" then
+            if cmd.hwid then
+                db.set(NS_HWID_BAN, tostring(cmd.hwid), false)
+                done = done + 1
+            end
+        elseif action == "setrole" then
+            if cmd.target and ROLE_LEVELS[cmd.role] then
+                db.set(NS_ROLES, cmd.target, cmd.role)
+                local p = find_online_by_uid(cmd.target)
+                if p then
+                    local rec = online[p.id]
+                    if rec then rec.role = cmd.role end
+                end
+                done = done + 1
+            end
+        elseif action == "givecash" then
+            local p = find_online_by_uid(cmd.target)
+            local amount = math.floor(tonumber(cmd.amount) or 0)
+            if p and amount > 0 then
+                players.give_money(p.id, amount)
+                save_balance(p.id)
+                done = done + 1
+            end
+        else
+            server.log("[adminq] неизвестное действие: " .. action)
+        end
+    end
+    if done > 0 then
+        server.log("[adminq] выполнено команд: " .. tostring(done))
+    end
+    return done
+end
+
 -- ------------------------------ События (§2 LUA_SCRIPTING.md) ---------------
 local function handle_player_join(player, is_new)
     local role = get_role(player.uid)
@@ -272,6 +459,12 @@ local function handle_player_join(player, is_new)
     end
     if is_reserved_name(player.name, role) then
         players.kick(player.id, "Зарезервированный никнейм")
+        return
+    end
+    -- 1b. Привязка ник↔HWID: смена ника по кулдауну роли (§ HWID-античит).
+    if not can_rebind_name(player.uid, player.name) then
+        players.kick(player.id, "Смена ника по HWID: подождите окончания кулдауна")
+        server.log("[nickbind] отказ " .. player.name .. ": кулдаун привязки")
         return
     end
     -- 2. Бан по ранее привязанному HWID (античит §4.0).
@@ -288,7 +481,10 @@ local function handle_player_join(player, is_new)
         uid = player.uid, name = player.name, role = role,
         x = player.x, y = player.y, z = player.z, heading = 0,
         car_active = false, hwid = saved_hwid,
+        base_play = db.get(NS_PLAYTIME, player.uid) or 0, play_sec = 0,
+        joined_at = os.time(),
     }
+    bind_name(player.uid, player.name)
     if is_new then
         players.set_money(player.id, START_CASH, 0)
     else
@@ -315,6 +511,10 @@ local function handle_player_leave(player, _reason)
     local rec = online[player.id]
     save_position(rec or { uid = player.uid, x = player.x, y = player.y, z = player.z })
     save_balance(player.id) -- баланс — в KV до очистки кэша (§4.5)
+    if rec then
+        persist_playtime(rec)
+        db.set(NS_LASTSEEN, player.uid, os.time())
+    end
     online[player.id] = nil
     service_broadcast(player.name .. " вышел с сервера.")
     server.log("Leave: " .. player.name .. " (" .. tostring(player.uid) .. ")")
@@ -357,18 +557,34 @@ local function handle_chat_message(player, text)
 end
 
 local function handle_tick(dt_ms)
-    -- Автосохранение позиций онлайн-игроков раз в 60 с (§6.1 п.5).
-    tick_accum = tick_accum + (tonumber(dt_ms) or 0)
+    local dt = tonumber(dt_ms) or 0
+    local all = players.all()
+    -- Playtime + last_seen: каждый тик (секунды копятся в rec.play_sec).
+    for i = 1, #all do
+        local rec = online[all[i].id]
+        if rec and rec.uid then
+            rec.play_sec = (rec.play_sec or 0) + dt / 1000.0
+            db.set(NS_LASTSEEN, rec.uid, os.time())
+        end
+    end
+    -- Очередь админ-команд (VPS API) — выполняем каждый тик.
+    process_admin_queue()
+    -- Истёкшее окно VoteKick — финализируем (результат в чат).
+    if vote and os.time() >= vote.expires_at then
+        finalize_votekick()
+    end
+    -- Автосохранение позиций/балансов/playtime раз в 60 с (§6.1 п.5).
+    tick_accum = tick_accum + dt
     if tick_accum < POS_AUTOSAVE_MS then
         return
     end
     tick_accum = 0
-    local all = players.all()
     for i = 1, #all do
         local rec = online[all[i].id]
         if rec then
             save_position(rec)
             save_balance(all[i].id) -- баланс — раз в 60 с (§4.5)
+            persist_playtime(rec)   -- playtime — раз в 60 с
         end
     end
 end
@@ -396,7 +612,7 @@ reg("help", "Список доступных команд: /help")
 commands_table.help = function(player, _args)
     local role = get_role(player.uid)
     local lines = { "LeonidaNet " .. VERSION .. " — команды роли " .. role .. ":" }
-    local base = { "/help", "/skin <id>", "/weight <1-5>", "/style <1-5>", "/car [модель]", "/tp_hub", "/balance", "/report <ник> <причина>" }
+    local base = { "/help", "/skin <id>", "/weight <1-5>", "/style <1-5>", "/car [модель]", "/tp_hub", "/balance", "/report <ник> <причина>", "/votekick <id> + /yes /no", "/testall" }
     for _, c in ipairs(base) do lines[#lines + 1] = "  " .. c end
     if role_level(role) >= role_level("vip") then
         lines[#lines + 1] = "  /pay <id> <сумма> (vip)"
@@ -913,6 +1129,97 @@ commands_table.streammode = function(player, _args)
     server.log("[streammode] " .. player.name .. " → " .. tostring(now_on))
 end
 
+-- ------------------------------ VoteKick-команды (§6.3) -----------------------
+-- /votekick <id> — initiate; /yes /no — голосование (окно 45 с).
+reg("votekick", "Голосование за кик: /votekick <id> (>=3 онлайн; не на модерацию)")
+commands_table.votekick = function(player, args)
+    if vote then
+        players.chat(player.id, "Уже идёт голосование — голосуйте /yes или /no.")
+        return
+    end
+    if online_count() < VOTE_MIN_ONLINE then
+        players.chat(player.id, string.format(
+            "VoteKick доступен при >=%d игроках онлайн (сейчас: %d).",
+            VOTE_MIN_ONLINE, online_count()))
+        return
+    end
+    local last = db.get(NS_VOTECD, player.uid)
+    local now = os.time()
+    if type(last) == "number" and (now - last) < VOTE_COOLDOWN_SECS then
+        players.chat(player.id, "Кулдаун VoteKick: подождите " ..
+            tostring(VOTE_COOLDOWN_SECS - (now - last)) .. " сек.")
+        return
+    end
+    local target_id = math.floor(tonumber(args[1]) or 0)
+    local target = players.get(target_id)
+    if not target then
+        players.chat(player.id, "Usage: /votekick <id>")
+        return
+    end
+    if target.id == player.id then
+        players.chat(player.id, "Нельзя запустить VoteKick против себя.")
+        return
+    end
+    if is_staff_member(target) then
+        players.chat(player.id, "Модерация и выше защищены от VoteKick.")
+        return
+    end
+    db.set(NS_VOTECD, player.uid, now)
+    vote = {
+        target_id = target.id, target_name = target.name,
+        initiator_id = player.id, yes = { [player.id] = true }, no = {},
+        expires_at = now + VOTE_WINDOW_SECS,
+    }
+    service_broadcast(string.format(
+        "[VOTEKICK] %s предложил кикнуть %s! Голосуйте /yes или /no (%d с, нужно >%d%%).",
+        player.name, target.name, VOTE_WINDOW_SECS, math.floor(VOTE_RATIO * 100)))
+    server.log(string.format("[votekick] initiated by %s against %s", player.name, target.name))
+end
+
+reg("yes", "Голос «за» в активном VoteKick: /yes")
+commands_table.yes = function(player, _args)
+    cast_vote(player, true)
+end
+
+reg("no", "Голос «против» в активном VoteKick: /no")
+commands_table.no = function(player, _args)
+    cast_vote(player, false)
+end
+
+-- /testall — самопроверка чистой логики ядра (для live-тестов на VPS).
+reg("testall", "Самопроверка ядра: /testall")
+commands_table.testall = function(player, _args)
+    local checks = {
+        { "role_levels", role_level("player") == 0 and role_level("creator") == 4 },
+        { "skin_player_civilian", select(1, validate_skin("player", 81)) == true },
+        { "skin_player_no_vip", select(1, validate_skin("player", 30)) == false },
+        { "skin_creator_exclusive", select(1, validate_skin("creator", 1)) == true },
+        { "nick_latin_ok", validate_nickname("Jason_Stirling") == true },
+        { "nick_cyrillic_bad", validate_nickname("Иван_П") == false },
+        { "reserved_admin", is_reserved_name("Admin1", "player") == true },
+        { "hwid_32hex_ok", validate_hwid("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6") == true },
+        { "hwid_short_bad", validate_hwid("abcd") == false },
+        { "coord_guard_ok", valid_coord(1, 2, 3) == true },
+        { "coord_guard_huge_bad", valid_coord(1e9, 0, 0) == false },
+        { "car_pool_player", car_pool_for("player") ~= nil },
+        { "car_pool_admin_free", car_pool_for("admin") == nil },
+        { "nickbind_creator_free", nickbind_cooldown_secs("creator") == 0 },
+        { "nickbind_player_7d", nickbind_cooldown_secs("player") == 7 * 86400 },
+        { "nickbind_vip_24h", nickbind_cooldown_secs("vip") == 86400 },
+        { "vote_window_45s", VOTE_WINDOW_SECS == 45 },
+        { "vote_min_online_3", VOTE_MIN_ONLINE == 3 },
+    }
+    local pass, fails = 0, {}
+    for _, c in ipairs(checks) do
+        if c[2] then pass = pass + 1 else fails[#fails + 1] = c[1] end
+    end
+    local lines = { string.format("[testall] %d/%d проверок пройдено", pass, #checks) }
+    if #fails > 0 then
+        lines[#lines + 1] = "Провал: " .. table.concat(fails, ", ")
+    end
+    players.chat(player.id, table.concat(lines, "\n"))
+end
+
 -- ------------------------------ Экспорт для юнит-тестов ----------------------
 -- В боевом runtime menyoo-server глобальная переменная отсутствует; в тестах
 -- (tests/test_leonida_core.py, lupa Lua 5.4) выставляется __LEONIDA_TEST_MODE.
@@ -933,9 +1240,25 @@ local Core = {
         warn = NS_WARN, mute = NS_MUTE, freeze = NS_FREEZE, vanish = NS_VANISH,
         stream = NS_STREAM, hwid_reg = NS_HWID_REG, hwid_ban = NS_HWID_BAN,
         api_token = NS_API_TOKEN, hubs = NS_HUBS, cars = NS_CARS, reports = NS_REPORTS,
-        econ = NS_ECON,
+        econ = NS_ECON, playtime = NS_PLAYTIME, lastseen = NS_LASTSEEN,
+        nickbind = NS_NICKBIND, adminq = NS_ADMINQ, votecd = NS_VOTECD,
     },
     start_cash = START_CASH,
+    -- votekick / playtime / nickbind / adminq — константы и логика
+    vote_window_secs = VOTE_WINDOW_SECS,
+    vote_min_online = VOTE_MIN_ONLINE,
+    vote_ratio = VOTE_RATIO,
+    vote_cooldown_secs = VOTE_COOLDOWN_SECS,
+    get_vote = function() return vote end,
+    cast_vote = cast_vote,
+    finalize_votekick = finalize_votekick,
+    total_playtime = total_playtime,
+    persist_playtime = persist_playtime,
+    nickbind_cooldown_secs = nickbind_cooldown_secs,
+    can_rebind_name = can_rebind_name,
+    bind_name = bind_name,
+    process_admin_queue = process_admin_queue,
+    online_count = online_count,
     -- чистая логика
     role_level = role_level,
     get_role = get_role,

@@ -12,6 +12,7 @@ _ref_repos/menyoo-dx12/docs/LUA_SCRIPTING.md.
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -304,6 +305,7 @@ def test_production_wiring_registers_events_and_commands():
         "help", "auth", "skin", "car", "tp_hub", "report", "pay", "balance",
         "money", "tp", "spectate", "warn", "kick", "mute", "freeze", "ban",
         "weather", "time", "givecash", "setrole", "vanish", "streammode",
+        "votekick", "yes", "no", "testall",
     }
     assert expected_cmds <= registered
     # usage-строки у всех ожидаемых команд непустые
@@ -736,3 +738,206 @@ def test_balance_and_money_commands(env):
     chats = [t for _, t in env.chats(pid=1)]
     assert any("$3100" in t and "банк: $200" in t for t in chats)
     assert any("В KV:" in t for t in chats)   # money показывает KV-статус
+
+
+# ---------------------------------------------------------------------------
+# VoteKick (§6.3): /votekick + /yes /no
+# ---------------------------------------------------------------------------
+
+def _join3(env, staff_uid=None):
+    p1 = env.join(1, "u-1", "Jason_V")
+    p2 = env.join(2, "u-2", "Tommy_C")
+    p3 = env.join(3, "u-3", "Mike_T")
+    if staff_uid:
+        env.set_role(staff_uid, "moder")
+    return p1, p2, p3
+
+
+def test_votekick_requires_min_online(env):
+    env.join(1, "u-1", "Jason_V")
+    env.join(2, "u-2", "Tommy_C")  # всего 2 онлайн — голосование недоступно
+    p1 = env.lua.globals()["players"].get(1)
+    env.cmd("votekick", p1, ["2"])
+    chats = [t for _, t in env.chats(pid=1)]
+    assert any(">=3" in t for t in chats)
+    assert env.core.get_vote() is None
+
+
+def test_votekick_staff_protected_and_self_blocked(env):
+    p1, p2, p3 = _join3(env, staff_uid="u-3")
+    env.cmd("votekick", p1, ["3"])
+    assert any("защищены" in t for _, t in env.chats(pid=1))
+    env.cmd("votekick", p1, ["1"])
+    assert any("против себя" in t for _, t in env.chats(pid=1))
+    assert env.core.get_vote() is None
+
+
+def test_votekick_cooldown_blocks_repeat(env):
+    p1, p2, _ = _join3(env)
+    env.db_set(env.core.namespaces["votecd"], "u-1", int(time.time()))
+    env.cmd("votekick", p1, ["2"])
+    assert any("Кулдаун" in t for _, t in env.chats(pid=1))
+    assert env.core.get_vote() is None
+
+
+def test_votekick_pass_kicks_target(env):
+    p1, p2, p3 = _join3(env)
+    env.lua.eval('players.set_money(2, 777, 0)')
+    env.cmd("votekick", p1, ["2"])
+    vote = env.core.get_vote()
+    assert vote is not None and vote["target_id"] == 2
+    env.cmd("yes", p3, [])  # 2/3 «за» > 60 % -> кик
+    kicks = env.kicks()
+    assert kicks and kicks[0][0] == 2
+    assert env.core.get_vote() is None
+    # позиция и баланс цели сохранены перед киком
+    assert env.db_get(env.core.namespaces["econ"], "u-2")["cash"] == 777
+    assert any("[VOTEKICK]" in t for _, t in env.chats())
+
+
+def test_votekick_expired_window_rejected(env):
+    p1, p2, p3 = _join3(env)
+    env.cmd("votekick", p1, ["2"])
+    vote = env.core.get_vote()
+    vote["expires_at"] = 0  # окно истекло
+    env.core.on_tick(1000)  # тик финализирует истёкшее голосование
+    assert env.core.get_vote() is None
+    assert not env.kicks()  # 1/3 «за» (только инициатор) — отклонено
+    assert any("отклонено" in t for _, t in env.chats())
+
+
+def test_votekick_double_vote_and_no_active(env):
+    p1, p2, p3 = _join3(env)
+    env.core.cast_vote(p1, True)  # нет активного — не падает
+    assert any("нет активного" in t for _, t in env.chats(pid=1))
+    env.cmd("votekick", p1, ["2"])
+    env.cmd("no", p3, [])   # «против» — кик не проходит (1/3 «за»)
+    env.cmd("yes", p3, [])  # повторный голос отклонён
+    chats = [t for _, t in env.chats(pid=3)]
+    assert any("уже голосовали" in t for t in chats)
+
+
+# ---------------------------------------------------------------------------
+# Playtime / last_seen
+# ---------------------------------------------------------------------------
+
+def test_playtime_and_last_seen(env):
+    ns = env.core.namespaces
+    env.join(1, "u-1", "Jason_V")
+    for _ in range(59):
+        env.core.on_tick(1000)
+    assert env.db_get(ns["playtime"], "u-1") is None  # ещё не сохраняли
+    env.core.on_tick(1000)  # 60-я секунда — персист
+    pt = env.db_get(ns["playtime"], "u-1")
+    assert pt is not None and pt >= 59
+    ls = env.db_get(ns["lastseen"], "u-1")
+    assert isinstance(ls, int) and ls > 0
+    # выход — остаток сессии дописывается (без двойного счёта base_play)
+    env.core.on_player_leave(env.lua.globals()["players"].get(1), "quit")
+    pt2 = env.db_get(ns["playtime"], "u-1")
+    assert pt2 >= pt
+    # повторный вход: base_play подхватывается из KV
+    env.join(1, "u-1", "Jason_V", is_new=False)
+    rec = env.online_rec(1)
+    assert rec["base_play"] == pt2
+
+
+# ---------------------------------------------------------------------------
+# Привязка ник↔HWID (кулдаун по роли)
+# ---------------------------------------------------------------------------
+
+def test_nickname_rebind_cooldowns(env):
+    ns = env.core.namespaces
+    assert env.core.nickbind_cooldown_secs("creator") == 0
+    assert env.core.nickbind_cooldown_secs("player") == 7 * 86400
+    assert env.core.nickbind_cooldown_secs("vip") == 86400
+    assert env.core.nickbind_cooldown_secs("moder") == 86400
+    # нет привязки — смена разрешена; то же имя — всегда
+    assert env.core.can_rebind_name("u-x", "New_Name")
+    env.db_set(ns["nickbind"], "u-1", {"name": "Old_Name", "ts": int(time.time())})
+    assert env.core.can_rebind_name("u-1", "Old_Name")
+    assert not env.core.can_rebind_name("u-1", "New_Name")   # player — 7 дней
+    env.set_role("u-1", "creator")
+    assert env.core.can_rebind_name("u-1", "New_Name")       # creator — всегда
+    env.set_role("u-1", "vip")
+    assert not env.core.can_rebind_name("u-1", "New_Name")   # vip — 24 ч
+    # после кулдауна — разрешено
+    env.db_set(ns["nickbind"], "u-1",
+               {"name": "Old_Name", "ts": int(time.time()) - 86401})
+    assert env.core.can_rebind_name("u-1", "New_Name")
+
+
+def test_join_kicks_frequent_rename(env):
+    ns = env.core.namespaces
+    env.db_set(ns["nickbind"], "u-1", {"name": "Old_Name", "ts": int(time.time())})
+    env.core.on_player_join(env.add_player(1, "u-1", "New_Name"), False)
+    kicks = env.kicks()
+    assert kicks and "кулдаун" in kicks[0][1].lower()
+    assert env.online_rec(1) is None
+
+
+def test_bind_name_on_join(env):
+    ns = env.core.namespaces
+    env.join(1, "u-1", "Jason_V")
+    rec = env.db_get(ns["nickbind"], "u-1")
+    assert rec is not None and rec["name"] == "Jason_V" and rec["ts"] > 0
+
+
+# ---------------------------------------------------------------------------
+# Очередь админ-команд (мост VPS API -> сервер)
+# ---------------------------------------------------------------------------
+
+def _run_adminq(env):
+    g = env.lua.globals()
+    g["_FN"] = env.core.process_admin_queue
+    return g["_FN"]()
+
+
+def test_admin_queue_setrole_givecash_kick(env):
+    ns = env.core.namespaces
+    p2 = env.join(2, "u-2", "Tommy_C")
+    env.db_set(ns["adminq"], "list", [
+        {"action": "setrole", "target": "u-2", "role": "vip"},
+        {"action": "givecash", "target": "u-2", "amount": 1000},
+        {"action": "kick", "target": "u-2", "reason": "test"},
+    ])
+    assert _run_adminq(env) == 3
+    assert env.db_get(ns["roles"], "u-2") == "vip"
+    assert env.db_get(ns["econ"], "u-2")["cash"] == 1000
+    kicks = env.kicks()
+    assert kicks and kicks[0][0] == 2 and "test" in kicks[0][1]
+    # очередь очищена после выполнения
+    assert _run_adminq(env) == 0
+
+
+def test_admin_queue_ban_unban(env):
+    ns = env.core.namespaces
+    env.join(2, "u-2", "Tommy_C")
+    env.db_set(ns["hwid_ban"], HEX_HWID, {"reason": "cheat"})
+    env.db_set(ns["adminq"], "list", [{"action": "unban", "hwid": HEX_HWID}])
+    assert _run_adminq(env) == 1
+    assert not env.db_get(ns["hwid_ban"], HEX_HWID)
+    # неизвестное действие игнорируется
+    env.db_set(ns["adminq"], "list", [{"action": "explode"}])
+    assert _run_adminq(env) == 0
+
+
+def test_admin_queue_setrole_invalid_role_ignored(env):
+    ns = env.core.namespaces
+    env.join(2, "u-2", "Tommy_C")
+    env.db_set(ns["adminq"], "list", [{"action": "setrole", "target": "u-2", "role": "root"}])
+    assert _run_adminq(env) == 0
+    assert env.db_get(ns["roles"], "u-2") is None
+
+
+# ---------------------------------------------------------------------------
+# /testall — самопроверка ядра
+# ---------------------------------------------------------------------------
+
+def test_testall_selfcheck_passes(env):
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("testall", p, [])
+    text = [t for _, t in env.chats(pid=1)][-1]
+    assert "[testall]" in text
+    assert "Провал" not in text  # все проверки ядра зелёные
+    assert "18/18" in text

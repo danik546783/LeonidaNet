@@ -85,6 +85,28 @@ done
 systemctl enable --now leonida-relay-monitor.service
 log "монитор: активен"
 
+# 3b. Ежедневный бэкап SQLite-баз game-сервера (.backup) + retention 7 дней
+mkdir -p "$PREFIX/backups"
+cat > "$PREFIX/backup_db.sh" <<'EOF'
+#!/usr/bin/env bash
+# LeonidaNet: ежедневный бэкап всех *.db в /opt/leonidanet/data (retention 7 дней).
+set -euo pipefail
+DEST=/opt/leonidanet/backups
+KEEP_DAYS=7
+STAMP=$(date +%Y%m%d-%H%M%S)
+shopt -s nullglob
+for DB in /opt/leonidanet/data/*.db; do
+  base=$(basename "$DB" .db)
+  sqlite3 "$DB" ".backup '$DEST/$base-$STAMP.db'"
+done
+# retention: удалить бэкапы старше KEEP_DAYS дней
+find "$DEST" -name '*.db' -mtime +"$KEEP_DAYS" -delete
+EOF
+chmod 755 "$PREFIX/backup_db.sh"
+( crontab -l 2>/dev/null | grep -v backup_db.sh
+  echo "17 4 * * * $PREFIX/backup_db.sh >> /var/log/leonida-backup.log 2>&1" ) | crontab -
+log "бэкап БД: cron '17 4 * * *' installed (retention 7d)"
+
 # 4. UDP-тюнинг ядра
 cat > /etc/sysctl.d/99-leonidanet-relay.conf <<'EOF'
 net.core.rmem_max=16777216
