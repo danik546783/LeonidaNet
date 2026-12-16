@@ -17,7 +17,7 @@
   базовая оптимизация: swap 2 ГБ (`/swapfile` + fstab), ufw (22 LIMIT; 27019–27021 + 27025 ALLOW), fail2ban (jail sshd active);
   внешняя UDP-проба с Windows: PONG на всех 3 релеях, RTT 121–123 мс (`tools/probe_relay.py`); деплой: `tools/deploy_vps.ps1` (чанки через ssh).
   стресс-тест: 5 ботов direct 25 с + 2 cheat + 5 ботов relay 15 с + финальные 3+3 — все exit 0.
-  ⬜ Бэкапы SQLite — отложены.
+  ✅ Бэкапы SQLite — на VPS: cron «17 4 * * *» + endpoint /admin/backup, retention 7д (16.12.2026). PC-скачивание бэкапа снято по решению пользователя.
 - ✅ **Фаза 2 — Лаунчер «в 3 кнопки» (§3) — ЗАВЕРШЕНА (локальная часть, 14.12.2026):**
   - ✅ 3.0 Каркас решения C# .NET 8 + WPF (sln + Core + Launcher + xUnit) + manifest-парсер — готов (26/26 тестов, 14.12.2026)
   - ✅ 3.0.1 Загрузчик сборок: GitHub Releases API (releases/latest → fallback releases?per_page=20 + фильтр стабильных), AssetPicker (точное имя/glob), Sha256Sums-парсер, BuildDownloader (HTTPS-only, temp-файл + SHA-256-сверка, карантин при несовпадении) — готов, 62/62 тестов (14.12.2026)

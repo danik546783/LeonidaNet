@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """LeonidaNet relay monitor — health-лог + авто-restart 3 релеев + HTTP API.
 
 Запускается как systemd-сервис (leonida-relay-monitor.service) на том же VPS.
@@ -18,6 +18,9 @@ systemctl restart leonidanet-relay@<port>. Пиры НЕ регистрирую�
                          givecash, target|name|hwid, reason|role|amount} ->
                          очередь KV leonida_adminq.list (server.lua исполняет
                          в ближайшем тике);
+  * GET  /admin/backup  — тот же токен: горячий слепок SQLite (sqlite3
+                         Connection.backup()) во временный файл и отдача его
+                         как готового .db (Content-Disposition attachment);
   * POST /profile       — публично: {hwid, nickname, skin_id, weight, style} ->
                          KV leonida_hwprofile[hwid] (автологин аддона, §3.3).
 
@@ -36,10 +39,12 @@ import hmac
 import json
 import os
 import re
+import shutil
 import socket
 import sqlite3
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -132,23 +137,27 @@ def db_open() -> sqlite3.Connection:
 
 
 def kv_get(con: sqlite3.Connection, ns: str, key: str):
-    """Значение server_kv по (namespace, key); None если нет."""
+    """Значение server_kv по (namespace, key); None если нет.
+
+    Схема menyoo-server (сверено с прод-БД 82.24.145.109, 16.12.2026):
+    server_kv(namespace TEXT, key TEXT, value_json TEXT, updated_at INTEGER).
+    """
     row = con.execute(
-        "SELECT value FROM server_kv WHERE namespace = ? AND key = ?", (ns, key)
+        "SELECT value_json FROM server_kv WHERE namespace = ? AND key = ?", (ns, key)
     ).fetchone()
-    return json.loads(row["value"]) if row else None
+    return json.loads(row["value_json"]) if row else None
 
 
 def kv_put(con: sqlite3.Connection, ns: str, key: str, value) -> None:
-    """Атомарный upsert в server_kv (created_at не трогаем)."""
+    """Атомарный upsert в server_kv (колонка created_at в схеме нет)."""
     now = int(time.time())
     blob = json.dumps(value, ensure_ascii=False)
     con.execute(
-        "INSERT INTO server_kv (namespace, key, value, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?) "
-        "ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value, "
+        "INSERT INTO server_kv (namespace, key, value_json, updated_at) "
+        "VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(namespace, key) DO UPDATE SET value_json = excluded.value_json, "
         "updated_at = excluded.updated_at",
-        (ns, key, blob, now, now),
+        (ns, key, blob, now),
     )
     con.commit()
 
@@ -168,23 +177,25 @@ def read_online(con: sqlite3.Connection) -> dict:
 
 def _player_row(con: sqlite3.Connection, row: sqlite3.Row, online_uids: dict,
                 banned_hwids: frozenset) -> dict:
-    uid = row["id"]
+    # Схема players (прод-БД): player_uid, display_name, role, last_seen,
+    # banned (0/1), cash — колонки native; hwid/варны/скин — из KV-профиля.
+    uid = row["player_uid"]
     prof = kv_get(con, "leonida_profiles", uid) or {}
     econ = kv_get(con, "leonida_economy", uid) or {}
     play = kv_get(con, "leonida_playtime", uid) or {}
     hwid = (prof.get("hwid") or "").strip().lower()
     return {
         "uid": uid,
-        "name": row["name"],
+        "name": row["display_name"],
         "hwid": hwid,
         "online": uid in online_uids,
         "last_seen": int(row["last_seen"] or 0),
         "role": row["role"] if row["role"] in ROLES else "player",
-        "balance": int(econ.get("cash") or 0),
+        "balance": int(econ.get("cash") or row["cash"] or 0),
         "play_sec": int(play.get("sec") or play.get("total") or 0),
         "warns": int(prof.get("warns") or 0),
         "skin_id": int(prof.get("skin_id") or 0),
-        "banned": hwid in banned_hwids,
+        "banned": hwid in banned_hwids or int(row["banned"] or 0) == 1,
     }
 
 
@@ -199,7 +210,8 @@ def build_admin_payload() -> dict:
             for p in st.get("players") or []:
                 online_uids[str(p.get("uid"))] = p
         rows = con.execute(
-            "SELECT id, name, role, last_seen FROM players ORDER BY name COLLATE NOCASE"
+            "SELECT player_uid, display_name, role, cash, banned, last_seen "
+            "FROM players ORDER BY display_name COLLATE NOCASE"
         ).fetchall()
         # Баны по HWID: неймспейс 'hwid_bans' (key = hwid) — как NS_HWID_BAN в server.lua.
         ban_rows = con.execute(
@@ -236,25 +248,26 @@ def normalize_hwid(hwid) -> str:
 
 
 def find_player_uid(con: sqlite3.Connection, body: dict):
-    """target(uid) | name | hwid -> uid-строка или None."""
+    """target(uid) | name | hwid -> player_uid-строка или None."""
     if body.get("target"):
         row = con.execute(
-            "SELECT id FROM players WHERE id = ?", (str(body["target"]),)
+            "SELECT player_uid FROM players WHERE player_uid = ?", (str(body["target"]),)
         ).fetchone()
         if row:
-            return row["id"]
+            return row["player_uid"]
     if body.get("name"):
         row = con.execute(
-            "SELECT id FROM players WHERE name = ? COLLATE NOCASE",
+            "SELECT player_uid FROM players WHERE display_name = ? COLLATE NOCASE",
             (str(body["name"]),),
         ).fetchone()
         if row:
-            return row["id"]
+            return row["player_uid"]
     hwid = normalize_hwid(body.get("hwid"))
     if hwid:
+        # Неймспейс hwid_registry — как NS_HWID_REG в leonida-core server.lua.
         row = con.execute(
-            "SELECT key FROM server_kv WHERE namespace = 'leonida_hwid_register' "
-            "AND value IN (?, ?)",
+            "SELECT key FROM server_kv WHERE namespace = 'hwid_registry' "
+            "AND value_json IN (?, ?)",
             (hwid, json.dumps(hwid)),
         ).fetchone()
         if row:
@@ -281,9 +294,9 @@ def queue_admin_action(body: dict) -> tuple[bool, str]:
                 return False, "player not found (target/name/hwid)"
             item["uid"] = uid
             row = con.execute(
-                "SELECT name FROM players WHERE id = ?", (uid,)
+                "SELECT display_name FROM players WHERE player_uid = ?", (uid,)
             ).fetchone()
-            item["name"] = row["name"] if row else ""
+            item["name"] = row["display_name"] if row else ""
         if action == "kick":
             item["reason"] = str(body.get("reason") or "Admin kick")[:200]
         elif action == "ban":
@@ -310,6 +323,26 @@ def queue_admin_action(body: dict) -> tuple[bool, str]:
         return True, "queued"
     finally:
         con.close()
+
+
+def make_db_backup() -> str:
+    """Горячий слепок SQLite во временный файл (sqlite3.Connection.backup()).
+
+    Безопасен при работающем menyoo-server (WAL): snapshot согласован,
+    временный файл удаляется вызывающей стороной после отдачи.
+    """
+    fd, tmp_path = tempfile.mkstemp(prefix="leonida-backup-", suffix=".db")
+    os.close(fd)
+    src = db_open()
+    try:
+        dst = sqlite3.connect(tmp_path)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+    return tmp_path
 
 
 def save_hw_profile(body: dict) -> tuple[bool, str]:
@@ -419,6 +452,35 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self._send(200, build_admin_payload())
             except sqlite3.Error as exc:
                 self._send(500, {"ok": False, "error": str(exc)})
+        elif path == "/admin/backup":
+            if not self._auth_ok():
+                self._send(403, {"ok": False, "error": "forbidden"})
+                return
+            tmp_path = None
+            try:
+                tmp_path = make_db_backup()
+                size = os.path.getsize(tmp_path)
+                fname = f"server_backup_{time.strftime('%Y%m%d-%H%M%S')}.db"
+                log(f"ACTION /admin/backup отдаю слепок {size} байт -> {fname}")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-sqlite3")
+                self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+                self.send_header("Content-Length", str(size))
+                self.end_headers()
+                with open(tmp_path, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile)
+            except (sqlite3.Error, OSError) as exc:
+                log(f"ACTION /admin/backup ОШИБКА: {exc}")
+                try:
+                    self._send(500, {"ok": False, "error": str(exc)})
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+            finally:
+                if tmp_path:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
         else:
             self._send(404, {"ok": False, "error": "not found"})
 

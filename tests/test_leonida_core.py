@@ -399,6 +399,26 @@ def test_tick_exports_online_status(env):
     assert st["players"][1]["uid"] == "u-1" and st["players"][1]["name"] == "Jason_V"
 
 
+def test_zero_hwid_reserved_for_creator(env):
+    """Нулевой HWID (32 нуля; бейдж «00000000») зарезервирован строго за creator."""
+    zero = env.core.zero_hwid
+    assert zero == "0" * 32
+    assert env.core.validate_hwid(zero) is True
+    # обычный игрок с нулевым HWID — отказ zero_hwid (на клиенте — кик)
+    p = env.add_player(1, "u-1", "Jason_V")
+    ok, err = env.core.verify_auth(p, zero, "tok")
+    assert not ok and err == "zero_hwid"
+    # creator — проходит (uid прописан в leonida_roles при деплое на VPS)
+    env.set_role("u-1", "creator")
+    ok, err = env.core.verify_auth(p, zero, "tok")
+    assert ok and err == "ok"
+    # вход игрока с нулевым HWID в профиле без прав создателя — кик при join
+    env.set_role("u-2", "player")
+    env.db_set(env.core.namespaces["profiles"], "u-2", {"hwid": zero})
+    env.core.on_player_join(env.add_player(2, "u-2", "Tommy_C"), False)
+    assert env.kicks() and "00000000" in env.kicks()[0][1]
+
+
 def test_token_verify_flag(env):
     env.set_role("u-1", "player")
     ns = env.core.namespaces

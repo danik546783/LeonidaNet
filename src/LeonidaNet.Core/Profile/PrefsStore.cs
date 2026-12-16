@@ -52,6 +52,14 @@ public sealed class LauncherPrefs
     /// папка игры ещё не выбрана. Запоминается между запусками — стартовый каталог диалога.
     /// </summary>
     public string? BuildFolder { get; set; }
+
+    /// <summary>
+    /// ADMIN_BUILD-переключатель «HWID: 00000000» (Админ-панель): при true лаунчер
+    /// подменяет HWID на нулевой (32 нуля — PlayerIdentity.ZeroHwidValue) в addon.ini,
+    /// бейдже и пакете авторизации. На сервере нулевой HWID зарезервирован за creator.
+    /// В публичной сборке переключателя нет и флаг всегда false.
+    /// </summary>
+    public bool ZeroHwid { get; set; }
 }
 
 /// <summary>Хранилище prefs: JSON-файл; отсутствующий/битый файл → дефолтные prefs (лаунчер не падает).</summary>

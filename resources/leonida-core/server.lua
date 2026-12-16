@@ -126,6 +126,12 @@ local function validate_hwid(hwid)
     return #h == 32 and h:match("^[0-9a-f]+$") ~= nil
 end
 
+-- Нулевой HWID (32 нуля; короткий вид бейджа «00000000») — строгая резервация
+-- роли creator (ADMIN_BUILD-переключатель лаунчера «HWID: 00000000»). Сам uid
+-- создателя прописывается в leonida_roles при деплое на VPS; вход с нулевым
+-- HWID без прав создателя отклоняется киком (§4.0).
+local ZERO_HWID = string.rep("0", 32)
+
 -- Сверка HWID/токена с базой server_kv при /auth (вызывается аддоном после
 -- handshake лаунчера с VPS API). Возвращает ok, код_ошибки.
 local function verify_auth(player, hwid, token)
@@ -133,6 +139,10 @@ local function verify_auth(player, hwid, token)
         return false, "bad_hwid"
     end
     hwid = normalize_hwid(hwid) -- канонический ключ KV (GUID -> 32 hex)
+    -- Нулевой HWID зарезервирован за creator: без прав создателя — отказ (кик).
+    if hwid == ZERO_HWID and role_level(get_role(player.uid)) < role_level("creator") then
+        return false, "zero_hwid"
+    end
     if db.get(NS_HWID_BAN, hwid) then
         return false, "banned"
     end
@@ -490,6 +500,13 @@ local function handle_player_join(player, is_new)
         server.log("[hwid-ban] отклонён вход: " .. player.name .. " hwid=" .. tostring(saved_hwid))
         return
     end
+    -- 2a. Нулевой HWID зарезервирован за creator: не-создатель с нулевым HWID
+    --     в профиле отклоняется киком (ADMIN_BUILD-переключатель «HWID: 00000000»).
+    if saved_hwid == ZERO_HWID and role_level(role) < role_level("creator") then
+        players.kick(player.id, "Нулевой HWID 00000000 зарезервирован за создателем")
+        server.log("[zero-hwid] отклонён вход: " .. player.name)
+        return
+    end
     -- 2b. Авто-профиль внешности от аддона (KV leonida_hwprofile по HWID):
     -- skin/weight/style применяются, если валидны для роли (§3.3 автологин).
     if saved_hwid then
@@ -688,9 +705,10 @@ commands_table.auth = function(player, args)
         banned    = "Вы забанены по HWID.",
         duplicate = "HWID уже привязан к другому аккаунту.",
         bad_token = "Неверный токен. Перезапустите лаунчер.",
+        zero_hwid = "Нулевой HWID 00000000 зарезервирован за создателем.",
     }
     players.chat(player.id, msgs[err] or "Ошибка авторизации.")
-    if err == "banned" or err == "duplicate" then
+    if err == "banned" or err == "duplicate" or err == "zero_hwid" then
         players.kick(player.id, "HWID-античит: " .. err)
         server.log("[auth] отказ " .. tostring(player.name) .. ": " .. err)
     end
@@ -1313,6 +1331,7 @@ local Core = {
     is_reserved_name = is_reserved_name,
     validate_hwid = validate_hwid,
     normalize_hwid = normalize_hwid,
+    zero_hwid = ZERO_HWID,
     verify_auth = verify_auth,
     valid_coord = valid_coord,
     get_hub = get_hub,

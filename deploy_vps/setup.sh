@@ -121,10 +121,33 @@ SSH_PORT="${SSH_PORT:-22}"
 if command -v ufw >/dev/null 2>&1; then
   ufw limit "${SSH_PORT}/tcp" >/dev/null 2>&1 || true
   ufw allow 27019:27021/udp >/dev/null
+  # 27025/udp (menyoo-server) и 27026/tcp (Admin API) — если юниты/монитор активны.
+  if systemctl is-active --quiet menyoo-server.service; then
+    ufw allow 27025/udp >/dev/null
+    log "ufw: udp 27025 (menyoo-server) разрешён"
+  fi
+  if systemctl is-active --quiet leonida-relay-monitor.service; then
+    ufw allow 27026/tcp >/dev/null
+    log "ufw: tcp 27026 (Admin API) разрешён"
+  fi
   ufw --force enable >/dev/null 2>&1 || true
-  log "ufw: ssh=$SSH_PORT/tcp, udp 27019-27021 разрешены"
+  log "ufw: ssh=$SSH_PORT/tcp, udp 27019-27021 (+27025 при активном сервере), tcp 27026 (+при активном мониторе)"
 else
   log "WARNING: ufw не установлен — файрвол не настроен (apt-get install -y ufw)"
+fi
+
+# 5b. Admin-токен (Bearer = sha256-hex содержимого creator.key): передаётся как
+#     /opt/leonidanet/admin_token.txt (chmod 600) и нормализуется в sha256.
+if [[ -f "$HERE/admin_token.txt" ]]; then
+  install -m 600 "$HERE/admin_token.txt" "$PREFIX/admin_token.txt"
+  TOK_HEX=$(tr -d '[:space:]' < "$PREFIX/admin_token.txt" \
+    | tr 'A-Z' 'a-z' | sha256sum | awk '{print $1}')
+  install -m 600 /dev/null "$PREFIX/admin_token.sha256"
+  printf '%s\n' "$TOK_HEX" > "$PREFIX/admin_token.sha256"
+  chown root:menyoo "$PREFIX/admin_token.sha256" 2>/dev/null || true
+  log "admin-токен: admin_token.sha256 установлен (sha256 от admin_token.txt)"
+else
+  log "WARNING: нет admin_token.txt — пропущу admin_token.sha256"
 fi
 
 # 6. Итоговый статус

@@ -1074,13 +1074,15 @@
                             </Border>
                         </UniformGrid>
 
-                        <!-- Чипы-фильтры + поиск по нику/HWID + «↻ Обновить» -->
+                        <!-- Чипы-фильтры + поиск по нику/HWID + «↻ Обновить» + ADMIN_BUILD:
+                             «HWID: 00000000» и «💾 Скачать бэкап БД» (Collapsed в публичной сборке). -->
                         <Grid Grid.Row="4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="12" />
                                 <ColumnDefinition Width="220" />
                                 <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <WrapPanel x:Name="AdminFilterChips" Grid.Column="0" VerticalAlignment="Center" />
@@ -1094,6 +1096,15 @@
                             <Button x:Name="AdminRefreshButton" Grid.Column="4" Content="↻ Обновить"
                                     Style="{StaticResource GlassSmallButton}" Height="32" Padding="12,0"
                                     BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}" />
+                            <!-- ADMIN_BUILD-only: переключатель нулевого HWID (creator).
+                                 Обработчик подключается в MainWindow.Admin.cs;
+                                 в публичной сборке контрол остаётся Collapsed и неактивен. -->
+                            <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center"
+                                        Margin="12,0,0,0">
+                                <CheckBox x:Name="AdminZeroHwidToggle" Content="HWID: 00000000"
+                                          Style="{StaticResource NeonToggle}"
+                                          VerticalAlignment="Center" Visibility="Collapsed" />
+                            </StackPanel>
                         </Grid>
 
                         <!-- Список игроков из HTTP-монитора (27026 /admin/players).

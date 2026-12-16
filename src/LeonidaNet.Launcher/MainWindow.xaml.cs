@@ -135,8 +135,16 @@ public partial class MainWindow : Window
 
         // §3.7 п.2: HWID-бейдж (MachineGuid через реестр, fallback — machine-hash);
         // клик копирует канонический HWID (32 нижних hex) — ту же форму ждут KV сервера.
-        HwidBadge.Text = PlayerIdentity.FormatShort(PlayerIdentity.GetHwid(new WinRegistryStore()));
-        _canonicalHwid = PlayerIdentity.Canonicalize(PlayerIdentity.GetHwid(new WinRegistryStore()));
+        // ADMIN_BUILD: prefs «HWID: 00000000» (ZeroHwid) подменяет HWID на 32 нуля —
+        // в бейдж, addon.ini и пакет авторизации; на сервере нулевой HWID зарезервирован
+        // строго за creator (leonida-core server.lua ZERO_HWID), иначе кик.
+        string hwid = PlayerIdentity.GetHwid(new WinRegistryStore());
+#if ADMIN_BUILD
+        if (_prefs.Load().ZeroHwid)
+            hwid = PlayerIdentity.ZeroHwidValue;
+#endif
+        HwidBadge.Text = PlayerIdentity.FormatShort(hwid);
+        _canonicalHwid = PlayerIdentity.Canonicalize(hwid);
 
         // prefs: язык, ник (§3.7, AGENTS.md п.4) + папка игры (позже — после GPU-рекомендации).
         var prefs = _prefs.Load();

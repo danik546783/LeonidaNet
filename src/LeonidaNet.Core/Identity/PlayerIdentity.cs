@@ -11,6 +11,14 @@ public static class PlayerIdentity
     public const string MachineGuidKeyPath = @"HKLM\SOFTWARE\Microsoft\Cryptography";
     public const string MachineGuidValueName = "MachineGuid";
 
+    /// <summary>
+    /// Резервный нулевой HWID (32 нуля; короткий вид бейджа «00000000») — только
+    /// ADMIN_BUILD-переключатель «HWID: 00000000» (prefs.json → ZeroHwid).
+    /// На сервере (leonida-core server.lua, ZERO_HWID) зарезервирован строго за
+    /// ролью creator: не-создатель с этим HWID кикается при /auth и при входе.
+    /// </summary>
+    public const string ZeroHwidValue = "00000000000000000000000000000000";
+
     /// <summary>HWID из реестра (MachineGuid); при недоступности — стабильный fallback на основе ComputerName.</summary>
     public static string GetHwid(IRegistryStore store)
     {
