@@ -818,13 +818,14 @@
                         </StackPanel>
                     </Grid>
                 </Grid>
-                <!-- ─────────── Правая колонка: профиль и сообщество (§5) ─────────── -->
+                <!-- ─────────── Правая колонка: профиль и сообщество (§5) ───────────
+                     Карточки идут плотно (единый отступ 12px); нижняя карточка
+                     «СЕРВЕР И ПОДДЕРЖКА» растягивается до низа вровень с Action Dock. -->
                 <Grid Grid.Column="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="10" />
+                        <RowDefinition Height="12" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- Карточка 3: Профиль игрока -->
@@ -892,11 +893,20 @@
                                                VerticalAlignment="Center" Margin="8,0,0,0" />
                                 </StackPanel>
                             </Border>
+
+                            <!-- ADMIN_BUILD: «🛡 Админ-панель» — в публичной сборке ВСЕГДА Collapsed;
+                                 активируется из code-behind только внутри #if ADMIN_BUILD (creator.key).
+                                 Click НЕ привязан в XAML — обработчик подключается в MainWindow.Admin.cs. -->
+                            <Button x:Name="AdminPanelButton" Content="🛡 Админ-панель"
+                                    Style="{StaticResource GlassActionButton}"
+                                    Height="36" Margin="0,10,0,0" Visibility="Collapsed"
+                                    BorderBrush="#66FFB300" Foreground="{StaticResource AmberGold}"
+                                    ToolTip="Панель администратора (creator.key)" />
                         </StackPanel>
                     </Border>
 
-                    <!-- Карточка 4: Сервер и поддержка -->
-                    <Border Grid.Row="2" Style="{StaticResource GlassCardStyle}" VerticalAlignment="Top">
+                    <!-- Карточка 4: Сервер и поддержка (растянута до низа вровень с «▶ ИГРАТЬ») -->
+                    <Border Grid.Row="2" Style="{StaticResource GlassCardStyle}">
                         <StackPanel>
                             <TextBlock x:Name="ServerCardTitle" Text="СЕРВЕР И ПОДДЕРЖКА" Style="{StaticResource CardTitle}" Margin="0,0,0,10" />
 
@@ -956,6 +966,130 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+            </Grid>
+
+            <!-- ═══ ADMIN_BUILD: оверлей «🛡 Админ-панель и статистика сервера» — по умолчанию
+                 ВСЕГДА Collapsed; открывается только из приватной сборки (#if ADMIN_BUILD,
+                 MainWindow.Admin.cs). Статика XAML не содержит админ-логики и данных. ═══ -->
+            <Grid x:Name="AdminOverlay" Grid.RowSpan="2" Panel.ZIndex="96"
+                  Background="#F007060D" Visibility="Collapsed">
+                <Border MaxWidth="960" MaxHeight="700" Margin="18"
+                        VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Background="#F2161426" CornerRadius="14" Padding="18,14"
+                        BorderBrush="{StaticResource LogoGradient}" BorderThickness="1.5">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="12" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="12" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="10" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Шапка: заголовок + «← Назад в лаунчер» -->
+                        <Grid Grid.Row="0">
+                            <TextBlock x:Name="AdminTitle" Text="🛡 Админ-панель и статистика сервера"
+                                       FontSize="16" FontWeight="ExtraBold"
+                                       Foreground="{StaticResource LogoGradient}"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button x:Name="AdminBackButton" Content="← Назад в лаунчер"
+                                    HorizontalAlignment="Right" Style="{StaticResource GlassSmallButton}"
+                                    Height="32" Padding="14,0"
+                                    BorderBrush="{StaticResource GlassEdge}"
+                                    Foreground="{StaticResource TextSecondary}" />
+                        </Grid>
+
+                        <!-- 4 карточки сводной статистики сервера -->
+                        <UniformGrid Grid.Row="2" Rows="1" Columns="4">
+                            <Border Style="{StaticResource GlassInnerBorder}" Margin="0,0,8,0" Padding="12,8">
+                                <StackPanel>
+                                    <TextBlock x:Name="AdminStatTotalValue" Text="—" FontSize="18" FontWeight="ExtraBold"
+                                               Foreground="{StaticResource TextPrimary}" />
+                                    <TextBlock x:Name="AdminStatTotalCaption" Text="Всего игроков в базе (HWID)"
+                                               FontSize="10.5" Foreground="{StaticResource TextSecondary}"
+                                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource GlassInnerBorder}" Margin="0,0,8,0" Padding="12,8">
+                                <StackPanel>
+                                    <TextBlock x:Name="AdminStatOnlineValue" Text="—" FontSize="18" FontWeight="ExtraBold"
+                                               Foreground="{StaticResource NeonMint}" />
+                                    <TextBlock x:Name="AdminStatOnlineCaption" Text="Онлайн сейчас (X / 25)"
+                                               FontSize="10.5" Foreground="{StaticResource TextSecondary}"
+                                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource GlassInnerBorder}" Margin="0,0,8,0" Padding="12,8">
+                                <StackPanel>
+                                    <TextBlock x:Name="AdminStatPrivValue" Text="—" FontSize="18" FontWeight="ExtraBold"
+                                               Foreground="{StaticResource AmberGold}" />
+                                    <TextBlock x:Name="AdminStatPrivCaption" Text="Привилегированных (VIP / Модер / Админ)"
+                                               FontSize="10.5" Foreground="{StaticResource TextSecondary}"
+                                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource GlassInnerBorder}" Padding="12,8">
+                                <StackPanel>
+                                    <TextBlock x:Name="AdminStatBannedValue" Text="—" FontSize="18" FontWeight="ExtraBold"
+                                               Foreground="{StaticResource CrimsonRed}" />
+                                    <TextBlock x:Name="AdminStatBannedCaption" Text="Забанено по HWID"
+                                               FontSize="10.5" Foreground="{StaticResource TextSecondary}"
+                                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <!-- Чипы-фильтры + поиск по нику/HWID + «↻ Обновить» -->
+                        <Grid Grid.Row="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="220" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <WrapPanel x:Name="AdminFilterChips" Grid.Column="0" VerticalAlignment="Center" />
+                            <Grid Grid.Column="2">
+                                <TextBlock x:Name="AdminSearchHint" Text="Поиск по нику или HWID…"
+                                           FontSize="11.5" Foreground="{StaticResource TextMuted}"
+                                           VerticalAlignment="Center" Margin="10,0,0,0" IsHitTestVisible="False" />
+                                <TextBox x:Name="AdminSearchBox" Style="{StaticResource GlassInput}"
+                                         FontSize="11.5" VerticalContentAlignment="Center" />
+                            </Grid>
+                            <Button x:Name="AdminRefreshButton" Grid.Column="4" Content="↻ Обновить"
+                                    Style="{StaticResource GlassSmallButton}" Height="32" Padding="12,0"
+                                    BorderBrush="#6600F0FF" Foreground="{StaticResource NeonCyan}" />
+                        </Grid>
+
+                        <!-- Список игроков из HTTP-монитора (27026 /admin/players).
+                             Строки строятся в code-behind (MainWindow.Admin.cs, ADMIN_BUILD). -->
+                        <Border Grid.Row="6" Background="{StaticResource GlassInner}"
+                                BorderBrush="{StaticResource GlassEdge}" BorderThickness="1"
+                                CornerRadius="10" Padding="12,10">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <!-- Статус подключения: «Ожидание подключения к Admin API сервера (порт 27026)...» -->
+                                <TextBlock x:Name="AdminApiStatus" Grid.Row="0" FontSize="11.5" FontWeight="Medium"
+                                           Foreground="{StaticResource AmberGold}" TextWrapping="Wrap"
+                                           Margin="0,0,0,8" Visibility="Collapsed" />
+                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel x:Name="AdminPlayerList" />
+                                </ScrollViewer>
+                                <TextBlock x:Name="AdminEmptyText" Grid.Row="1"
+                                           Text="Нет игроков под фильтр." FontSize="12"
+                                           Foreground="{StaticResource TextMuted}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
             </Grid>
 
             <!-- ═══ Галерея скинов (§3): поиск + сайдбар-фильтры (Каста/Пол/Теги)

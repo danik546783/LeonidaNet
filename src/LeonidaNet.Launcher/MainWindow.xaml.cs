@@ -218,6 +218,11 @@ public partial class MainWindow : Window
         // Живой статус сервера: UDP-пробы релея раз в 2с (§2, AGENTS.md §Relay Protocol —
         // read-only статус-пакеты; dev.txt → 127.0.0.1, иначе релеи из manifest.json).
         StartRelayPolling();
+#if ADMIN_BUILD
+        // Админ-панель: кнопка и оверлей активируются ТОЛЬКО в приватной ADMIN_BUILD-сборке
+        // (см. MainWindow.Admin.cs) и только при наличии creator.key (_isCreator).
+        InitAdminPanel();
+#endif
         Closed += (_, _) => { _relayTimer?.Stop(); _newsTimer?.Stop(); };
 
         // Тихое автообновление при запуске (self-update лаунчера — всегда; сборка/аддон/мод —
@@ -442,6 +447,9 @@ public partial class MainWindow : Window
         UpdateGpuText();
         UpdateServerInfoText();
         PopulateWeightStyleBoxes();
+#if ADMIN_BUILD
+        ApplyAdminLanguage();
+#endif
         if (string.IsNullOrWhiteSpace(StatusText.Text)
             || StatusText.Text == "Готов к запуску." || StatusText.Text == "Ready to launch.")
             StatusText.Text = T("status.ready");

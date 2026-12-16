@@ -21,9 +21,10 @@ systemctl restart leonidanet-relay@<port>. Пиры НЕ регистрирую�
   * POST /profile       — публично: {hwid, nickname, skin_id, weight, style} ->
                          KV leonida_hwprofile[hwid] (автологин аддона, §3.3).
 
-Auth: заголовок `Authorization: Bearer <содержимое creator.key>` либо
-`X-Leonida-Token: <...>`; сервер сравнивает sha256(token) с хэшем из
-/opt/leonidanet/admin_token.sha256 (hmac.compare_digest).
+Auth: заголовок `Authorization: Bearer <sha256-hex содержимого creator.key>` (новый
+контракт лаунчера) либо legacy `X-Leonida-Token: <token>`; сервер сравнивает с
+хэшем из /opt/leonidanet/admin_token.sha256 (hmac.compare_digest) — принимается
+как прямое совпадение полученного значения с хэшем, так и sha256(token)==хэш.
 
 Только stdlib. Python 3.8+.
 """
@@ -165,7 +166,8 @@ def read_online(con: sqlite3.Connection) -> dict:
     }
 
 
-def _player_row(con: sqlite3.Connection, row: sqlite3.Row, online_uids: dict) -> dict:
+def _player_row(con: sqlite3.Connection, row: sqlite3.Row, online_uids: dict,
+                banned_hwids: frozenset) -> dict:
     uid = row["id"]
     prof = kv_get(con, "leonida_profiles", uid) or {}
     econ = kv_get(con, "leonida_economy", uid) or {}
@@ -182,6 +184,7 @@ def _player_row(con: sqlite3.Connection, row: sqlite3.Row, online_uids: dict) ->
         "play_sec": int(play.get("sec") or play.get("total") or 0),
         "warns": int(prof.get("warns") or 0),
         "skin_id": int(prof.get("skin_id") or 0),
+        "banned": hwid in banned_hwids,
     }
 
 
@@ -198,10 +201,12 @@ def build_admin_payload() -> dict:
         rows = con.execute(
             "SELECT id, name, role, last_seen FROM players ORDER BY name COLLATE NOCASE"
         ).fetchall()
-        players = [_player_row(con, r, online_uids) for r in rows]
-        banned = con.execute(
-            "SELECT COUNT(*) AS c FROM server_kv WHERE namespace = 'leonida_hwid_ban'"
-        ).fetchone()["c"]
+        # Баны по HWID: неймспейс 'hwid_bans' (key = hwid) — как NS_HWID_BAN в server.lua.
+        ban_rows = con.execute(
+            "SELECT key FROM server_kv WHERE namespace = 'hwid_bans'"
+        ).fetchall()
+        banned_hwids = frozenset((r["key"] or "").strip().lower() for r in ban_rows)
+        players = [_player_row(con, r, online_uids, banned_hwids) for r in rows]
         roles = {r: 0 for r in ROLES}
         for p in players:
             roles[p["role"]] = roles.get(p["role"], 0) + 1
@@ -213,7 +218,7 @@ def build_admin_payload() -> dict:
                 "online": onl["online"],
                 "max_players": MAX_PLAYERS,
                 "roles": roles,
-                "banned_hwids": int(banned),
+                "banned_hwids": len(banned_hwids),
             },
             "online_players": [online_uids[u] for u in online_uids],
             "players": players,
@@ -365,7 +370,12 @@ class ApiHandler(BaseHTTPRequestHandler):
         token = self._token()
         if not token:
             return False
-        return hmac.compare_digest(sha256_hex(token.encode("utf-8")), expected)
+        # Новый контракт: лаунчер шлёт sha256-hex содержимого creator.key напрямую.
+        # Legacy: сервер сам хеширует полученный токен. Принимается любой из вариантов.
+        token_l = token.strip().lower()
+        return hmac.compare_digest(token_l, expected) or hmac.compare_digest(
+            sha256_hex(token.encode("utf-8")), expected
+        )
 
     def _read_json(self):
         try:

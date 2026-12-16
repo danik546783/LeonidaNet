@@ -31,9 +31,11 @@ obj/
 .vs/
 *.user
 /publish/
-# Self-contained exe в Admin-папке (~155 МБ) — локальный артефакт, в git не попадает
-# (лимит GitHub 100 МБ/файл); в репозитории живут только managed-DLL и ассеты.
-/LeonidaNet_Admin/LeonidaNet.Launcher.exe
+# Админ-сборка LeonidaNet_Admin\ (ADMIN_BUILD + creator.key) — полностью приватная:
+# НИКОГДА не попадает в публичный репозиторий (exe, DLL, assets, батники — всё локально).
+/LeonidaNet_Admin/
+# SHA-256 админ-токен (creator.key) — никогда в git.
+creator.key
 crash_launcher.log
 captures/
 tools/capture_out/
