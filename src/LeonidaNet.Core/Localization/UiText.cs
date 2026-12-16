@@ -310,6 +310,24 @@ public static class UiText
         ["card.runner.subtitle.beginner"] = ("Движок запуска игры · AMD и NVIDIA", "Game engine · AMD & NVIDIA"),
         ["toggle.clean_save.beginner"] = ("Пропустить вступление в тюрьме", "Skip the jail intro"),
         ["server.mode.beginner"] = ("Защита от читеров включена", "Anti-cheat protection enabled"),
+
+        // ── «🗑 Удалить сборку и мод» + обязательные компоненты (D3D12/SDL3/DLSS) ──
+        ["btn.uninstall"] = ("🗑  Удалить сборку и мод", "🗑  Remove build & mod"),
+        ["tooltip.uninstall"] = ("Удаляет сборку Vodka и мод из папки игры и возвращает прежние сейвы",
+            "Removes the Vodka build and mod from the game folder and restores your previous saves"),
+        ["toast.uninstall_confirm"] = ("Удалить сборку и мод из папки игры? Прежние сейвы будут восстановлены.",
+            "Remove the build and mod from the game folder? Your previous saves will be restored."),
+        ["toast.uninstall_ok"] = ("Сборка и мод удалены из {0}.",
+            "Build and mod removed from {0}."),
+        ["toast.uninstall_running"] = ("Игра запущена — закрой игру перед удалением сборки.",
+            "Game is running — close it before removing the build."),
+        ["toast.uninstall_failed"] = ("Не удалось удалить: {0}", "Removal failed: {0}"),
+        ["download.components_pending"] = ("Установка компонентов игры (D3D12 / SDL3 / DLSS)…",
+            "Installing game components (D3D12 / SDL3 / DLSS)…"),
+        ["download.components_ok"] = ("Компоненты игры на месте (D3D12 / SDL3 / DLSS).",
+            "Game components in place (D3D12 / SDL3 / DLSS)."),
+        ["download.components_failed"] = ("Не удалось установить компоненты (D3D12 / SDL3 / DLSS): {0}",
+            "Failed to install components (D3D12 / SDL3 / DLSS): {0}"),
     };
 
     /// <summary>Все ключи словаря (для тестов полноты).</summary>

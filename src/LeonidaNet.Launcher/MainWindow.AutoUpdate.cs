@@ -63,10 +63,11 @@ public partial class MainWindow
             if (!gameRunning)
                 TryApplyPendingStagedSwap(folder);
 
-            // 4) Сборка Vodka → 5) аддон → 6) мод Menyoo DX12.
+            // 4) Сборка Vodka → 5) аддон → 6) мод Menyoo DX12 → 7) runtime-компоненты.
             await TryAutoUpdateVodkaAsync(manifest, folder, gameRunning);
             await TryAutoUpdateAddonAsync(manifest, folder, gameRunning);
             await TryAutoUpdateModAsync(manifest, folder, gameRunning);
+            await TryAutoInstallVodkaComponentsAsync(folder, gameRunning);
         }
         catch (Exception ex)
         {
@@ -372,6 +373,40 @@ public partial class MainWindow
     {
         try { InstalledBuildApplier.ApplyCoop(folder, sourceDir); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* папка игры занята */ }
+    }
+
+    /// <summary>
+    /// Автоустановка обязательных runtime-компонентов (D3D12 Agility SDK / SDL3 / DLSS):
+    /// тихий шаг, если файлы не на месте и каталог не занят игрой/ручным скачиванием.
+    /// Ошибки — только строка статуса; повтор при следующем запуске (идемпотентно по SHA-256).
+    /// </summary>
+    private async Task TryAutoInstallVodkaComponentsAsync(string folder, bool gameRunning)
+    {
+        if (gameRunning || _downloading)
+            return;
+
+        try
+        {
+            VodkaComponentPlan plan = BuildComponentPlan();
+            if (VodkaComponentsInstaller.AllFilesPresent(folder, plan))
+                return; // компоненты уже стоят — сети не требуем.
+
+            using var downloadHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            var installer = new VodkaComponentsInstaller(new BuildDownloader(downloadHttp));
+            VodkaInstallSummary summary = await installer.InstallAsync(folder, plan);
+            if (!summary.AllInstalled)
+            {
+                string failed = string.Join("; ", summary.Results
+                    .Where(r => !r.Installed)
+                    .Select(r => r.Error is null ? r.Name : $"{r.Name}: {r.Error}"));
+                AutoStatus(F("download.components_failed", failed)); // тихий пропуск: повтор при следующем запуске.
+            }
+        }
+        catch (Exception ex) when (ex is DownloadException or HttpRequestException
+            or IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // Сеть/диск/архив — тихий пропуск: повтор при следующем запуске.
+        }
     }
 
     // ---------- Мод Menyoo DX12 (manifest.mod) ----------

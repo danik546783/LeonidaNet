@@ -460,3 +460,108 @@ public class PrefsEnhancementsTests : IDisposable
         Assert.Null(loaded.SkillLevel); // дефолт — «Новичок».
     }
 }
+/// <summary>
+/// Обязательные runtime-компоненты Vodka: план (D3D12 + SDL3 + DLSS только для NVIDIA),
+/// проверка «уже установлено» по SHA-256 и устойчивость установки к недоступным URL.
+/// </summary>
+public class VodkaComponentsTests
+{
+    [Fact]
+    public void BuildPlan_Nvidia_IncludesDlss()
+    {
+        var plan = VodkaComponentsInstaller.BuildPlan(nvidiaGpu: true);
+
+        Assert.Equal(3, plan.Components.Count);
+        Assert.Contains(plan.Components,
+            c => c.Files.Any(f => f.TargetRelativePath == Path.Combine("D3D12", "D3D12Core.dll")));
+        Assert.Contains(plan.Components, c => c.Files.Any(f => f.TargetRelativePath == "SDL3.dll"));
+        var dlss = Assert.Single(plan.Components.Where(c => c.NvidiaOnly));
+        Assert.Equal(Path.Combine("dlss", "nvngx_dlss.dll"), dlss.Files[0].TargetRelativePath);
+        Assert.Null(dlss.ArchiveSha256); // DLSS — прямой файл, без архива.
+    }
+
+    [Fact]
+    public void BuildPlan_Amd_SkipsDlss()
+    {
+        var plan = VodkaComponentsInstaller.BuildPlan(nvidiaGpu: false);
+
+        Assert.Equal(2, plan.Components.Count);
+        Assert.DoesNotContain(plan.Components, c => c.NvidiaOnly);
+        Assert.All(plan.Components, c => Assert.False(c.NvidiaOnly));
+    }
+
+    [Fact]
+    public void BuildPlan_D3D12_TargetsGameFolderSubdir()
+    {
+        var plan = VodkaComponentsInstaller.BuildPlan(nvidiaGpu: false);
+        var d3d12 = plan.Components.First();
+
+        var file = Assert.Single(d3d12.Files);
+        Assert.Equal(Path.Combine("D3D12", "D3D12Core.dll"), file.TargetRelativePath);
+        // Источник — запись внутри nupkg (Agility SDK), а не голый URL.
+        Assert.Equal("build/native/bin/x64/D3D12Core.dll", file.SourceEntryOrUrl);
+        Assert.True(BuildDownloader.IsSha256Pinned(file.Sha256));
+        Assert.True(BuildDownloader.IsSha256Pinned(d3d12.ArchiveSha256!));
+    }
+
+    [Fact]
+    public void AllFilesPresent_False_WhenFolderEmpty()
+    {
+        using var tmp = new TempDir();
+        var plan = VodkaComponentsInstaller.BuildPlan(nvidiaGpu: false);
+
+        Assert.False(VodkaComponentsInstaller.AllFilesPresent(tmp.Root, plan));
+    }
+
+    [Fact]
+    public void AllFilesPresent_True_WhenAllTargetsMatchSha256()
+    {
+        using var tmp = new TempDir();
+        // Кастомный план из одного маленького файла: контент + его SHA-256.
+        var content = "leonida-test"u8.ToArray();
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
+        File.WriteAllBytes(Path.Combine(tmp.Root, "probe.bin"), content);
+
+        var plan = new VodkaComponentPlan("test",
+        [
+            new VodkaComponent("probe", "https://example.invalid/x", null,
+            [new VodkaComponentFile("probe.bin", "https://example.invalid/probe.bin", sha)]),
+        ]);
+
+        Assert.True(VodkaComponentsInstaller.AllFilesPresent(tmp.Root, plan));
+    }
+
+    [Fact]
+    public async Task InstallAsync_BadUrl_ReportsErrorWithoutThrowing()
+    {
+        using var tmp = new TempDir();
+        var downloader = new BuildDownloader(new HttpClient());
+        var installer = new VodkaComponentsInstaller(downloader);
+
+        // Невалидный HTTPS-хост → компонент помечается неустановленным, исключение не всплывает.
+        var plan = new VodkaComponentPlan("test",
+        [
+            new VodkaComponent("broken", "https://leonida-invalid-host.invalid/x.zip",
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                [new VodkaComponentFile("x.dll", "x.dll", "0000000000000000000000000000000000000000000000000000000000000000")]),
+        ]);
+
+        var summary = await installer.InstallAsync(tmp.Root, plan);
+
+        Assert.False(summary.AllInstalled);
+        var result = Assert.Single(summary.Results);
+        Assert.False(result.Installed);
+        Assert.False(string.IsNullOrEmpty(result.Error));
+    }
+
+    [Fact]
+    public async Task InstallAsync_MissingFolder_ThrowsDirectoryNotFound()
+    {
+        using var tmp = new TempDir();
+        var installer = new VodkaComponentsInstaller(new BuildDownloader(new HttpClient()));
+        var plan = VodkaComponentsInstaller.BuildPlan(nvidiaGpu: false);
+
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(
+            () => installer.InstallAsync(Path.Combine(tmp.Root, "no-such-dir"), plan));
+    }
+}

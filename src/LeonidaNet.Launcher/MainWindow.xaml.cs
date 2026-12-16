@@ -401,6 +401,8 @@ public partial class MainWindow : Window
         PlayButton.Content = T("btn.play");
         UpdateUpdateButton();
         RepairButton.Content = T("btn.repair");
+        UninstallButton.Content = T("btn.uninstall");
+        UninstallButton.ToolTip = T("tooltip.uninstall");
         CancelDownloadButton.Content = T("btn.cancel_download");
 
         // Тултипы кликабельных пилюль и кнопки папки.
@@ -1316,6 +1318,10 @@ public partial class MainWindow : Window
             try { InstalledBuildApplier.ApplyCoop(folder, AppContext.BaseDirectory); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* не критично */ }
 
+            // Обязательные runtime-компоненты Vodka (D3D12 Agility SDK / SDL3 / DLSS) — те же
+            // закреплённые версии, URL и SHA-256, что в оригинальном scripts\get-runtimes.ps1.
+            await InstallVodkaComponentsAsync(folder);
+
             // Привязка распакованной папки как активной сборки + открытие в Проводнике + зелёный Toast.
             SetGameFolder(folder);
             DownloadPanel.Visibility = Visibility.Collapsed;
@@ -1372,6 +1378,7 @@ public partial class MainWindow : Window
         PlayButton.IsEnabled = !busy;
         UpdateButton.IsEnabled = !busy;
         RepairButton.IsEnabled = !busy;
+        UninstallButton.IsEnabled = !busy;
         VodkaVersionBox.IsEnabled = !busy;
         PickBuildFolderButton.IsEnabled = !busy;
         PickFolderButton.IsEnabled = !busy;
@@ -1997,6 +2004,13 @@ public partial class MainWindow : Window
                 string nick = NicknameValidator.IsValid(NicknameBox.Text.Trim()) ? NicknameBox.Text.Trim() : "player";
                 var (relayHost, relayPort) = _dev.RelayEndpoint;
                 StrictCoOpConfig.RewriteCoopSection(folder, nick, $"{relayHost}:{relayPort}");
+
+                // Чистка корневого мусора из архивов мода/сборки (examples/docs/linux/relay, *.bat и пр.).
+                BuildCleanup.CleanupRootJunk(folder);
+
+                // Недостающие обязательные компоненты (D3D12/SDL3/DLSS) — тихая переустановка.
+                if (!VodkaComponentsInstaller.AllFilesPresent(folder, BuildComponentPlan()))
+                    _ = InstallVodkaComponentsAsync(folder);
             }
             StatusText.Text = T("status.repaired");
         }

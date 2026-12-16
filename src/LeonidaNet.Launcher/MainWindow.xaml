@@ -830,6 +830,11 @@
                                     Style="{StaticResource GlassActionButton}" Height="21" FontSize="10"
                                     Padding="6,0"
                                     BorderBrush="#6600E676" Foreground="{StaticResource NeonMint}" />
+                            <Button x:Name="UninstallButton" Content="🗑  Удалить сборку и мод"
+                                    Click="UninstallButton_Click"
+                                    Style="{StaticResource GlassActionButton}" Height="21" FontSize="10"
+                                    Margin="0,6,0,0" Padding="6,0"
+                                    BorderBrush="#66FF5252" Foreground="{StaticResource CrimsonRed}" />
                         </StackPanel>
                     </Grid>
                 </Grid>
