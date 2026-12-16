@@ -36,6 +36,7 @@ public static class UiText
         ["pill.build_ready"] = (" Сборка готова", " Build ready"),
         ["pill.coop"] = (" Menyoo Co-Op", " Menyoo Co-Op"),
         ["pill.save"] = (" Чистый сейв", " Clean save"),
+        ["pill.save.beginner"] = (" Пропуск тюрьмы", " Skip Prison"),
 
         // ── Карточка 2: сборка VODKA (единственный официальный раннер) ──
         ["card.runner"] = ("СБОРКА", "BUILD"),

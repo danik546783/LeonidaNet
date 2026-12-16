@@ -387,7 +387,8 @@ public partial class MainWindow : Window
         PillGameText.Text = T("pill.game");
         PillBuildText.Text = T("pill.build");
         PillCoopText.Text = T("pill.coop");
-        PillSaveText.Text = T("pill.save");
+        // «Новичок» — понятная пилюля «Пропуск тюрьмы»; «Эксперт» — привычный «Чистый сейв».
+        PillSaveText.Text = T(_beginnerMode ? "pill.save.beginner" : "pill.save");
 
         // Карточка 2 («Новичок» — простые подписи; «Эксперт» — технические названия).
         RunnerCardTitle.Text = T("card.runner");

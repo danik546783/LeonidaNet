@@ -1219,7 +1219,7 @@
                  Onboarding-оверлей первого запуска УДАЛЁН (UX 2026-12): игрок сразу видит чистый лаунчер. ═══ -->
             <Grid x:Name="CantLaunchOverlay" Grid.RowSpan="2" Panel.ZIndex="93"
                   Background="#D907060D" Visibility="Collapsed">
-                <Border MaxWidth="460" VerticalAlignment="Center" HorizontalAlignment="Center"
+                <Border MaxWidth="540" VerticalAlignment="Center" HorizontalAlignment="Center"
                         Background="#F2161426" CornerRadius="14" Padding="22,18"
                         BorderBrush="#99FFB300" BorderThickness="1.5">
                     <StackPanel>
@@ -1237,7 +1237,7 @@
                             </Border>
                             <TextBlock x:Name="HelpStep1Text" FontSize="12"
                                        Foreground="{StaticResource TextSecondary}"
-                                       TextWrapping="Wrap" Margin="10,1,0,0" />
+                                       TextWrapping="Wrap" MaxWidth="440" Margin="10,1,0,0" />
                         </StackPanel>
 
                         <!-- Шаг 2 — «⬇ Скачать» → зелёные галочки статуса -->
@@ -1250,7 +1250,7 @@
                             </Border>
                             <TextBlock x:Name="HelpStep2Text" FontSize="12"
                                        Foreground="{StaticResource TextSecondary}"
-                                       TextWrapping="Wrap" Margin="10,1,0,0" />
+                                       TextWrapping="Wrap" MaxWidth="440" Margin="10,1,0,0" />
                         </StackPanel>
 
                         <!-- Шаг 3 — «Оптимизировать память видеокарты» -->
@@ -1263,7 +1263,7 @@
                             </Border>
                             <TextBlock x:Name="HelpStep3Text" FontSize="12"
                                        Foreground="{StaticResource TextSecondary}"
-                                       TextWrapping="Wrap" Margin="10,1,0,0" />
+                                       TextWrapping="Wrap" MaxWidth="440" Margin="10,1,0,0" />
                         </StackPanel>
 
                         <!-- Шаг 4 — «▶ ИГРАТЬ» (сбой → «🛠 Починить» / краш-лог) -->
@@ -1276,7 +1276,7 @@
                             </Border>
                             <TextBlock x:Name="HelpStep4Text" FontSize="12"
                                        Foreground="{StaticResource TextSecondary}"
-                                       TextWrapping="Wrap" Margin="10,1,0,0" />
+                                       TextWrapping="Wrap" MaxWidth="440" Margin="10,1,0,0" />
                         </StackPanel>
 
                         <!-- Действия: Telegram-помощь (telegram_url из manifest.json) + «Понятно» -->
