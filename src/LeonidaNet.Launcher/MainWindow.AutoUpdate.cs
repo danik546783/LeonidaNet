@@ -266,7 +266,7 @@ public partial class MainWindow
                 await downloader.DownloadAsync(asset, zipPath);
             }
 
-            await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, staging, overwriteFiles: true));
+            await Task.Run(() => SafeArchive.ExtractToDirectory(zipPath, staging));
             TryDeleteFileSilently(zipPath);
 
             // «Расплющить» одну верхнюю папку архива, если она есть (плоский архив — typical case).
@@ -456,7 +456,7 @@ public partial class MainWindow
                 await downloader.DownloadAsync(asset, zipPath, modRef.Sha256);
             }
 
-            await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, staging, overwriteFiles: true));
+            await Task.Run(() => SafeArchive.ExtractToDirectory(zipPath, staging));
             TryDeleteFileSilently(zipPath);
 
             string contentRoot = ModFileFilter.FlattenTopLevel(staging) ?? staging;

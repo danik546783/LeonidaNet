@@ -1312,7 +1312,7 @@ public partial class MainWindow : Window
             await Task.Run(() =>
             {
                 _downloadCts!.Token.ThrowIfCancellationRequested();
-                ZipFile.ExtractToDirectory(destination, buildRoot, overwriteFiles: true);
+                SafeArchive.ExtractToDirectory(destination, buildRoot);
             }, _downloadCts.Token);
             File.Delete(destination);
 

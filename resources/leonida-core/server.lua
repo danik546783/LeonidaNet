@@ -292,6 +292,28 @@ local function load_balance(uid)
     return nil
 end
 
+-- ------------------------------ Защита сумм и антифлуд (§4.5, security) ------
+-- Максимальная сумма одной транзакции / начисления (защита от переполнения и
+-- инфляции валюты). Совпадает с лимитом givecash в VPS Admin API.
+local MAX_AMOUNT = 10000000
+
+-- sanitize_amount(v): целое 1..MAX_AMOUNT либо nil.
+-- Отбрасывает: не-число, NaN, ±inf (переполнение tonumber("1e309")), <= 0, > cap.
+local function sanitize_amount(v)
+    local n = tonumber(v)
+    if type(n) ~= "number" then return nil end
+    if n ~= n then return nil end                            -- NaN
+    if n >= math.huge or n <= -math.huge then return nil end -- ±inf / overflow
+    n = math.floor(n)
+    if n < 1 or n > MAX_AMOUNT then return nil end
+    return n
+end
+
+-- Антифлуд чата: не чаще одного сообщения в CHAT_COOLDOWN_SECS на игрока.
+-- os.time() целочисленный; порог 1.5 => два сообщения в пределах ~1 сек отбрасываются.
+local CHAT_COOLDOWN_SECS = 1.5
+local chat_cd = {} -- player.id -> os.time() последнего сообщения
+
 -- ------------------------------ VoteKick (§6.3) -------------------------------
 -- /votekick <id> + /yes /no: минимум 3 игрока онлайн, цель — не модерация,
 -- окно 45 с, кик при >60 % голосов онлайн, кулдаун инициатора 10 мин.
@@ -458,8 +480,8 @@ local function process_admin_queue()
             end
         elseif action == "givecash" then
             local p = find_online_by_uid(cmd.target)
-            local amount = math.floor(tonumber(cmd.amount) or 0)
-            if p and amount > 0 then
+            local amount = sanitize_amount(cmd.amount) -- 1..MAX_AMOUNT; NaN/inf отклонены
+            if p and amount then
                 players.give_money(p.id, amount)
                 save_balance(p.id)
                 done = done + 1
@@ -561,6 +583,7 @@ local function handle_player_leave(player, _reason)
         db.set(NS_LASTSEEN, player.uid, os.time())
     end
     online[player.id] = nil
+    chat_cd[player.id] = nil -- антифлуд-состояние чистим при выходе
     service_broadcast(player.name .. " вышел с сервера.")
     server.log("Leave: " .. player.name .. " (" .. tostring(player.uid) .. ")")
 end
@@ -598,6 +621,13 @@ local function handle_chat_message(player, text)
     if type(text) == "string" and text:sub(1, 6) == "/auth " then
         return false
     end
+    -- Антифлуд чата: не чаще 1 сообщения в CHAT_COOLDOWN_SECS (security §1.2).
+    local now = os.time()
+    local last = chat_cd[player.id]
+    if type(last) == "number" and (now - last) < CHAT_COOLDOWN_SECS then
+        return false -- флуд: тихо отбрасываем без уведомления (иначе сам флудим)
+    end
+    chat_cd[player.id] = now
     return true
 end
 
@@ -853,9 +883,9 @@ commands_table.pay = function(player, args)
         return
     end
     local target_id = math.floor(tonumber(args[1]) or 0)
-    local amount = math.floor(tonumber(args[2]) or 0)
-    if target_id <= 0 or amount <= 0 then
-        players.chat(player.id, "Usage: /pay <id> <сумма>")
+    local amount = sanitize_amount(args[2]) -- NaN/inf/<=0/>MAX_AMOUNT отклонены
+    if target_id <= 0 or not amount then
+        players.chat(player.id, "Usage: /pay <id> <сумма> (1.." .. MAX_AMOUNT .. ")")
         return
     end
     if target_id == player.id then
@@ -1122,10 +1152,10 @@ commands_table.givecash = function(player, args)
         return
     end
     local target_id = math.floor(tonumber(args[1]) or 0)
-    local amount = math.floor(tonumber(args[2]) or 0)
+    local amount = sanitize_amount(args[2]) -- NaN/inf/<=0/>MAX_AMOUNT отклонены
     local target = players.get(target_id)
-    if not target or amount <= 0 then
-        players.chat(player.id, "Usage: /givecash <id> <сумма>")
+    if not target or not amount then
+        players.chat(player.id, "Usage: /givecash <id> <сумма> (1.." .. MAX_AMOUNT .. ")")
         return
     end
     players.give_money(target_id, amount)
@@ -1270,6 +1300,12 @@ commands_table.testall = function(player, _args)
         { "nickbind_vip_24h", nickbind_cooldown_secs("vip") == 86400 },
         { "vote_window_45s", VOTE_WINDOW_SECS == 45 },
         { "vote_min_online_3", VOTE_MIN_ONLINE == 3 },
+        { "amount_cap_ok", sanitize_amount(MAX_AMOUNT) == MAX_AMOUNT },
+        { "amount_over_bad", sanitize_amount(MAX_AMOUNT + 1) == nil },
+        { "amount_zero_bad", sanitize_amount(0) == nil },
+        { "amount_nan_bad", sanitize_amount(math.huge - math.huge) == nil },
+        { "amount_inf_bad", sanitize_amount(math.huge) == nil },
+        { "chat_cooldown_15", CHAT_COOLDOWN_SECS == 1.5 },
     }
     local pass, fails = 0, {}
     for _, c in ipairs(checks) do
@@ -1307,6 +1343,11 @@ local Core = {
         online = NS_ONLINE, hwprofile = NS_HWPFILE,
     },
     start_cash = START_CASH,
+    -- защита сумм и антифлуд чата
+    max_amount = MAX_AMOUNT,
+    sanitize_amount = sanitize_amount,
+    chat_cooldown_secs = CHAT_COOLDOWN_SECS,
+    chat_cd = chat_cd,
     -- votekick / playtime / nickbind / adminq — константы и логика
     vote_window_secs = VOTE_WINDOW_SECS,
     vote_min_online = VOTE_MIN_ONLINE,

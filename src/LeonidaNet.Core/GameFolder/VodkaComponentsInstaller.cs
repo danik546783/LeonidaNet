@@ -247,7 +247,8 @@ public sealed class VodkaComponentsInstaller
 
     private static void MoveToGameFolder(string gameFolder, VodkaComponentFile file, string stagedFile)
     {
-        var target = Path.Combine(gameFolder, file.TargetRelativePath);
+        // Zip Slip guard: TargetRelativePath обязан лежать строго внутри папки игры.
+        var target = SafeArchive.ResolveInside(gameFolder, file.TargetRelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         if (File.Exists(target))
             File.Replace(stagedFile, target, destinationBackupFileName: null, ignoreMetadataErrors: true);

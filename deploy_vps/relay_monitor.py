@@ -15,9 +15,15 @@ systemctl restart leonidanet-relay@<port>. Пиры НЕ регистрирую�
                          сводка (total/online/роли/баны) + список всех игроков
                          из SQLite (players + KV-неймспейсы server_kv);
   * POST /admin/action  — тот же токен: {action: kick|ban|unban|setrole|
-                         givecash, target|name|hwid, reason|role|amount} ->
-                         очередь KV leonida_adminq.list (server.lua исполняет
-                         в ближайшем тике);
+                         givecash|vip|event, target|name|hwid,
+                         reason|role|amount|days|id} -> очередь KV
+                         leonida_adminq.list (server.lua исполняет в
+                         ближайшем тике). Валидация строгая: uid 1..64
+                         [A-Za-z0-9_-], роль creator защищена, amount
+                         1..10_000_000, days 1..365, id из белого списка
+                         ивентов; тело запроса не более MAX_BODY байт.
+                         Rate-limit: 5 неудачных авторизаций за минуту с
+                         одного IP -> блокировка на 10 минут (HTTP 429).
   * GET  /admin/backup  — тот же токен: горячий слепок SQLite (sqlite3
                          Connection.backup()) во временный файл и отдача его
                          как готового .db (Content-Disposition attachment);
@@ -69,8 +75,68 @@ ADMIN_TOKEN_PATH = os.environ.get("LEONIDA_ADMIN_TOKEN", "/opt/leonidanet/admin_
 MAX_PLAYERS = 25
 ONLINE_FRESH_SECS = 15  # свежее leonida_online.status.ts -> online, иначе 0
 ROLES = ("creator", "admin", "moder", "vip", "player")
-ACTIONS = ("kick", "ban", "unban", "setrole", "givecash")
+ACTIONS = ("kick", "ban", "unban", "setrole", "givecash", "vip", "event")
 _HWID_RE = re.compile(r"^[0-9a-f]{32}$")
+# Строгий белый список символов для uid игрока (1..64).
+_UID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# Лимит тела POST-запроса (байты). Превышение -> 413 Payload Too Large.
+MAX_BODY = 4096
+# Rate-limit подбора токена: AUTH_MAX_FAILS неудач за AUTH_WINDOW сек с одного
+# IP -> блокировка на AUTH_BLOCK_SECS сек (HTTP 429).
+AUTH_MAX_FAILS = 5
+AUTH_WINDOW = 60.0
+AUTH_BLOCK_SECS = 600.0
+# Границы givecash / vip.
+GIVECASH_MIN = 1
+GIVECASH_MAX = 10_000_000
+VIP_DAYS_MIN = 1
+VIP_DAYS_MAX = 365
+# Белый список хаос-ивентов (id из resources/leonida-events/server.lua).
+EVENT_IDS = frozenset({
+    "hill_king", "sprint", "armored_truck", "cop_waves", "rare_car",
+    "drift_king", "derby", "infected", "supply_drop", "blackout",
+    "meteor_rain", "slippery_roads", "low_gravity", "car_explosions",
+    "supercarsforall", "storm",
+})
+# Sentinel: тело запроса больше MAX_BODY (отличаем от невалидного JSON).
+_TOO_LARGE = "__too_large__"
+
+# Состояние rate-limit авторизации (IP -> список времён неудач, monotonic).
+_AUTH_LOCK = threading.Lock()
+_AUTH_FAILS: dict[str, list[float]] = {}
+
+
+def _auth_note_fail(ip: str, now: float | None = None) -> None:
+    """Отметить неудачную авторизацию с IP (окно AUTH_WINDOW)."""
+    now = now if now is not None else time.monotonic()
+    with _AUTH_LOCK:
+        lst = _AUTH_FAILS.setdefault(ip, [])
+        lst.append(now)
+        cutoff = now - AUTH_WINDOW
+        _AUTH_FAILS[ip] = [t for t in lst if t >= cutoff]
+
+
+def _auth_block_remaining(ip: str, now: float | None = None) -> int:
+    """Сколько секунд ещё блокировать IP (0 если не заблокирован)."""
+    now = now if now is not None else time.monotonic()
+    with _AUTH_LOCK:
+        lst = _AUTH_FAILS.get(ip)
+        if not lst:
+            return 0
+        recent = [t for t in lst if now - t < AUTH_WINDOW]
+        _AUTH_FAILS[ip] = recent
+        if len(recent) < AUTH_MAX_FAILS:
+            return 0
+        until = max(recent) + AUTH_BLOCK_SECS
+        if now >= until:
+            return 0
+        return int(until - now)
+
+
+def _auth_reset(ip: str) -> None:
+    """Сбросить счётчик неудач после успешной авторизации."""
+    with _AUTH_LOCK:
+        _AUTH_FAILS.pop(ip, None)
 
 
 def log(line: str) -> None:
@@ -276,11 +342,25 @@ def find_player_uid(con: sqlite3.Connection, body: dict):
 
 
 def queue_admin_action(body: dict) -> tuple[bool, str]:
-    """POST /admin/action -> очередь KV leonida_adminq.list (тик server.lua)."""
+    """POST /admin/action -> очередь KV leonida_adminq.list (тик server.lua).
+
+    Строгая валидация: uid 1..64 [A-Za-z0-9_-], роль creator защищена,
+    amount 1..GIVECASH_MAX, days 1..VIP_DAYS_MAX, id ивента из EVENT_IDS.
+    """
     action = str(body.get("action") or "").strip().lower()
     if action not in ACTIONS:
         return False, f"unknown action: {action}"
     item = {"action": action, "ts": int(time.time())}
+
+    # --- валидация uid (кроме unban, который работает по hwid) ---
+    if action != "unban":
+        tgt = body.get("target")
+        if tgt is None or not str(tgt).strip():
+            return False, "uid required (target/name/hwid)"
+        tgt_s = str(tgt).strip()
+        if not _UID_RE.match(tgt_s):
+            return False, "invalid uid format (1..64 of [A-Za-z0-9_-])"
+
     con = db_open()
     try:
         if action == "unban":
@@ -297,6 +377,7 @@ def queue_admin_action(body: dict) -> tuple[bool, str]:
                 "SELECT display_name FROM players WHERE player_uid = ?", (uid,)
             ).fetchone()
             item["name"] = row["display_name"] if row else ""
+
         if action == "kick":
             item["reason"] = str(body.get("reason") or "Admin kick")[:200]
         elif action == "ban":
@@ -305,15 +386,32 @@ def queue_admin_action(body: dict) -> tuple[bool, str]:
             role = str(body.get("role") or "").strip().lower()
             if role not in ROLES:
                 return False, f"invalid role: {role}"
+            # Защита роли creator: назначить/снять creator через API запрещено.
+            if role == "creator":
+                return False, "creator role is protected (cannot be set via API)"
             item["role"] = role
         elif action == "givecash":
             try:
                 amount = int(body.get("amount") or 0)
             except (TypeError, ValueError):
                 return False, "amount must be an integer"
-            if amount <= 0:
-                return False, "amount must be > 0"
+            if not (GIVECASH_MIN <= amount <= GIVECASH_MAX):
+                return False, f"amount must be {GIVECASH_MIN}..{GIVECASH_MAX}"
             item["amount"] = amount
+        elif action == "vip":
+            try:
+                days = int(body.get("days") or 0)
+            except (TypeError, ValueError):
+                return False, "days must be an integer"
+            if not (VIP_DAYS_MIN <= days <= VIP_DAYS_MAX):
+                return False, f"days must be {VIP_DAYS_MIN}..{VIP_DAYS_MAX}"
+            item["days"] = days
+        elif action == "event":
+            eid = str(body.get("id") or "").strip().lower()
+            if eid not in EVENT_IDS:
+                return False, f"unknown event id: {eid}"
+            item["id"] = eid
+
         q = kv_get(con, "leonida_adminq", "list") or []
         if not isinstance(q, list):
             q = []
@@ -397,26 +495,56 @@ class ApiHandler(BaseHTTPRequestHandler):
         return (self.headers.get("X-Leonida-Token") or "").strip()
 
     def _auth_ok(self) -> bool:
+        ip = self.client_address[0]
+        # Rate-limit: если IP заблокирован после серии неудач — отказ сразу.
+        if _auth_block_remaining(ip) > 0:
+            return False
         expected = load_admin_hash()
         if not expected:
             return False
         token = self._token()
         if not token:
+            _auth_note_fail(ip)
             return False
         # Новый контракт: лаунчер шлёт sha256-hex содержимого creator.key напрямую.
         # Legacy: сервер сам хеширует полученный токен. Принимается любой из вариантов.
         token_l = token.strip().lower()
-        return hmac.compare_digest(token_l, expected) or hmac.compare_digest(
+        ok = hmac.compare_digest(token_l, expected) or hmac.compare_digest(
             sha256_hex(token.encode("utf-8")), expected
         )
+        if ok:
+            _auth_reset(ip)
+        else:
+            _auth_note_fail(ip)
+        return ok
+
+    def _admin_gate(self):
+        """Единая точка проверки admin-эндпоинтов.
+
+        Возвращает None, если доступ разрешён; иначе (code, obj) для отправки.
+        429 — IP заблокирован rate-limit'ом; 403 — неверный токен.
+        """
+        ip = self.client_address[0]
+        remaining = _auth_block_remaining(ip)
+        if remaining > 0:
+            return 429, {
+                "ok": False,
+                "error": "too many failed attempts",
+                "retry_after": remaining,
+            }
+        if not self._auth_ok():
+            return 403, {"ok": False, "error": "forbidden"}
+        return None
 
     def _read_json(self):
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
-        if length <= 0 or length > 64 * 1024:
+        if length <= 0:
             return None
+        if length > MAX_BODY:
+            return _TOO_LARGE
         try:
             data = json.loads(self.rfile.read(length).decode("utf-8"))
             return data if isinstance(data, dict) else None
@@ -445,16 +573,18 @@ class ApiHandler(BaseHTTPRequestHandler):
             except sqlite3.Error as exc:
                 self._send(500, {"ok": False, "error": str(exc)})
         elif path == "/admin/players":
-            if not self._auth_ok():
-                self._send(403, {"ok": False, "error": "forbidden"})
+            gate = self._admin_gate()
+            if gate is not None:
+                self._send(gate[0], gate[1])
                 return
             try:
                 self._send(200, build_admin_payload())
             except sqlite3.Error as exc:
                 self._send(500, {"ok": False, "error": str(exc)})
         elif path == "/admin/backup":
-            if not self._auth_ok():
-                self._send(403, {"ok": False, "error": "forbidden"})
+            gate = self._admin_gate()
+            if gate is not None:
+                self._send(gate[0], gate[1])
                 return
             tmp_path = None
             try:
@@ -487,12 +617,16 @@ class ApiHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0].rstrip("/") or "/"
         body = self._read_json()
+        if body is _TOO_LARGE:
+            self._send(413, {"ok": False, "error": "payload too large"})
+            return
         if body is None:
             self._send(400, {"ok": False, "error": "invalid json body"})
             return
         if path == "/admin/action":
-            if not self._auth_ok():
-                self._send(403, {"ok": False, "error": "forbidden"})
+            gate = self._admin_gate()
+            if gate is not None:
+                self._send(gate[0], gate[1])
                 return
             try:
                 ok, msg = queue_admin_action(body)

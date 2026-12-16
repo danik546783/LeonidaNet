@@ -798,6 +798,57 @@ def test_givecash_persists_balance(env):
     assert env.db_get(env.core.namespaces["econ"], "u-2")["cash"] == 2000
 
 
+# ---------------------------------------------------------------------------
+# Защита сумм (sanitize_amount) и антифлуд чата (§1.2 security)
+# ---------------------------------------------------------------------------
+
+def test_sanitize_amount_bounds(env):
+    sa = env.core.sanitize_amount
+    assert sa(1) == 1
+    assert sa(env.core.max_amount) == env.core.max_amount   # 10_000_000 — ок
+    assert sa(0) is None            # ноль отклонён
+    assert sa(-5) is None           # отрицательные отклонены
+    assert sa(env.core.max_amount + 1) is None   # сверх капа
+    assert sa(3.7) == 3             # дробные — вниз
+    assert sa("abc") is None        # не-число
+    assert sa(None) is None
+    assert sa("1e309") is None      # переполнение в +inf
+    assert sa(float("inf")) is None
+    assert sa(float("nan")) is None
+    assert env.core.max_amount == 10_000_000
+
+
+def test_pay_and_givecash_reject_bad_amounts(env):
+    admin = env.join(1, "u-1", "Mike_T")
+    env.set_role("u-1", "admin")
+    env.join(2, "u-2", "Jason_V")
+    env.lua.eval('players.set_money(2, 500, 0)')
+    # givecash с переполненной/отрицательной суммой — отклонён, баланс не меняется
+    env.cmd("givecash", admin, ["2", "1e309"])
+    env.cmd("givecash", admin, ["2", "-100"])
+    env.cmd("givecash", admin, ["2", "0"])
+    assert env.db_get(env.core.namespaces["econ"], "u-2") is None  # не сохранялся
+    cash, _ = env.lua.eval('players.get_money(2)')
+    assert cash == 500
+
+
+def test_chat_flood_cooldown(env):
+    p = env.join(1, "u-1", "Jason_V")
+    assert env.core.on_chat_message(p, "hello") is True    # первое — проходит
+    assert env.core.on_chat_message(p, "spam") is False   # флуд — отклонён
+    # после истечения кулдауна (порог 1.5 с) — снова проходит
+    env.core.chat_cd[1] = int(time.time()) - 2
+    assert env.core.on_chat_message(p, "ok") is True
+
+
+def test_chat_cd_cleanup_on_leave(env):
+    p = env.join(1, "u-1", "Jason_V")
+    env.core.on_chat_message(p, "hi")
+    assert env.core.chat_cd[1] is not None
+    env.core.on_player_leave(env.lua.globals()["players"].get(1), "quit")
+    assert env.core.chat_cd[1] is None    # состояние очищено при выходе
+
+
 def test_balance_and_money_commands(env):
     p = env.join(1, "u-1", "Jason_V")
     env.lua.eval('players.set_money(1, 3100, 200)')
@@ -1008,4 +1059,4 @@ def test_testall_selfcheck_passes(env):
     text = [t for _, t in env.chats(pid=1)][-1]
     assert "[testall]" in text
     assert "Провал" not in text  # все проверки ядра зелёные
-    assert "20/20" in text
+    assert "26/26" in text
