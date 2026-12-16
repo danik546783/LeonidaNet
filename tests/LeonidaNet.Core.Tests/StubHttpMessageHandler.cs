@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Net.Http.Json;
 
 namespace LeonidaNet.Core.Tests;
 
@@ -11,15 +12,19 @@ internal sealed class StubHttpMessageHandler : HttpMessageHandler
     /// <summary>Снимок каждого запроса (метод, URI, заголовки) — для проверок в тестах.</summary>
     public List<RecordedRequest> Requests { get; } = [];
 
+    /// <summary>Тело каждого запроса (string) — для проверок POST /profile.</summary>
+    public List<string> Bodies { get; } = [];
+
     public StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) => _responder = responder;
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var headers = request.Headers
             .Where(h => h.Key is "User-Agent" or "Accept")
             .ToDictionary(h => h.Key, h => string.Join(", ", h.Value));
         Requests.Add(new RecordedRequest(request.Method, request.RequestUri!, headers));
-        return Task.FromResult(_responder(request));
+        Bodies.Add(request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken));
+        return _responder(request);
     }
 
     public static HttpResponseMessage Json(string json, HttpStatusCode status = HttpStatusCode.OK) =>

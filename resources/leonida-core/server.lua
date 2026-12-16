@@ -12,7 +12,7 @@
 --   * комфорт-команды и инструменты для стримов (/vanish, /streammode).
 -- ============================================================================
 
-local VERSION = "0.1.0"
+local VERSION = "0.2.0"
 
 -- ------------------------------ KV-неймспейсы -------------------------------
 local NS_POS       = "leonida_positions"  -- uid -> {x,y,z,heading,ts}
@@ -36,6 +36,8 @@ local NS_LASTSEEN  = "leonida_lastseen"   -- uid -> unix-время послед
 local NS_NICKBIND  = "leonida_nickbind"   -- uid -> {name, ts} привязка ник↔HWID (кулдаун)
 local NS_ADMINQ    = "leonida_adminq"     -- "list" -> очередь админ-команд (VPS API → сервер)
 local NS_VOTECD    = "leonida_votecd"     -- uid -> unix-время последнего /votekick (кулдаун)
+local NS_ONLINE    = "leonida_online"     -- "status" -> {count, players, ts} для VPS API (HTTP)
+local NS_HWPFILE   = "leonida_hwprofile"  -- hwid -> {nickname, skin_id, weight, style, ts} (аддон)
 
 -- ------------------------------ Роли и доступ (§4.1) ------------------------
 local ROLE_LEVELS = { player = 0, vip = 1, moder = 2, admin = 3, creator = 4 }
@@ -110,9 +112,18 @@ end
 -- ------------------------------ HWID и античит (§4.0) ------------------------
 -- Примечание: в Lua-паттернах НЕТ квантора {n} (это PCRE), поэтому длина
 -- проверяется отдельно от набора символов.
+-- HWID из лаунчера — MachineGuid вида c3e06ca1-1f02-4db6-ae92-eda6f58cb2c4
+-- (36 символов с дефисами); каноническая форма для KV-ключей: 32 нижних
+-- hex-символа без дефисов. Нормализация применяется везде до записи/чтения.
+local function normalize_hwid(hwid)
+    if type(hwid) ~= "string" then return hwid end
+    return (hwid:gsub("%-", "")):lower()
+end
+
 local function validate_hwid(hwid)
     if type(hwid) ~= "string" then return false end
-    return #hwid == 32 and hwid:match("^[0-9a-fA-F]+$") ~= nil
+    local h = normalize_hwid(hwid)
+    return #h == 32 and h:match("^[0-9a-f]+$") ~= nil
 end
 
 -- Сверка HWID/токена с базой server_kv при /auth (вызывается аддоном после
@@ -121,6 +132,7 @@ local function verify_auth(player, hwid, token)
     if not validate_hwid(hwid) then
         return false, "bad_hwid"
     end
+    hwid = normalize_hwid(hwid) -- канонический ключ KV (GUID -> 32 hex)
     if db.get(NS_HWID_BAN, hwid) then
         return false, "banned"
     end
@@ -190,6 +202,9 @@ end
 local online = {} -- peer_id -> {uid, name, role, x, y, z, heading, car_active, hwid}
 local tick_accum = 0
 local POS_AUTOSAVE_MS = 60000
+-- Экспорт онлайна в KV leonida_online для VPS API (relay_monitor HTTP /status).
+local online_accum = 0
+local ONLINE_EXPORT_MS = 5000
 
 local function service_broadcast(text)
     -- Служебная рассылка: стримеры со streammode её не видят (§4.3, OBS).
@@ -469,11 +484,24 @@ local function handle_player_join(player, is_new)
     end
     -- 2. Бан по ранее привязанному HWID (античит §4.0).
     local profile = db.get(NS_PROFILES, player.uid) or {}
-    local saved_hwid = profile.hwid
+    local saved_hwid = normalize_hwid(profile.hwid)
     if saved_hwid and db.get(NS_HWID_BAN, saved_hwid) then
         players.kick(player.id, "Аккаунт заблокирован по HWID")
         server.log("[hwid-ban] отклонён вход: " .. player.name .. " hwid=" .. tostring(saved_hwid))
         return
+    end
+    -- 2b. Авто-профиль внешности от аддона (KV leonida_hwprofile по HWID):
+    -- skin/weight/style применяются, если валидны для роли (§3.3 автологин).
+    if saved_hwid then
+        local hp = db.get(NS_HWPFILE, saved_hwid)
+        if type(hp) == "table" then
+            if type(hp.skin_id) == "number" and validate_skin(role, hp.skin_id) then
+                profile.skin_id = hp.skin_id
+            end
+            if type(hp.weight) == "number" then profile.weight = hp.weight end
+            if type(hp.style) == "number" then profile.style = hp.style end
+            db.set(NS_PROFILES, player.uid, profile)
+        end
     end
     -- 3. Кэш онлайна + стартовый кэш ($5,000 как freeroam-core, §4.5) либо
     --    восстановление сохранённого баланса из leonida_economy.
@@ -569,6 +597,20 @@ local function handle_tick(dt_ms)
     end
     -- Очередь админ-команд (VPS API) — выполняем каждый тик.
     process_admin_queue()
+    -- Экспорт онлайна для VPS API (HTTP /status + /admin/players): раз в 5 с.
+    online_accum = online_accum + dt
+    if online_accum >= ONLINE_EXPORT_MS then
+        online_accum = 0
+        local list = {}
+        for i = 1, #all do
+            local rec = online[all[i].id]
+            list[#list + 1] = {
+                uid = all[i].uid, name = all[i].name,
+                role = (rec and rec.role) or get_role(all[i].uid),
+            }
+        end
+        db.set(NS_ONLINE, "status", { count = #all, players = list, ts = os.time() })
+    end
     -- Истёкшее окно VoteKick — финализируем (результат в чат).
     if vote and os.time() >= vote.expires_at then
         finalize_votekick()
@@ -636,7 +678,7 @@ commands_table.auth = function(player, args)
     local ok, err = verify_auth(player, hwid, token)
     if ok then
         local rec = online[player.id]
-        if rec then rec.hwid = hwid end
+        if rec then rec.hwid = normalize_hwid(hwid) end
         players.notify(player.id, "HWID привязан", "Ваш ПК зарегистрирован на сервере.")
         server.log("[auth] OK: " .. tostring(player.name) .. " hwid=" .. hwid:sub(1, 8) .. "...")
         return
@@ -1199,6 +1241,8 @@ commands_table.testall = function(player, _args)
         { "reserved_admin", is_reserved_name("Admin1", "player") == true },
         { "hwid_32hex_ok", validate_hwid("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6") == true },
         { "hwid_short_bad", validate_hwid("abcd") == false },
+        { "hwid_guid_ok", validate_hwid("c3e06ca1-1f02-4db6-ae92-eda6f58cb2c4") == true },
+        { "hwid_guid_norm", normalize_hwid("A1B2-C3D4-E5F6-A7B8-C9D0-E1F2-A3B4-C5D6") == "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6" },
         { "coord_guard_ok", valid_coord(1, 2, 3) == true },
         { "coord_guard_huge_bad", valid_coord(1e9, 0, 0) == false },
         { "car_pool_player", car_pool_for("player") ~= nil },
@@ -1242,6 +1286,7 @@ local Core = {
         api_token = NS_API_TOKEN, hubs = NS_HUBS, cars = NS_CARS, reports = NS_REPORTS,
         econ = NS_ECON, playtime = NS_PLAYTIME, lastseen = NS_LASTSEEN,
         nickbind = NS_NICKBIND, adminq = NS_ADMINQ, votecd = NS_VOTECD,
+        online = NS_ONLINE, hwprofile = NS_HWPFILE,
     },
     start_cash = START_CASH,
     -- votekick / playtime / nickbind / adminq — константы и логика
@@ -1267,6 +1312,7 @@ local Core = {
     validate_nickname = validate_nickname,
     is_reserved_name = is_reserved_name,
     validate_hwid = validate_hwid,
+    normalize_hwid = normalize_hwid,
     verify_auth = verify_auth,
     valid_coord = valid_coord,
     get_hub = get_hub,

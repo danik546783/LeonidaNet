@@ -351,6 +351,54 @@ def test_hwid_ban_and_duplicate(env):
     assert not ok and err == "banned"
 
 
+def test_hwid_guid_normalized(env):
+    """HWID лаунчера — MachineGuid с дефисами: нормализуется в 32 hex (AGENTS §4.0)."""
+    guid = "C3E06CA1-1F02-4DB6-AE92-EDA6F58CB2C4"
+    canon = "c3e06ca11f024db6ae92eda6f58cb2c4"
+    assert env.core.validate_hwid(guid) is True
+    p1 = env.add_player(1, "u-1", "Jason_V")
+    ok, err = env.core.verify_auth(p1, guid, "tok")
+    assert ok and err == "ok"
+    assert env.db_get(env.core.namespaces["hwid_reg"], canon) == "u-1"
+    # тот же HWID (в любом регистре/с дефисами) на том же uid — не дубликат
+    ok, err = env.core.verify_auth(env.add_player(2, "u-1", "Jason_V"), guid, "tok")
+    assert ok and err == "ok"
+    # другой uid с тем же HWID — duplicate
+    ok, err = env.core.verify_auth(env.add_player(3, "u-3", "Tommy_C"), guid, "tok")
+    assert not ok and err == "duplicate"
+
+
+def test_join_applies_hwprofile_appearance(env):
+    """Аддон пишет внешнийность в leonida_hwprofile по HWID — join применяет skin/weight/style."""
+    ns = env.core.namespaces
+    env.db_set(ns["profiles"], "u-1", {"hwid": HEX_HWID})
+    env.db_set(ns["hwprofile"], HEX_HWID,
+               {"nickname": "Jason_V", "skin_id": 81, "weight": 4, "style": 2})
+    env.core.on_player_join(env.add_player(1, "u-1", "Jason_V"), False)
+    prof = env.db_get(ns["profiles"], "u-1")
+    assert prof["skin_id"] == 81 and prof["weight"] == 4 and prof["style"] == 2
+    # skin вне группы роли (81 — civilian, player может) — для vip тоже ок;
+    # эксклюзив (1) игроку не применяется
+    env.db_set(ns["profiles"], "u-2", {"hwid": HEX_HWID_2})
+    env.db_set(ns["hwprofile"], HEX_HWID_2, {"skin_id": 1, "weight": 3, "style": 3})
+    env.core.on_player_join(env.add_player(2, "u-2", "Tommy_C"), False)
+    prof2 = env.db_get(ns["profiles"], "u-2")
+    assert prof2["skin_id"] is None
+
+
+def test_tick_exports_online_status(env):
+    """Каждые 5 с тик пишет leonida_online.status для VPS API (HTTP /status)."""
+    ns = env.core.namespaces
+    env.join(1, "u-1", "Jason_V")
+    for _ in range(4):
+        env.core.on_tick(1000)  # 4 с — ещё рано
+    assert env.db_get(ns["online"], "status") is None
+    env.core.on_tick(1000)      # 5-я секунда — экспорт
+    st = env.db_get(ns["online"], "status")
+    assert st is not None and st["count"] == 1
+    assert st["players"][1]["uid"] == "u-1" and st["players"][1]["name"] == "Jason_V"
+
+
 def test_token_verify_flag(env):
     env.set_role("u-1", "player")
     ns = env.core.namespaces
@@ -940,4 +988,4 @@ def test_testall_selfcheck_passes(env):
     text = [t for _, t in env.chats(pid=1)][-1]
     assert "[testall]" in text
     assert "Провал" not in text  # все проверки ядра зелёные
-    assert "18/18" in text
+    assert "20/20" in text

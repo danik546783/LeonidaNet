@@ -1,29 +1,47 @@
-#!/usr/bin/env python3
-"""LeonidaNet relay monitor — read-only health-лог и авто-restart для 3 релеев.
+﻿#!/usr/bin/env python3
+"""LeonidaNet relay monitor — health-лог + авто-restart 3 релеев + HTTP API.
 
 Запускается как systemd-сервис (leonida-relay-monitor.service) на том же VPS.
-Протокол пробы: MYRL v1 PING (kind=14, payload nonce u32 + client_ms u64 LE) —
-тот же статус-пакет, что у лаунчера (src/LeonidaNet.Core/Net/RelayProbe.cs).
-Реальный menyoo-relay игнорирует не-протокольные пакеты (LNPING), поэтому проба
-обязана быть валидным MYRL-пакетом; ответ PONG (kind=15) = релеи живы.
-Пиры НЕ регистрируются.
 
-Логика:
-  * каждые PROBE_INTERVAL сек — проба 127.0.0.1:27019/27020/27021;
-  * раз в LOG_EVERY_SEC — сводная строка (online/RTT avg/max, пакеты);
-  * 3 подряд неудачные пробы -> systemctl restart leonidanet-relay@<port>,
-    счётчик сбрасывается, действие пишется в лог;
-  * лог самобритвенно усекается при превышении LOG_MAX_BYTES.
+Часть 1 — петля проб (как раньше): каждые PROBE_INTERVAL сек — MYRL v1 PING
+(kind=14) на 127.0.0.1:27019/27020/27021; 3 подряд неудачные пробы ->
+systemctl restart leonidanet-relay@<port>. Пиры НЕ регистрируются.
+
+Часть 2 — HTTP API (LEONIDA_HTTP_PORT, дефолт 27026, bind 0.0.0.0):
+  * GET  /status        — публично: {online, max_players, total, ts}. Онлайн
+                         берётся из KV leonida_online.status (server.lua пишет
+                         его раз в 5 с; устарел > ONLINE_FRESH_SECS -> online=0);
+  * GET  /admin/players — Bearer-токен (sha256(token) == admin_token.sha256):
+                         сводка (total/online/роли/баны) + список всех игроков
+                         из SQLite (players + KV-неймспейсы server_kv);
+  * POST /admin/action  — тот же токен: {action: kick|ban|unban|setrole|
+                         givecash, target|name|hwid, reason|role|amount} ->
+                         очередь KV leonida_adminq.list (server.lua исполняет
+                         в ближайшем тике);
+  * POST /profile       — публично: {hwid, nickname, skin_id, weight, style} ->
+                         KV leonida_hwprofile[hwid] (автологин аддона, §3.3).
+
+Auth: заголовок `Authorization: Bearer <содержимое creator.key>` либо
+`X-Leonida-Token: <...>`; сервер сравнивает sha256(token) с хэшем из
+/opt/leonidanet/admin_token.sha256 (hmac.compare_digest).
 
 Только stdlib. Python 3.8+.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import os
+import re
 import socket
+import sqlite3
 import struct
 import subprocess
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORTS = (27019, 27020, 27021)
 PROBE_TARGET = "127.0.0.1"
@@ -36,6 +54,17 @@ LOG_PATH = os.environ.get("LEONIDA_RELAY_MONITOR_LOG", "/var/log/leonida-relay-m
 LOG_EVERY_SEC = 60
 LOG_MAX_BYTES = 2 * 1024 * 1024
 FAIL_RESTART_THRESHOLD = 3
+
+# --- HTTP API (часть 2) ---
+HTTP_PORT = int(os.environ.get("LEONIDA_HTTP_PORT", "27026"))
+DATA_DIR = os.environ.get("LEONIDA_DATA_DIR", "/opt/leonidanet/data")
+DB_PATH = os.path.join(DATA_DIR, "menyoo_server.db")
+ADMIN_TOKEN_PATH = os.environ.get("LEONIDA_ADMIN_TOKEN", "/opt/leonidanet/admin_token.sha256")
+MAX_PLAYERS = 25
+ONLINE_FRESH_SECS = 15  # свежее leonida_online.status.ts -> online, иначе 0
+ROLES = ("creator", "admin", "moder", "vip", "player")
+ACTIONS = ("kick", "ban", "unban", "setrole", "givecash")
+_HWID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
 def log(line: str) -> None:
@@ -79,7 +108,351 @@ def restart_service(port: int) -> None:
         log(f"ACTION restart FAILED: {exc}")
 
 
+# ============================ HTTP API (часть 2) ==============================
+
+
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def load_admin_hash() -> str:
+    """sha256 от токена (содержимое creator.key); '' если файл не задан."""
+    try:
+        with open(ADMIN_TOKEN_PATH, encoding="utf-8") as f:
+            return f.read().strip().lower()
+    except OSError:
+        return ""
+
+
+def db_open() -> sqlite3.Connection:
+    con = sqlite3.connect(DB_PATH, timeout=5)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def kv_get(con: sqlite3.Connection, ns: str, key: str):
+    """Значение server_kv по (namespace, key); None если нет."""
+    row = con.execute(
+        "SELECT value FROM server_kv WHERE namespace = ? AND key = ?", (ns, key)
+    ).fetchone()
+    return json.loads(row["value"]) if row else None
+
+
+def kv_put(con: sqlite3.Connection, ns: str, key: str, value) -> None:
+    """Атомарный upsert в server_kv (created_at не трогаем)."""
+    now = int(time.time())
+    blob = json.dumps(value, ensure_ascii=False)
+    con.execute(
+        "INSERT INTO server_kv (namespace, key, value, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value, "
+        "updated_at = excluded.updated_at",
+        (ns, key, blob, now, now),
+    )
+    con.commit()
+
+
+def read_online(con: sqlite3.Connection) -> dict:
+    """Онлайн из KV leonida_online.status (пишет server.lua раз в 5 с)."""
+    st = kv_get(con, "leonida_online", "status") or {}
+    ts = int(st.get("ts") or 0)
+    fresh = ts > 0 and (int(time.time()) - ts) <= ONLINE_FRESH_SECS
+    return {
+        "online": int(st.get("count") or 0) if fresh else 0,
+        "max_players": MAX_PLAYERS,
+        "ts": ts,
+        "fresh": fresh,
+    }
+
+
+def _player_row(con: sqlite3.Connection, row: sqlite3.Row, online_uids: dict) -> dict:
+    uid = row["id"]
+    prof = kv_get(con, "leonida_profiles", uid) or {}
+    econ = kv_get(con, "leonida_economy", uid) or {}
+    play = kv_get(con, "leonida_playtime", uid) or {}
+    hwid = (prof.get("hwid") or "").strip().lower()
+    return {
+        "uid": uid,
+        "name": row["name"],
+        "hwid": hwid,
+        "online": uid in online_uids,
+        "last_seen": int(row["last_seen"] or 0),
+        "role": row["role"] if row["role"] in ROLES else "player",
+        "balance": int(econ.get("cash") or 0),
+        "play_sec": int(play.get("sec") or play.get("total") or 0),
+        "warns": int(prof.get("warns") or 0),
+        "skin_id": int(prof.get("skin_id") or 0),
+    }
+
+
+def build_admin_payload() -> dict:
+    """GET /admin/players: сводка + список всех игроков (SQLite + KV)."""
+    con = db_open()
+    try:
+        onl = read_online(con)
+        online_uids = {}
+        st = kv_get(con, "leonida_online", "status") or {}
+        if onl["fresh"]:
+            for p in st.get("players") or []:
+                online_uids[str(p.get("uid"))] = p
+        rows = con.execute(
+            "SELECT id, name, role, last_seen FROM players ORDER BY name COLLATE NOCASE"
+        ).fetchall()
+        players = [_player_row(con, r, online_uids) for r in rows]
+        banned = con.execute(
+            "SELECT COUNT(*) AS c FROM server_kv WHERE namespace = 'leonida_hwid_ban'"
+        ).fetchone()["c"]
+        roles = {r: 0 for r in ROLES}
+        for p in players:
+            roles[p["role"]] = roles.get(p["role"], 0) + 1
+        return {
+            "ok": True,
+            "ts": int(time.time()),
+            "summary": {
+                "total": len(players),
+                "online": onl["online"],
+                "max_players": MAX_PLAYERS,
+                "roles": roles,
+                "banned_hwids": int(banned),
+            },
+            "online_players": [online_uids[u] for u in online_uids],
+            "players": players,
+        }
+    finally:
+        con.close()
+
+
+def normalize_hwid(hwid) -> str:
+    """GUID с дефисами/заглавными -> 32 нижних hex; '' если не подходит."""
+    if not isinstance(hwid, str):
+        return ""
+    h = hwid.replace("-", "").strip().lower()
+    return h if _HWID_RE.match(h) else ""
+
+
+def find_player_uid(con: sqlite3.Connection, body: dict):
+    """target(uid) | name | hwid -> uid-строка или None."""
+    if body.get("target"):
+        row = con.execute(
+            "SELECT id FROM players WHERE id = ?", (str(body["target"]),)
+        ).fetchone()
+        if row:
+            return row["id"]
+    if body.get("name"):
+        row = con.execute(
+            "SELECT id FROM players WHERE name = ? COLLATE NOCASE",
+            (str(body["name"]),),
+        ).fetchone()
+        if row:
+            return row["id"]
+    hwid = normalize_hwid(body.get("hwid"))
+    if hwid:
+        row = con.execute(
+            "SELECT key FROM server_kv WHERE namespace = 'leonida_hwid_register' "
+            "AND value IN (?, ?)",
+            (hwid, json.dumps(hwid)),
+        ).fetchone()
+        if row:
+            return row["key"]
+    return None
+
+
+def queue_admin_action(body: dict) -> tuple[bool, str]:
+    """POST /admin/action -> очередь KV leonida_adminq.list (тик server.lua)."""
+    action = str(body.get("action") or "").strip().lower()
+    if action not in ACTIONS:
+        return False, f"unknown action: {action}"
+    item = {"action": action, "ts": int(time.time())}
+    con = db_open()
+    try:
+        if action == "unban":
+            hwid = normalize_hwid(body.get("hwid"))
+            if not hwid:
+                return False, "unban requires hwid (32 hex / GUID)"
+            item["hwid"] = hwid
+        else:
+            uid = find_player_uid(con, body)
+            if not uid:
+                return False, "player not found (target/name/hwid)"
+            item["uid"] = uid
+            row = con.execute(
+                "SELECT name FROM players WHERE id = ?", (uid,)
+            ).fetchone()
+            item["name"] = row["name"] if row else ""
+        if action == "kick":
+            item["reason"] = str(body.get("reason") or "Admin kick")[:200]
+        elif action == "ban":
+            item["reason"] = str(body.get("reason") or "Admin ban")[:200]
+        elif action == "setrole":
+            role = str(body.get("role") or "").strip().lower()
+            if role not in ROLES:
+                return False, f"invalid role: {role}"
+            item["role"] = role
+        elif action == "givecash":
+            try:
+                amount = int(body.get("amount") or 0)
+            except (TypeError, ValueError):
+                return False, "amount must be an integer"
+            if amount <= 0:
+                return False, "amount must be > 0"
+            item["amount"] = amount
+        q = kv_get(con, "leonida_adminq", "list") or []
+        if not isinstance(q, list):
+            q = []
+        q.append(item)
+        kv_put(con, "leonida_adminq", "list", q[-64:])  # хвост не более 64
+        log(f"ACTION queued: {json.dumps(item, ensure_ascii=False)}")
+        return True, "queued"
+    finally:
+        con.close()
+
+
+def save_hw_profile(body: dict) -> tuple[bool, str]:
+    """POST /profile: внешность аддона по HWID (автологин при входе, §3.3)."""
+    hwid = normalize_hwid(body.get("hwid"))
+    if not hwid:
+        return False, "invalid hwid"
+    prof = {"ts": int(time.time())}
+    nick = str(body.get("nickname") or "").strip()
+    if 3 <= len(nick) <= 24:
+        prof["nickname"] = nick
+    for key, lo, hi in (
+        ("skin_id", 1, 350),
+        ("weight", 1, 5),
+        ("style", 1, 5),
+    ):
+        try:
+            v = int(body.get(key))
+        except (TypeError, ValueError):
+            continue
+        if lo <= v <= hi:
+            prof[key] = v
+    if len(prof) == 1:  # только ts — нечего сохранять
+        return False, "no valid fields"
+    con = db_open()
+    try:
+        kv_put(con, "leonida_hwprofile", hwid, prof)
+        return True, "saved"
+    finally:
+        con.close()
+
+
+class ApiHandler(BaseHTTPRequestHandler):
+    server_version = "LeonidaNet/0.2"
+
+    def log_message(self, fmt, *args):  # тихо: всё важное идёт в log()
+        pass
+
+    def _send(self, code: int, obj) -> None:
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _token(self) -> str:
+        auth = self.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            return auth[7:].strip()
+        return (self.headers.get("X-Leonida-Token") or "").strip()
+
+    def _auth_ok(self) -> bool:
+        expected = load_admin_hash()
+        if not expected:
+            return False
+        token = self._token()
+        if not token:
+            return False
+        return hmac.compare_digest(sha256_hex(token.encode("utf-8")), expected)
+
+    def _read_json(self):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0 or length > 64 * 1024:
+            return None
+        try:
+            data = json.loads(self.rfile.read(length).decode("utf-8"))
+            return data if isinstance(data, dict) else None
+        except (ValueError, UnicodeDecodeError):
+            return None
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0].rstrip("/") or "/"
+        if path == "/status":
+            try:
+                con = db_open()
+                try:
+                    info = read_online(con)
+                    total = con.execute(
+                        "SELECT COUNT(*) AS c FROM players"
+                    ).fetchone()["c"]
+                finally:
+                    con.close()
+                self._send(200, {
+                    "ok": True,
+                    "online": info["online"],
+                    "max_players": info["max_players"],
+                    "total": int(total),
+                    "ts": info["ts"],
+                })
+            except sqlite3.Error as exc:
+                self._send(500, {"ok": False, "error": str(exc)})
+        elif path == "/admin/players":
+            if not self._auth_ok():
+                self._send(403, {"ok": False, "error": "forbidden"})
+                return
+            try:
+                self._send(200, build_admin_payload())
+            except sqlite3.Error as exc:
+                self._send(500, {"ok": False, "error": str(exc)})
+        else:
+            self._send(404, {"ok": False, "error": "not found"})
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0].rstrip("/") or "/"
+        body = self._read_json()
+        if body is None:
+            self._send(400, {"ok": False, "error": "invalid json body"})
+            return
+        if path == "/admin/action":
+            if not self._auth_ok():
+                self._send(403, {"ok": False, "error": "forbidden"})
+                return
+            try:
+                ok, msg = queue_admin_action(body)
+            except sqlite3.Error as exc:
+                self._send(500, {"ok": False, "error": str(exc)})
+                return
+            self._send(200 if ok else 400, {"ok": ok, "message": msg})
+        elif path == "/profile":
+            try:
+                ok, msg = save_hw_profile(body)
+            except sqlite3.Error as exc:
+                self._send(500, {"ok": False, "error": str(exc)})
+                return
+            self._send(200 if ok else 400, {"ok": ok, "message": msg})
+        else:
+            self._send(404, {"ok": False, "error": "not found"})
+
+
+def serve_http() -> None:
+    try:
+        srv = ThreadingHTTPServer(("0.0.0.0", HTTP_PORT), ApiHandler)
+        srv.daemon_threads = True
+        srv.serve_forever()
+    except OSError as exc:
+        log(f"HTTP API failed to bind {HTTP_PORT}: {exc}")
+
+
 def main() -> None:
+    http_thread = threading.Thread(target=serve_http, daemon=True,
+                                   name="leonida-http")
+    http_thread.start()
+    log(f"HTTP API started on 0.0.0.0:{HTTP_PORT} (db={DB_PATH})")
     log(f"monitor started (ports={','.join(map(str, PORTS))}, "
         f"interval={PROBE_INTERVAL}s)")
     seq = 0

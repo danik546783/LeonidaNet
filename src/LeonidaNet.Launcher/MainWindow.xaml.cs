@@ -88,6 +88,15 @@ public partial class MainWindow : Window
     private bool _serverOnline;
     private long? _lastPingMs;
 
+    /// <summary>HTTP /status VPS (27026): живой счётчик игроков X/25 (обновляется в ProbRelaysAsync).</summary>
+    private readonly VpsApiClient _vpsApi;
+    private int _onlinePlayers;
+    private int _maxPlayers = 25;
+    private bool _statusFresh; // false → бейдж показывает «—/25» (VPS спит/нет сети).
+
+    /// <summary>Канонический HWID (32 нижних hex): в буфер по клику на бейдж + в addon.ini + POST /profile.</summary>
+    private string _canonicalHwid = string.Empty;
+
     /// <summary>Onboarding-оверлей: текущий шаг 1..3 (§4 п.4).</summary>
     private int _onboardingStep = 1;
 
@@ -104,6 +113,7 @@ public partial class MainWindow : Window
         _prefs = PrefsStore.CreateDefault();
         InitializeComponent();
         _dev = DevModeConfig.LoadFromFile(AppContext.BaseDirectory);
+        _vpsApi = new VpsApiClient(_http);
         Loaded += OnLoaded;
     }
 
@@ -118,8 +128,10 @@ public partial class MainWindow : Window
         if (_dev.Enabled)
             DevBadge.Visibility = Visibility.Visible;
 
-        // §3.7 п.2: HWID-бейдж (MachineGuid через реестр, fallback — machine-hash).
+        // §3.7 п.2: HWID-бейдж (MachineGuid через реестр, fallback — machine-hash);
+        // клик копирует канонический HWID (32 нижних hex) — ту же форму ждут KV сервера.
         HwidBadge.Text = PlayerIdentity.FormatShort(PlayerIdentity.GetHwid(new WinRegistryStore()));
+        _canonicalHwid = PlayerIdentity.Canonicalize(PlayerIdentity.GetHwid(new WinRegistryStore()));
 
         // prefs: язык, ник (§3.7, AGENTS.md п.4) + папка игры (позже — после GPU-рекомендации).
         var prefs = _prefs.Load();
@@ -244,7 +256,7 @@ public partial class MainWindow : Window
         {
             long id = Interlocked.Increment(ref _relayRequestId); // монотонный request_id (AGENTS.md)
             var results = await Task.WhenAll(endpoints.Select(ep =>
-                Task.Run(() => RelayProbe.Probe(ep.Host, ep.Port, id))));
+                RelayProbe.ProbeAsync(ep.Host, ep.Port, id)));
 
             // Дублирующий индикатор «● Онлайн · пинг» из топбара убран — статус сервера
             // живёт только в неоновом бейдже карточки «Сервер и поддержка» (UpdateOnlineBadge).
@@ -259,6 +271,23 @@ public partial class MainWindow : Window
                 _serverOnline = false;
                 _lastPingMs = null;
             }
+
+            // Живой счётчик игроков: HTTP GET /status VPS (relay_monitor на 27026).
+            // Хост — из манифеста; порт фиксирован (AGENTS: HTTP_PORT=27026).
+            var host = endpoints[0].Host;
+            var status = await _vpsApi.FetchStatusAsync(host, 27026);
+            if (status is not null)
+            {
+                _onlinePlayers = Math.Max(0, status.Online);
+                if (status.MaxPlayers > 0)
+                    _maxPlayers = status.MaxPlayers;
+                _statusFresh = true;
+            }
+            else
+            {
+                _statusFresh = false; // VPS недоступен — бейдж оставит «—/25».
+            }
+
             UpdateOnlineBadge(); // неоновая плашка «● ОНЛАЙН · Игроки · Пинг» (§1)
         }
         catch (Exception)
@@ -278,8 +307,10 @@ public partial class MainWindow : Window
         OnlineBadgeText.Text = T(online ? "badge.online" : "badge.offline");
         OnlineBadgeText.Foreground = (Brush)FindResource(online ? "NeonMint" : "CrimsonRed");
         OnlineBadge.BorderBrush = (Brush)FindResource(online ? "NeonCyan" : "CrimsonRed");
-        // Игроков read-only проб не отдаёт (AGENTS.md §Relay Protocol) — держим заглушку «—/25».
-        OnlinePlayersText.Text = F("badge.players", "—/25");
+        // Игроки: живой счётчик из VPS HTTP /status (relay_monitor 27026); «—/25» — если API спит.
+        OnlinePlayersText.Text = _statusFresh
+            ? F("badge.players", $"{_onlinePlayers}/{_maxPlayers}")
+            : F("badge.players", $"—/{_maxPlayers}");
         OnlinePingText.Text = _lastPingMs is long ms
             ? F("badge.ping", ms)
             : F("badge.ping", "—");
@@ -1593,6 +1624,7 @@ public partial class MainWindow : Window
                 "# LeonidaNet addon.ini — сгенерировано лаунчером при «▶ ИГРАТЬ».",
                 $"nickname={prefs.Nickname}",
                 $"role={role}",
+                $"hwid={_canonicalHwid}",
                 "color=00F0FF",
                 $"skin_id={prefs.SkinId}",
                 $"weight={prefs.BodyWeight ?? 3}",
@@ -1605,6 +1637,24 @@ public partial class MainWindow : Window
                 "LeonidaNet");
             Directory.CreateDirectory(dir);
             File.WriteAllLines(Path.Combine(dir, "addon.ini"), lines);
+
+            // POST /profile на VPS (best-effort, fire-and-forget): внешний вид по каноническому
+            // HWID подтянется автоматически при входе в мир (leonida-core читает KV leonida_hwprofile).
+            var endpoints = GetRelayEndpoints();
+            if (endpoints.Count > 0 && !string.IsNullOrWhiteSpace(_canonicalHwid))
+            {
+                var (host, _) = endpoints[0];
+                // prefs.SkinId — строковый Id каталога («1»..«350»); VPS ждёт int (1–350).
+                int skinNum = int.TryParse(prefs.SkinId, out int sid) ? sid : 0;
+                _ = _vpsApi.UploadProfileAsync(host, 27026, new ProfileUploadRequest
+                {
+                    Hwid = _canonicalHwid,
+                    Nickname = prefs.Nickname ?? "PLAYER",
+                    SkinId = skinNum,
+                    Weight = prefs.BodyWeight ?? 3,
+                    Style = prefs.ClothStyle ?? 3,
+                });
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

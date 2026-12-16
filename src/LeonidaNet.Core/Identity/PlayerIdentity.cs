@@ -34,6 +34,22 @@ public static class PlayerIdentity
     /// <summary>Короткий отображаемый вид бейджа (первые 8 символов в верхнем регистре).</summary>
     public static string FormatShort(string hwid) =>
         hwid.Length <= 8 ? hwid.ToUpperInvariant() : hwid[..8].ToUpperInvariant();
+
+    /// <summary>
+    /// Канонический HWID для серверных KV-ключей (AGENTS §4.0): GUID MachineGuid вида
+    /// c3e06ca1-1f02-4db6-ae92-eda6f58cb2c4 нормализуется в 32 нижних hex без дефисов —
+    /// та же форма, что ждёт leonida-core server.lua (normalize_hwid) и VPS relay_monitor.
+    /// Невалидный ввод возвращается как есть (trim + lower), чтобы бейдж не ломался.
+    /// </summary>
+    public static string Canonicalize(string? hwid)
+    {
+        if (string.IsNullOrWhiteSpace(hwid))
+            return string.Empty;
+        string h = hwid.Trim().Replace("-", string.Empty).ToLowerInvariant();
+        if (h.Length == 32 && h.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+            return h;
+        return hwid.Trim().ToLowerInvariant();
+    }
 }
 
 /// <summary>

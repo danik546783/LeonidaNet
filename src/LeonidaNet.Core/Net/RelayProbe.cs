@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Text.Json.Serialization;
 
 namespace LeonidaNet.Core.Net;
 
@@ -22,11 +24,12 @@ public static class RelayProbe
 
     /// <summary>
     /// Отправить статус-пакет на relay и дождаться любого ответа в пределах таймаута.
-    /// Синхронный: вызывать из фонового потока (UI-код оборачивает в Task.Run).
+    /// Асинхронный (Task.Run в UI-коде больше не нужен); таймауты — SendTimeout/ReceiveTimeout UdpClient.
     /// </summary>
-    public static RelayProbeResult Probe(string host, int port, long requestId, int timeoutMs = 700)
+    public static async Task<RelayProbeResult> ProbeAsync(string host, int port, long requestId, int timeoutMs = 700)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(host);
+        if (string.IsNullOrWhiteSpace(host))
+            return new RelayProbeResult(false, -1);
         if (port is < 1 or > 65535)
             return new RelayProbeResult(false, -1);
 
@@ -42,20 +45,92 @@ public static class RelayProbe
             udp.Client.ReceiveTimeout = timeoutMs;
 
             var sw = Stopwatch.StartNew();
-            udp.Send(payload, payload.Length, host, port);
-            IPEndPoint remote = new(System.Net.IPAddress.Any, 0);
-            udp.Receive(ref remote); // любой валидный ответ = релеи живы
+            await udp.SendAsync(payload, payload.Length, host, port).ConfigureAwait(false);
+            var resp = await udp.ReceiveAsync().ConfigureAwait(false); // любой валидный ответ = релеи живы
             sw.Stop();
             return new RelayProbeResult(true, Math.Max(0, sw.ElapsedMilliseconds));
         }
-        catch (SocketException)
+        catch (Exception e) when (e is SocketException or ObjectDisposedException or ArgumentException)
         {
-            // Таймаут/недоступность — офлайн (без исключений в UI).
+            // Таймаут/недоступность/невалидный host — офлайн (без исключений в UI).
             return new RelayProbeResult(false, -1);
         }
-        catch (ObjectDisposedException)
+    }
+}
+
+/// <summary>Ответ VPS HTTP /status (deploy_vps/relay_monitor.py): живой счётчик игроков.</summary>
+public sealed class RelayStatusResponse
+{
+    [JsonPropertyName("online")]
+    public int Online { get; set; }
+
+    [JsonPropertyName("max_players")]
+    public int MaxPlayers { get; set; } = 25;
+
+    [JsonPropertyName("ts")]
+    public long Timestamp { get; set; }
+}
+
+/// <summary>Запрос POST /profile (аддон/лаунчер → VPS): внешний вид игрока по каноническому HWID.</summary>
+public sealed class ProfileUploadRequest
+{
+    [JsonPropertyName("hwid")]
+    public required string Hwid { get; set; }
+
+    [JsonPropertyName("nickname")]
+    public required string Nickname { get; set; }
+
+    [JsonPropertyName("skin_id")]
+    public int SkinId { get; set; }
+
+    [JsonPropertyName("weight")]
+    public int Weight { get; set; }
+
+    [JsonPropertyName("style")]
+    public int Style { get; set; }
+}
+
+/// <summary>
+/// HTTP-клиент VPS relay_monitor (порт 27026): read-only GET /status для бейджа
+/// «Игроки X/25» и POST /profile для синхронизации внешности. Все методы тихие —
+/// ошибка сети не роняет UI (null / false), UI оставляет предыдущее состояние.
+/// </summary>
+public sealed class VpsApiClient
+{
+    private readonly HttpClient _http;
+
+    public VpsApiClient(HttpClient http) => _http = http ?? throw new ArgumentNullException(nameof(http));
+
+    /// <summary>GET http://host:port/status → {online,max_players,ts}; null при недоступности.</summary>
+    public async Task<RelayStatusResponse?> FetchStatusAsync(string host, int port, CancellationToken ct = default)
+    {
+        try
         {
-            return new RelayProbeResult(false, -1);
+            using var resp = await _http.GetAsync($"http://{host}:{port}/status", ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return null;
+            var payload = await resp.Content.ReadFromJsonAsync<RelayStatusResponse>(cancellationToken: ct).ConfigureAwait(false);
+            if (payload is null || payload.Online < 0)
+                return null;
+            return payload;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return null; // VPS спит/перегружен — бейдж оставит предыдущие значения.
+        }
+    }
+
+    /// <summary>POST http://host:port/profile {hwid,nickname,skin_id,weight,style} → true при 2xx.</summary>
+    public async Task<bool> UploadProfileAsync(string host, int port, ProfileUploadRequest profile, CancellationToken ct = default)
+    {
+        try
+        {
+            var resp = await _http.PostAsJsonAsync($"http://{host}:{port}/profile", profile, ct).ConfigureAwait(false);
+            return resp.IsSuccessStatusCode;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        {
+            return false; // best-effort: аддон перезапросит при следующем входе в мир.
         }
     }
 }
