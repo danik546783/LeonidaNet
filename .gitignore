@@ -31,6 +31,9 @@ obj/
 .vs/
 *.user
 /publish/
+# Self-contained exe в Admin-папке (~155 МБ) — локальный артефакт, в git не попадает
+# (лимит GitHub 100 МБ/файл); в репозитории живут только managed-DLL и ассеты.
+/LeonidaNet_Admin/LeonidaNet.Launcher.exe
 crash_launcher.log
 captures/
 tools/capture_out/

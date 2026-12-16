@@ -145,9 +145,10 @@ public static class UiText
         // ── Карточка 3: профиль ──
         ["card.profile"] = ("ПРОФИЛЬ ИГРОКА", "PLAYER PROFILE"),
         ["label.nickname"] = ("Ник (латиница, автосохранение)", "Nickname (latin, auto-saved)"),
-        ["label.skin"] = ("Скин персонажа", "Character skin"),
         ["label.weight"] = ("Телосложение (пресеты 1–5)", "Body weight (presets 1–5)"),
         ["label.style"] = ("Стиль одежды (пресеты 1–5)", "Clothing style (presets 1–5)"),
+        ["label.weight.short"] = ("Телосложение", "Body weight"),
+        ["label.style.short"] = ("Стиль одежды", "Clothing style"),
         ["weight.1"] = ("1 · Худощавое", "1 · Slim"),
         ["weight.2"] = ("2 · Среднее", "2 · Average"),
         ["weight.3"] = ("3 · Атлетичное", "3 · Athletic"),
@@ -168,13 +169,6 @@ public static class UiText
         ["btn.telegram"] = ("Telegram-канал", "Telegram channel"),
         ["btn.crash_log"] = ("Скопировать краш-лог", "Copy crash log"),
         ["toggle.trainer"] = ("Вернуть одиночный трейнер", "Restore single-player trainer"),
-
-        // ── Вкладки скинов ──
-        ["skin.tab.civilian"] = ("Гражданские", "Civilian"),
-        ["skin.tab.vip"] = ("Мафиозные", "Mafia"),
-        ["skin.tab.police"] = ("Полиция", "Police"),
-        ["skin.tab.swat"] = ("Спецназ", "SWAT"),
-        ["skin.tab.exclusive"] = ("Эксклюзив", "Exclusive"),
 
         // ── VRAM-профиль NVIDIA (vodka.exe nvprofile) ──
         ["btn.vram_profile"] = ("⚡ Применить VRAM-профиль ({0} МБ)", "⚡ Apply VRAM profile ({0} MB)"),
@@ -206,16 +200,26 @@ public static class UiText
         ["toast.disk_low"] = ("На диске {0} мало места: не хватает {1} ГБ (нужно ≥10 ГБ свободно). Освободите место и повторите.",
             "Drive {0} is low on space: missing {1} GB (≥10 GB free required). Free up space and retry."),
 
-        // ── Каталог скинов: чипы-фильтры ──
+        // ── Каталог скинов: чипы-фильтры и каста (тир минимальной роли) ──
         ["skin.filter.all"] = ("Все", "All"),
         ["skin.filter.male"] = ("Мужчины", "Male"),
         ["skin.filter.female"] = ("Женщины", "Female"),
-        ["skin.filter.gang"] = ("Бандиты", "Gangs"),
-        ["skin.filter.gov"] = ("Гос. служащие", "Government"),
-        ["skin.filter.vip"] = ("VIP", "VIP"),
+        ["skin.caste.creator"] = ("Создатель", "Creator"),
+        ["skin.caste.admin"] = ("Админ", "Admin"),
+        ["skin.caste.moder"] = ("Модер", "Moder"),
+        ["skin.caste.vip"] = ("VIP", "VIP"),
+        ["skin.caste.player"] = ("Игрок", "Player"),
         ["badge.creator"] = ("[CREATOR]", "[CREATOR]"),
         ["toast.skin_locked"] = ("Эксклюзив доступен только создателю (creator.key рядом с лаунчером).",
             "Exclusive is creator-only (creator.key next to the launcher)."),
+
+        // ── Локализованные подписи тегов групп каталога (карточки и чипы галереи) ──
+        ["tag.civilian"] = ("Гражданские", "Civilians"),
+        ["tag.civilians"] = ("Гражданки", "Citizens"),
+        ["tag.gangs"] = ("Банды", "Gangs"),
+        ["tag.gov"] = ("Гос. структура", "Government"),
+        ["tag.swat"] = ("Спецназ", "SWAT"),
+        ["tag.exclusive"] = ("Эксклюзив", "Exclusive"),
 
         // ── Мини-лента новостей ──
         ["card.news"] = ("НОВОСТИ", "NEWS"),

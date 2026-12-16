@@ -500,22 +500,8 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <!-- Живой бейдж статуса сервера (§2) -->
-                        <Border Background="{StaticResource GlassInner}" CornerRadius="10"
-                                Padding="10,3" Margin="0,0,8,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Ellipse x:Name="ServerStatusDot" Width="7" Height="7" Fill="{StaticResource CrimsonRed}"
-                                         VerticalAlignment="Center" />
-                                <TextBlock x:Name="ServerStatusText" Text=" Оффлайн" FontSize="11" FontWeight="Medium"
-                                           Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Border>
-                        <!-- Индикатор пинга (§2) -->
-                        <Border Background="{StaticResource GlassInner}" CornerRadius="10"
-                                Padding="10,3" Margin="0,0,8,0">
-                            <TextBlock x:Name="PingText" Text="пинг — мс" FontSize="11" FontWeight="Medium"
-                                       Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
-                        </Border>
+                        <!-- Статус сервера показывается только неоновым бейджем «● ОНЛАЙН · Игроки · Пинг»
+                             в карточке «Сервер и поддержка» (§1); дублирующие пилюли топбара убраны. -->
                         <!-- Переключатель языков RU | EN (§ локализация) -->
                         <Border Background="{StaticResource GlassInner}" CornerRadius="9"
                                 Padding="2" Margin="0,0,8,0">
@@ -854,64 +840,25 @@
                             <TextBlock x:Name="NicknameHint" FontSize="11" Foreground="{StaticResource CrimsonRed}"
                                        Margin="0,4,0,0" Visibility="Collapsed" />
 
-                            <!-- Выбор скинов переехал в галерею (§3): кнопка «🎭 Настроить персонажа»
-                                 под превью открывает оверлей SkinGalleryOverlay. -->
+                            <!-- Выбор скинов и пресеты телосложения/стиля одежды переехали в галерею (§3/§7.2):
+                                 кнопка «🎭 Настроить персонажа» ниже открывает оверлей SkinGalleryOverlay. -->
 
-                            <!-- Пресеты телосложения и стиля одежды (1–5): синхронизируются с сервером
-                                 командами /weight и /style (§7.2); выбор сохраняется в prefs.json -->
-                            <Grid Margin="0,12,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock x:Name="WeightLabel" Text="Телосложение" FontSize="11" FontWeight="Medium"
-                                               Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
-                                    <ComboBox x:Name="WeightBox" Style="{StaticResource DarkCombo}"
-                                              ItemContainerStyle="{StaticResource DarkComboItem}"
-                                              SelectionChanged="WeightBox_SelectionChanged" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock x:Name="StyleLabel" Text="Стиль одежды" FontSize="11" FontWeight="Medium"
-                                               Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
-                                    <ComboBox x:Name="StyleBox" Style="{StaticResource DarkCombo}"
-                                              ItemContainerStyle="{StaticResource DarkComboItem}"
-                                              SelectionChanged="StyleBox_SelectionChanged" />
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Превью скина: квадратный портрет 72×72 (реальное фото из assets/skins_img/<id>.png
-                                 рядом с exe; если файла нет — стилизованный силуэт с иконкой категории),
-                                 неоновая рамка по цвету касты + имя + бейдж минимальной роли -->
-                            <Grid Margin="0,10,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Border x:Name="SkinPortraitBorder" Grid.Column="0" Width="72" Height="72"
-                                        Background="{StaticResource GlassInner}" BorderThickness="2"
-                                        CornerRadius="10" BorderBrush="#00F0FF" ClipToBounds="True">
-                                    <Grid>
-                                        <Image x:Name="SkinPortraitImage" Stretch="UniformToFill"
-                                               Visibility="Collapsed"
-                                               RenderOptions.BitmapScalingMode="HighQuality" />
-                                        <TextBlock x:Name="SkinSilhouetteIcon" Text="👤" FontSize="30"
-                                                   Foreground="#5E587A" HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center" />
-                                    </Grid>
-                                </Border>
-                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock x:Name="SkinPreviewText" FontSize="11.5" FontWeight="Medium"
-                                               Foreground="{StaticResource TextSecondary}"
+                            <!-- Текущий персонаж: имя скина + бейдж минимальной роли (например «Гражданин-81 · [Игрок]») -->
+                            <Border Background="{StaticResource GlassInner}" CornerRadius="8"
+                                    Padding="10,8" Margin="0,10,0,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="SkinPreviewText" FontSize="12" FontWeight="Medium"
+                                               Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis" />
-                                    <Border x:Name="SkinRoleBadge" HorizontalAlignment="Left" Margin="0,6,0,0"
-                                            Background="#3300F0FF" CornerRadius="6" Padding="6,1">
-                                        <TextBlock x:Name="SkinRoleBadgeText" Text="player" FontSize="10"
+                                    <TextBlock Text="·" Foreground="{StaticResource TextMuted}"
+                                               VerticalAlignment="Center" Margin="8,0" />
+                                    <Border x:Name="SkinRoleBadge" Background="#3300F0FF" CornerRadius="6"
+                                            Padding="6,1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SkinRoleBadgeText" Text="[Игрок]" FontSize="10"
                                                    FontWeight="Bold" Foreground="{StaticResource NeonCyan}" />
                                     </Border>
                                 </StackPanel>
-                            </Grid>
+                            </Border>
 
                             <!-- «🎭 Настроить персонажа» — открывает галерею скинов (§3, mod.io-style) -->
                             <Button x:Name="CharacterButton" Content="🎭 Настроить персонажа"
@@ -1023,6 +970,9 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="16" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="14" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="10" />
                                 <ColumnDefinition Width="Auto" />
@@ -1037,9 +987,27 @@
                                          FontSize="11.5" VerticalContentAlignment="Center"
                                          TextChanged="GallerySearchBox_TextChanged" />
                             </Grid>
-                            <TextBlock x:Name="GalleryFoundText" Grid.Column="3" FontSize="11"
+                            <!-- Пресеты телосложения и стиля одежды (1–5) переехали из карточки профиля (§7.2):
+                                 синхронизируются с сервером командами /weight и /style, выбор — в prefs.json -->
+                            <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="WeightLabel" Text="Телосложение" FontSize="10.5" FontWeight="Medium"
+                                           Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
+                                           Margin="0,0,6,0" />
+                                <ComboBox x:Name="WeightBox" Style="{StaticResource DarkCombo}" Width="150"
+                                          ItemContainerStyle="{StaticResource DarkComboItem}"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="WeightBox_SelectionChanged" />
+                                <TextBlock x:Name="StyleLabel" Text="Стиль одежды" FontSize="10.5" FontWeight="Medium"
+                                           Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
+                                           Margin="12,0,6,0" />
+                                <ComboBox x:Name="StyleBox" Style="{StaticResource DarkCombo}" Width="150"
+                                          ItemContainerStyle="{StaticResource DarkComboItem}"
+                                          VerticalAlignment="Center"
+                                          SelectionChanged="StyleBox_SelectionChanged" />
+                            </StackPanel>
+                            <TextBlock x:Name="GalleryFoundText" Grid.Column="6" FontSize="11"
                                        Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
-                            <Button x:Name="GalleryCloseButton" Grid.Column="5" Content="✕"
+                            <Button x:Name="GalleryCloseButton" Grid.Column="8" Content="✕"
                                     Style="{StaticResource TitleBarButton}" Width="26" Height="26"
                                     Click="GalleryCloseButton_Click" ToolTip="Закрыть галерею" />
                         </Grid>
@@ -1058,7 +1026,7 @@
                             </ScrollViewer>
 
                             <Border Grid.Column="2" Background="{StaticResource GlassInner}"
-                                    CornerRadius="10" Padding="8">
+                                    CornerRadius="10" Padding="12,14,12,12">
                                 <Grid>
                                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                                   HorizontalScrollBarVisibility="Disabled">

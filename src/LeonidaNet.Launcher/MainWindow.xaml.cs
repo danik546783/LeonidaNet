@@ -246,21 +246,16 @@ public partial class MainWindow : Window
             var results = await Task.WhenAll(endpoints.Select(ep =>
                 Task.Run(() => RelayProbe.Probe(ep.Host, ep.Port, id))));
 
+            // Дублирующий индикатор «● Онлайн · пинг» из топбара убран — статус сервера
+            // живёт только в неоновом бейдже карточки «Сервер и поддержка» (UpdateOnlineBadge).
             var online = results.Where(r => r.Online).ToList();
             if (online.Count > 0)
             {
-                long bestMs = online.Min(r => r.RoundtripMs);
-                ServerStatusDot.Fill = (Brush)FindResource("NeonMint");
-                ServerStatusText.Text = T("status.online");
-                PingText.Text = F("ping.value", bestMs);
                 _serverOnline = true;
-                _lastPingMs = bestMs;
+                _lastPingMs = online.Min(r => r.RoundtripMs);
             }
             else
             {
-                ServerStatusDot.Fill = (Brush)FindResource("CrimsonRed");
-                ServerStatusText.Text = T("status.offline");
-                PingText.Text = T("ping");
                 _serverOnline = false;
                 _lastPingMs = null;
             }
@@ -331,8 +326,6 @@ public partial class MainWindow : Window
         LangEnButton.Foreground = (Brush)FindResource(_lang == UiLanguage.En ? "NeonCyan" : "TextMuted");
 
         SubtitleText.Text = T("app.subtitle");
-        ServerStatusText.Text = T("status.offline");
-        PingText.Text = T("ping");
 
         // Карточка 1.
         GameFolderTitle.Text = T("card.game_folder");
@@ -366,8 +359,8 @@ public partial class MainWindow : Window
         ProfileCardTitle.Text = T("card.profile");
         NicknameLabel.Text = T("label.nickname");
         CharacterButton.Content = T("btn.character");
-        WeightLabel.Text = T("label.weight");
-        StyleLabel.Text = T("label.style");
+        WeightLabel.Text = T("label.weight.short");
+        StyleLabel.Text = T("label.style.short");
         CreatorBadgeText.Text = T("badge.creator");
 
         // Карточка 4.
@@ -654,13 +647,13 @@ public partial class MainWindow : Window
             Margin = new Thickness(2, 10, 2, 6),
         });
 
+        // «Каста» — тир минимальной роли скина (player/vip/moder/admin/creator).
         Section("gallery.section.caste");
         var castePanel = new WrapPanel();
         foreach (var (key, labelKey) in new (string, string)[]
         {
-            ("all", "skin.filter.all"), ("male", "skin.filter.male"), ("female", "skin.filter.female"),
-            ("gang", "skin.filter.gang"), ("gov", "skin.filter.gov"), ("swat", "skin.tab.swat"),
-            ("vip", "skin.tab.exclusive"),
+            ("all", "skin.filter.all"), ("creator", "skin.caste.creator"), ("admin", "skin.caste.admin"),
+            ("moder", "skin.caste.moder"), ("vip", "skin.caste.vip"), ("player", "skin.caste.player"),
         })
             castePanel.Children.Add(MakeGalleryChip(T(labelKey), $"cast:{key}", _galleryCategory == key));
         GallerySidebar.Children.Add(castePanel);
@@ -678,15 +671,15 @@ public partial class MainWindow : Window
         var tagPanel = new WrapPanel();
         tagPanel.Children.Add(MakeGalleryChip(T("skin.filter.all"), "tag:all", _galleryTag is null));
         foreach (string tag in TopTags(14))
-            tagPanel.Children.Add(MakeGalleryChip(tag, $"tag:{tag}",
+            tagPanel.Children.Add(MakeGalleryChip(TagText(tag), $"tag:{tag}",
                 string.Equals(_galleryTag, tag, StringComparison.OrdinalIgnoreCase)));
         GallerySidebar.Children.Add(tagPanel);
     }
 
-    /// <summary>Самые частые теги каталога (секция «Теги» сайдбара).</summary>
+    /// <summary>Самые частые теги каталога (секция «Теги» сайдбара); сервисные/английские теги отфильтрованы (§3).</summary>
     private IEnumerable<string> TopTags(int limit) => _skins
         .SelectMany(s => s.Tags)
-        .Where(t => !string.IsNullOrWhiteSpace(t))
+        .Where(IsDisplayTag)
         .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
         .OrderByDescending(g => g.Count())
         .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
@@ -703,20 +696,10 @@ public partial class MainWindow : Window
             if (_galleryCategory == "all" && s.Category == SkinCategory.Exclusive && !_isCreator)
                 return false;
 
-            if (_galleryCategory != "all")
-            {
-                string castKey = s.Category switch
-                {
-                    SkinCategory.Male => "male",
-                    SkinCategory.Female => "female",
-                    SkinCategory.Gang => "gang",
-                    SkinCategory.Gov => "gov",
-                    SkinCategory.Swat => "swat",
-                    _ => "vip", // Exclusive
-                };
-                if (castKey != _galleryCategory)
-                    return false;
-            }
+            // «Каста» фильтрует по тиру минимальной роли (player/vip/moder/admin/creator).
+            if (_galleryCategory != "all" &&
+                !string.Equals(s.MinRole, _galleryCategory, StringComparison.OrdinalIgnoreCase))
+                return false;
 
             if (_galleryGender != "all" &&
                 !string.Equals(s.Gender, _galleryGender, StringComparison.OrdinalIgnoreCase))
@@ -814,7 +797,7 @@ public partial class MainWindow : Window
         });
         namePanel.Children.Add(new TextBlock
         {
-            Text = skin.MinRole,
+            Text = RoleBadge(skin.MinRole),
             FontSize = 10,
             Foreground = accent,
             Margin = new Thickness(0, 2, 0, 0),
@@ -822,12 +805,12 @@ public partial class MainWindow : Window
         Grid.SetRow(namePanel, 1);
         grid.Children.Add(namePanel);
 
-        // Теги (до 3 шт.).
+        // Теги (до 3 шт.): только локализуемые теги групп, без сервисных (§3).
         var tagsPanel = new WrapPanel { Margin = new Thickness(10, 4, 10, 8) };
-        foreach (string tag in skin.Tags.Take(3))
+        foreach (string tag in skin.Tags.Where(IsDisplayTag).Take(3))
             tagsPanel.Children.Add(new TextBlock
             {
-                Text = tag,
+                Text = TagText(tag),
                 FontSize = 9.5,
                 Foreground = (Brush)FindResource("TextMuted"),
                 Margin = new Thickness(0, 0, 8, 0),
@@ -874,35 +857,19 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Превью выбранного скина: квадратный портрет 72×72 (реальное фото из
-    /// assets/skins_img/&lt;id&gt;.png рядом с exe; если файла нет — стилизованный силуэт
-    /// с иконкой категории), неоновая рамка по цвету касты + имя + бейдж роли.
-    /// </summary>
+    /// <summary>Плашка текущего персонажа в карточке профиля: имя скина + локализованный бейдж роли.</summary>
     private void UpdateSkinPreview()
     {
         if (_selectedSkinId is not string skinId)
         {
             SkinPreviewText.Text = string.Empty;
             SkinRoleBadgeText.Text = string.Empty;
-            SkinPortraitBorder.BorderBrush = NeonBrush("#00F0FF");
-            SkinSilhouetteIcon.Text = "👤";
-            SkinSilhouetteIcon.Foreground = NeonBrush("#5E587A");
-            LoadSkinPortrait(null);
             return;
         }
 
         SkinCatalogEntry? skin = _skins.FirstOrDefault(s => s.Id == skinId);
         SkinPreviewText.Text = skin?.NameFor(_lang) ?? skinId;
-        SkinRoleBadgeText.Text = skin?.MinRole ?? string.Empty;
-
-        // Неоновая рамка портрета и иконка-силуэт — по цвету касты (категории скина).
-        SkinCategory cat = skin?.Category ?? SkinCategory.Male;
-        SkinPortraitBorder.BorderBrush = CategoryNeon(cat);
-        SkinSilhouetteIcon.Text = CategoryIcon(cat);
-        SkinSilhouetteIcon.Foreground = CategoryNeon(cat);
-
-        LoadSkinPortrait(skin?.PreviewPath);
+        SkinRoleBadgeText.Text = skin is null ? string.Empty : RoleBadge(skin.MinRole);
     }
 
     /// <summary>Неоновый цвет рамки портрета по касты (категории скина) — палитра Dark Neon (DESIGN.md).</summary>
@@ -940,51 +907,41 @@ public partial class MainWindow : Window
         return brush;
     }
 
-    /// <summary>
-    /// Загрузить фото скина (previewPath относительно папки лаунчера, обычно
-    /// assets/skins_img/&lt;id&gt;.png) в портрет 72×72. Нет файла/битый файл →
-    /// стилизованный силуэт с иконкой категории (UI не ломается, пока фотки не отсняты:
-    /// tools/capture_skins.lua + tools/crop_skins.py). Файл читается через MemoryStream —
-    /// BitmapImage не блокирует его на диске (crop_skins.py может перезаписать фото).
-    /// </summary>
-    private void LoadSkinPortrait(string? previewPath)
+    /// <summary>Бейдж минимальной роли: локализованное имя в скобках («[Игрок]», «[Модер]» и т.д.).</summary>
+    private string RoleBadge(string? minRole) => minRole switch
     {
-        SkinPortraitImage.Source = null;
-        SkinPortraitImage.Visibility = Visibility.Collapsed;
-        SkinSilhouetteIcon.Visibility = Visibility.Visible;
-        if (string.IsNullOrWhiteSpace(previewPath))
-            return;
+        SkinRoles.Player => $"[{T("skin.caste.player")}]",
+        SkinRoles.Vip => $"[{T("skin.caste.vip")}]",
+        SkinRoles.Moder => $"[{T("skin.caste.moder")}]",
+        SkinRoles.Admin => $"[{T("skin.caste.admin")}]",
+        SkinRoles.Creator => $"[{T("skin.caste.creator")}]",
+        _ => $"[{minRole}]",
+    };
 
-        try
-        {
-            string full = Path.IsPathRooted(previewPath)
-                ? previewPath
-                : Path.Combine(AppContext.BaseDirectory, previewPath);
-            if (!File.Exists(full))
-                return; // фотка ещё не отснята — остаётся силуэт.
+    /// <summary>Сервисные теги каталога (пол, роль, английские группы) — не показываются в UI (§3).</summary>
+    private static readonly HashSet<string> ServiceTags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "player", "vip", "moder", "admin", "creator",
+        "male", "female", "civilian", "civilians", "gangs", "government", "swat", "exclusive",
+    };
 
-            using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var ms = new MemoryStream();
-            fs.CopyTo(ms);
-            ms.Position = 0;
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.StreamSource = ms;
-            bmp.EndInit();
-            bmp.Freeze();
+    private static bool IsDisplayTag(string tag) =>
+        !string.IsNullOrWhiteSpace(tag) && !ServiceTags.Contains(tag);
 
-            // Скругление портрета: внутренняя область 72 − 2×2 (рамка) = 68 px, радиус 8 px.
-            SkinPortraitImage.Clip = new RectangleGeometry(new Rect(0, 0, 68, 68), 8, 8);
-            SkinPortraitImage.Source = bmp;
-            SkinSilhouetteIcon.Visibility = Visibility.Collapsed;
-            SkinPortraitImage.Visibility = Visibility.Visible;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // Битый/недоступный файл — не роняем UI, оставляем силуэт.
-        }
-    }
+    /// <summary>Ключ локализации для русскоязычного тега группы каталога.</summary>
+    private static readonly Dictionary<string, string> TagTextKeys = new(StringComparer.Ordinal)
+    {
+        ["Гражданские"] = "tag.civilian",
+        ["Гражданки"] = "tag.civilians",
+        ["Банды"] = "tag.gangs",
+        ["Гос. структура"] = "tag.gov",
+        ["Спецназ"] = "tag.swat",
+        ["Эксклюзив"] = "tag.exclusive",
+    };
+
+    /// <summary>Локализованная подпись тега (RU — как в каталоге, EN — перевод).</summary>
+    private string TagText(string tag) =>
+        TagTextKeys.TryGetValue(tag, out string? key) ? T(key) : tag;
 
     private void UpdateStatusPills()
     {
