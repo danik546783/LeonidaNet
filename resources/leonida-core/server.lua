@@ -42,6 +42,7 @@ local NS_DUELS     = "leonida_duels"      -- duel_id -> {from, to, amount, ...} 
 local NS_GARAGE    = "leonida_garages"    -- uid -> {slot1, slot2} модель последнего авто
 local NS_DAILY     = "leonida_daily"      -- uid -> {last_day, streak} ежедневная серия
 local NS_ACH       = "leonida_ach"        -- uid -> {stat1.., claimed1..} достижения
+local NS_ACHEV     = "leonida_ach_events" -- "list" -> сигналы победителей ивентов от leonida-events
 
 -- ------------------------------ Роли и доступ (§4.1) ------------------------
 local ROLE_LEVELS = { player = 0, vip = 1, moder = 2, admin = 3, creator = 4 }
@@ -370,6 +371,7 @@ local function resolve_duel_amount(v)
 end
 
 -- Award the loser's bank (minus 5% fee) to the winner. Both balances saved.
+-- Returns the net amount awarded (для учёта достижения «Миллионер» / earned).
 local function pay_duel_winner(winner_id, amount, duel)
     local fee = math.floor(amount * DUEL_FEE_PCT / 100)
     local net = amount - fee
@@ -378,6 +380,7 @@ local function pay_duel_winner(winner_id, amount, duel)
     players.notify(winner_id, "Дуэль — победа!",
         "Вы выиграли $" .. net .. " (комиссия сервера $" .. fee .. ").")
     players.chat(winner_id, "[duel] Победитель: банк $" .. net .. " (комиссия $" .. fee .. ")")
+    return net
 end
 
 -- Achievements: increment stat counter and auto-claim reward when threshold reached.
@@ -388,7 +391,8 @@ local function check_achievements(uid, stat_key, delta)
     local awarded = {}
     for _, ach in ipairs(ACHIEVEMENTS) do
         if not rec["claimed_" .. ach.id] and ach.target == stat_key then
-            if (rec[stat_key] or 0) >= ach.need then
+            local need = ach.need or 1 -- cond-достижения: need=nil => порог 1
+            if (rec[stat_key] or 0) >= need then
                 rec["claimed_" .. ach.id] = true
                 awarded[#awarded + 1] = ach
             end
@@ -396,6 +400,33 @@ local function check_achievements(uid, stat_key, delta)
     end
     db.set(NS_ACH, uid, rec)
     return awarded
+end
+
+-- Set an absolute stat value (e.g. streak, hours) and check thresholds.
+local function set_ach_stat(uid, key, value)
+    local rec = db.get(NS_ACH, uid) or {}
+    rec[key] = value
+    db.set(NS_ACH, uid, rec)
+    local awarded = {}
+    for _, ach in ipairs(ACHIEVEMENTS) do
+        if not rec["claimed_" .. ach.id] and ach.target == key then
+            local need = ach.need or 1
+            if (rec[key] or 0) >= need then
+                rec["claimed_" .. ach.id] = true
+                awarded[#awarded + 1] = ach
+            end
+        end
+    end
+    db.set(NS_ACH, uid, rec)
+    return awarded
+end
+
+-- Pay awarded achievements to a player and notify.
+local function award_achievements(pid, awarded)
+    for _, ach in ipairs(awarded or {}) do
+        players.give_money(pid, ach.reward)
+        players.notify(pid, "Достижение!", ach.name .. ": $" .. ach.reward)
+    end
 end
 
 -- Daily streak: returns reward amount (or nil if already claimed today).
@@ -421,14 +452,9 @@ local function grant_daily_bonus(player_id, uid, role)
     save_balance(player_id)
     players.notify(player_id, "Ежедневный бонус!",
         "День " .. streak .. ": $" .. amount .. (mult > 1 and " (VIP x2)" or ""))
-    -- streak achievement
-    if streak >= 7 then
-        local awarded = check_achievements(uid, "streak", 0) -- just check, don't increment
-        for _, ach in ipairs(awarded) do
-            players.give_money(player_id, ach.reward)
-            players.notify(player_id, "Достижение!", ach.name .. ": $" .. ach.reward)
-        end
-    end
+    -- streak achievement (streak — абсолютное значение из rec.streak)
+    local awarded = set_ach_stat(uid, "streak", streak)
+    award_achievements(player_id, awarded)
     return amount
 end
 
@@ -469,6 +495,67 @@ local function find_online_by_uid(uid)
         end
     end
     return nil
+end
+
+-- Разрешение проигрыша в дуэли (смерть или выход проигравшего). Победитель получает
+-- банк минус комиссия 5% и начисляет себе достижения wins / first_blood / earned.
+-- Возвращает true если дуэль была разрешена.
+local function resolve_duel_defeat(loser_id)
+    for did, duel in pairs(duels) do
+        if duel.accepted then
+            local winner_id, winner_name
+            if loser_id == duel.from then
+                winner_id, winner_name = duel.to, duel.to_name
+            elseif loser_id == duel.to then
+                winner_id, winner_name = duel.from, duel.from_name
+            end
+            if winner_id then
+                duels[did] = nil
+                local net = pay_duel_winner(winner_id, duel.amount * 2, duel)
+                local wrec = online[winner_id]
+                local wuid = wrec and wrec.uid
+                if wuid then
+                    award_achievements(winner_id, check_achievements(wuid, "wins", 1))
+                    award_achievements(winner_id, check_achievements(wuid, "first_blood", 1))
+                    award_achievements(winner_id, check_achievements(wuid, "earned", net))
+                end
+                players.broadcast(string.format(
+                    "[duel] Дуэль #%d: победитель %s (банк $%d, комиссия 5%%).",
+                    did, tostring(winner_name), duel.amount * 2))
+                server.log(string.format("[duel] #%d winner=%s (%s)", did,
+                    tostring(winner_id), tostring(winner_name)))
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Обработка очереди сигналов «победитель ивента» от ресурса leonida-events
+-- (KV leonida_ach_events.list). Для каждого онлайн-игрока начисляем достижение
+-- «Победитель ивента» (разовая выплата) + учётом earned. Оффлайн — пропускаем.
+local function process_event_winner_queue()
+    local q = db.get(NS_ACHEV, "list")
+    if type(q) ~= "table" or #q == 0 then
+        return 0
+    end
+    db.set(NS_ACHEV, "list", {}) -- consume до выполнения (без дублей)
+    local done = 0
+    for _, entry in ipairs(q) do
+        local uid = entry and entry.uid
+        local p = uid and find_online_by_uid(uid)
+        if p then
+            award_achievements(p.id, check_achievements(uid, "event_winner", 1))
+            if type(entry.amount) == "number" and entry.amount > 0 then
+                award_achievements(p.id, check_achievements(uid, "earned", entry.amount))
+            end
+            done = done + 1
+        end
+    end
+    if done > 0 then
+        server.log("[ach] ивент-достижений выдано: " .. tostring(done))
+    end
+    return done
 end
 
 local function cast_vote(player, approve)
@@ -712,23 +799,16 @@ local function handle_player_leave(player, _reason)
     if rec then
         persist_playtime(rec)
         db.set(NS_LASTSEEN, player.uid, os.time())
+        -- Достижение «Ветеран 10 часов»: суммарный онлайн -> стат «hours».
+        local total = db.get(NS_PLAYTIME, player.uid) or 0
+        award_achievements(player.id,
+            set_ach_stat(player.uid, "hours", math.floor(total / 3600)))
     end
     online[player.id] = nil
     chat_cd[player.id] = nil -- антифлуд-состояние чистим при выходе
-    -- Дуэли: если игрок вышел — проигравший, победитель получает банк.
-    for did, duel in pairs(duels) do
-        if duel.accepted then
-            if duel.from == player.id then
-                -- инициатор вышел — проигравший
-                duels[did] = nil
-                pay_duel_winner(duel.to, duel.amount * 2, duel)
-            elseif duel.to == player.id then
-                -- цель вышла — проигравший
-                duels[did] = nil
-                pay_duel_winner(duel.from, duel.amount * 2, duel)
-            end
-        end
-    end
+    -- Дуэли: если игрок вышел — он проигравший; победитель получает банк минус
+    -- комиссия 5% (достижения wins/first_blood/earned — внутри resolve_duel_defeat).
+    resolve_duel_defeat(player.id)
     service_broadcast(player.name .. " вышел с сервера.")
     server.log("Leave: " .. player.name .. " (" .. tostring(player.uid) .. ")")
 end
@@ -777,6 +857,13 @@ local function handle_chat_message(player, text)
     return true
 end
 
+-- playerDeath: смерть игрока в активной дуэли => проигравший проиграл; победитель
+-- получает банк минус комиссия 5% и достижения (общий обработчик resolve_duel_defeat,
+-- тот же, что и при выходе проигравшего — без дублирования логики).
+local function handle_player_death(player, _killer_id)
+    resolve_duel_defeat(player.id)
+end
+
 local function handle_tick(dt_ms)
     local dt = tonumber(dt_ms) or 0
     local all = players.all()
@@ -790,6 +877,8 @@ local function handle_tick(dt_ms)
     end
     -- Очередь админ-команд (VPS API) — выполняем каждый тик.
     process_admin_queue()
+    -- Очередь победителей ивентов (leonida-events -> KV leonida_ach_events).
+    process_event_winner_queue()
     -- Экспорт онлайна для VPS API (HTTP /status + /admin/players): раз в 5 с.
     online_accum = online_accum + dt
     if online_accum >= ONLINE_EXPORT_MS then
@@ -1002,18 +1091,14 @@ commands_table.car = function(player, args)
         if rec then
             rec.car_active = true
             rec.last_car_model = model   -- для /savecar
-            rec.cars_count = (rec.cars_count or 0) + 1
-        end
-        -- Достижение «Коллекционер авто» (5 разных заспавненных машин)
-        if rec and rec.cars_count >= 5 then
-            local awarded = check_achievements(player.uid, "cars", 0)
-            for _, ach in ipairs(awarded) do
-                players.give_money(player.id, ach.reward)
-                players.notify(player.id, "Достижение!", ach.name .. ": $" .. ach.reward)
-            end
         end
     end
     players.notify(player.id, "Транспорт", "Заспавнено: " .. tostring(model))
+    -- Достижение «Коллекционер авто» (5 заспавненных машин; cars — счётчик спавнов)
+    if lvl < role_level("admin") and rec then
+        local awarded = check_achievements(player.uid, "cars", 1)
+        award_achievements(player.id, awarded)
+    end
 end
 
 -- /tp_hub — телепорт к дому Джейсона (§6.1 п.3)
@@ -1183,8 +1268,16 @@ commands_table.accept_duel = function(player, args)
         player.name .. " принял ваш вызов. Банк $" .. duel.bank .. ".")
     local rec_self = online[player.id]
     local rec_other = online[duel.from]
-    if rec_self then rec_self.duels_count = (rec_self.duels_count or 0) + 1 end
-    if rec_other then rec_other.duels_count = (rec_other.duels_count or 0) + 1 end
+    local uid_self = rec_self and rec_self.uid
+    local uid_other = rec_other and rec_other.uid
+    if uid_self then
+        local aw_self = check_achievements(uid_self, "duels", 1)
+        award_achievements(player.id, aw_self)
+    end
+    if uid_other then
+        local aw_other = check_achievements(uid_other, "duels", 1)
+        award_achievements(duel.from, aw_other)
+    end
 end
 
 reg("duel_cancel", "Отменить свой вызов на дуэль: /duel_cancel")
@@ -1259,7 +1352,8 @@ commands_table.achievements = function(player, _args)
     for _, ach in ipairs(ACHIEVEMENTS) do
         local claimed = rec["claimed_" .. ach.id]
         local stat_val = rec[ach.target] or 0
-        local status = claimed and "[X]" or ("[ ] " .. stat_val .. "/" .. ach.need)
+        local need = ach.need or 1
+        local status = claimed and "[X]" or ("[ ] " .. stat_val .. "/" .. need)
         lines[#lines + 1] = status .. " " .. ach.name .. " ($" .. ach.reward .. ")"
     end
     players.chat(player.id, table.concat(lines, "\n"))
@@ -1669,6 +1763,9 @@ commands_table.testall = function(player, _args)
         { "duel_amount_ok", resolve_duel_amount(100) == 100 },
         { "duel_amount_over_bad", resolve_duel_amount(MAX_AMOUNT + 1) == nil },
         { "duel_amount_zero_bad", resolve_duel_amount(0) == nil },
+        { "msk_offset_3h", MSK_OFFSET_SECS == 3 * 3600 },
+        { "duel_defeat_fn", type(resolve_duel_defeat) == "function" },
+        { "event_queue_fn", type(process_event_winner_queue) == "function" },
     }
     local pass, fails = 0, {}
     for _, c in ipairs(checks) do
@@ -1705,6 +1802,7 @@ local Core = {
         nickbind = NS_NICKBIND, adminq = NS_ADMINQ, votecd = NS_VOTECD,
         online = NS_ONLINE, hwprofile = NS_HWPFILE,
         duels = NS_DUELS, garage = NS_GARAGE, daily = NS_DAILY, ach = NS_ACH,
+        achev = NS_ACHEV,
     },
     start_cash = START_CASH,
     -- защита сумм и антифлуд чата
@@ -1743,6 +1841,10 @@ local Core = {
     afk_secs = AFK_SECS,
     resolve_duel_amount = resolve_duel_amount,
     check_achievements = check_achievements,
+    set_ach_stat = set_ach_stat,
+    award_achievements = award_achievements,
+    resolve_duel_defeat = resolve_duel_defeat,
+    process_event_winner_queue = process_event_winner_queue,
     grant_daily_bonus = grant_daily_bonus,
     should_afk_kick = should_afk_kick,
     pay_duel_winner = pay_duel_winner,
@@ -1771,6 +1873,7 @@ local Core = {
     on_player_leave = handle_player_leave,
     on_player_move = handle_player_move,
     on_chat_message = handle_chat_message,
+    on_player_death = handle_player_death,
     on_tick = handle_tick,
     -- команды (прямой вызов fn(player, args) в тестах)
     commands = commands_table,
@@ -1791,26 +1894,7 @@ on("playerJoin", handle_player_join)
 on("playerLeave", handle_player_leave)
 on("playerMove", handle_player_move)
 on("chatMessage", handle_chat_message)
-on("playerDeath", function(player, killer_id)
-    -- Дуэли: смерть проигравшего -> победитель получает банк минус комиссия.
-    for did, duel in pairs(duels) do
-        if duel.accepted then
-            if player.id == duel.from then
-                duels[did] = nil
-                pay_duel_winner(duel.to, duel.bank, duel)
-                players.broadcast(string.format(
-                    "[duel] %s проиграл дуэлу #%d. Победитель: %s (банк $%d).",
-                    player.name, did, duel.to_name, duel.bank))
-            elseif player.id == duel.to then
-                duels[did] = nil
-                pay_duel_winner(duel.from, duel.bank, duel)
-                players.broadcast(string.format(
-                    "[duel] %s проиграл дуэлу #%d. Победитель: %s (банк $%d).",
-                    player.name, did, duel.from_name, duel.bank))
-            end
-        end
-    end
-end)
+on("playerDeath", handle_player_death)
 on("tick", handle_tick)
 
 local cmd_count = 0

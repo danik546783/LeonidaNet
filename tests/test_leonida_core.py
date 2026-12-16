@@ -298,7 +298,8 @@ def test_resource_toml_manifest():
 def test_production_wiring_registers_events_and_commands():
     env = Env(test_mode=False)
     stub = env.stub()
-    for event in ("playerJoin", "playerLeave", "playerMove", "chatMessage", "tick"):
+    for event in ("playerJoin", "playerLeave", "playerMove", "chatMessage",
+                  "playerDeath", "tick"):
         assert stub.events[event] is not None, f"событие {event} не зарегистрировано"
     registered = set(_lua_entries(stub.cmd_names))
     expected_cmds = {
@@ -306,6 +307,7 @@ def test_production_wiring_registers_events_and_commands():
         "money", "tp", "spectate", "warn", "kick", "mute", "freeze", "ban",
         "weather", "time", "givecash", "setrole", "vanish", "streammode",
         "votekick", "yes", "no", "testall",
+        "duel", "accept_duel", "duel_cancel", "savecar", "mycar", "achievements",
     }
     assert expected_cmds <= registered
     # usage-строки у всех ожидаемых команд непустые
@@ -1060,4 +1062,202 @@ def test_testall_selfcheck_passes(env):
     text = [t for _, t in env.chats(pid=1)][-1]
     assert "[testall]" in text
     assert "Провал" not in text  # все проверки ядра зелёные
-    assert "41/41" in text
+    assert "44/44" in text
+
+# ---------------------------------------------------------------------------
+# Модуль 2: дуэли / гараж / daily streak / достижения / АФК-кик
+# ---------------------------------------------------------------------------
+
+def _duel_ids(env):
+    """Список id активных дуэлей (через Lua-итератор pairs)."""
+    g = env.lua.globals()
+    g["_CORE"] = env.core
+    env.lua.execute(
+        "local ids = {} for k in pairs(_CORE.get_duels()) do ids[#ids + 1] = k end"
+        " _DUEL_IDS = ids")
+    return _lua_entries(env.lua.eval("_DUEL_IDS"))
+
+
+def _msk_day(offset_days=0):
+    """Индекс календарных суток по МСК (UTC+3), как в grant_daily_bonus."""
+    return int((time.time() + 3 * 3600) // 86400) + offset_days
+
+
+def test_duel_flow_accept_and_leave_win(env):
+    """Полный цикл: вызов -> принятие (ставка+first_duel) -> выход проигравшего."""
+    p1 = env.join(1, "u-1", "Jason_V")
+    p2 = env.join(2, "u-2", "Tommy_C")
+    env.lua.eval('players.set_money(1, 10000, 0)')
+    env.lua.eval('players.set_money(2, 10000, 0)')
+    env.cmd("duel", p1, ["2", "1000"])
+    assert _duel_ids(env) == [1]
+    env.cmd("accept_duel", p2, ["1"])
+    # Ставка списана у обоих + достижение first_duel ($5,000) каждому
+    assert env.lua.eval('players.get_money(1)')[0] == 10000 - 1000 + 5000
+    assert env.lua.eval('players.get_money(2)')[0] == 10000 - 1000 + 5000
+    ach1 = env.db_get(env.core.namespaces["ach"], "u-1")
+    assert ach1["duels"] == 1 and ach1["claimed_first_duel"] is True
+    # p2 выходит => проигравший; p1 получает банк 2000 - 5% (100) = 1900
+    p2lua = env.lua.globals()["players"].get(2)
+    env.core.on_player_leave(p2lua, "quit")
+    assert env.lua.eval('players.get_money(1)')[0] == 14000 + 1900 + 2500  # банк-комиссия + first_blood ($2,500)
+    ach1 = env.db_get(env.core.namespaces["ach"], "u-1")
+    assert ach1["wins"] == 1 and ach1["first_blood"] == 1
+    assert ach1["earned"] == 1900
+    assert _duel_ids(env) == []
+
+
+def test_duel_double_accept_rejected(env):
+    """Второе принятие той же дуэли отклоняется, деньги не списываются."""
+    p1 = env.join(1, "u-1", "Jason_V")
+    p2 = env.join(2, "u-2", "Tommy_C")
+    env.lua.eval('players.set_money(1, 10000, 0)')
+    env.lua.eval('players.set_money(2, 10000, 0)')
+    env.cmd("duel", p1, ["2", "500"])
+    env.cmd("accept_duel", p2, ["1"])
+    cash_before = env.lua.eval('players.get_money(2)')[0]
+    env.cmd("accept_duel", p2, ["1"])
+    assert env.lua.eval('players.get_money(2)')[0] == cash_before
+    assert any("уже принята" in t for _, t in env.chats(pid=2))
+
+
+def test_duel_expired_and_wrong_target(env):
+    """Чужой игрок не принимает чужой вызов; истёкшая дуэль удаляется тиком."""
+    p1 = env.join(1, "u-1", "Jason_V")
+    p2 = env.join(2, "u-2", "Tommy_C")
+    env.lua.eval('players.set_money(1, 10000, 0)')
+    env.cmd("duel", p1, ["2", "500"])
+    g = env.lua.globals()
+    g["_CORE"] = env.core
+    env.lua.execute(
+        "for k, v in pairs(_CORE.get_duels()) do v.expires_at = os.time() - 1 end")
+    env.cmd("accept_duel", p1, ["1"])  # p1 — инициатор, не цель
+    assert any("не ваш вызов" in t for _, t in env.chats(pid=1))
+    env.core.on_tick(1000)
+    assert _duel_ids(env) == []
+    env.cmd("accept_duel", p2, ["1"])
+    assert any("не найдена" in t for _, t in env.chats(pid=2))
+
+
+def test_duel_amount_bounds_and_self(env):
+    """Нулевые/отрицательные/переполненные ставки и самовызов отклоняются."""
+    p1 = env.join(1, "u-1", "Jason_V")
+    env.join(2, "u-2", "Tommy_C")
+    env.lua.eval('players.set_money(1, 10000, 0)')
+    env.cmd("duel", p1, ["2", "0"])
+    env.cmd("duel", p1, ["2", "-5"])
+    env.cmd("duel", p1, ["2", "1e309"])
+    chats = [t for _, t in env.chats(pid=1)]
+    assert sum(1 for t in chats if "Ставка" in t) == 3
+    env.cmd("duel", p1, ["1", "100"])
+    assert any("самого себя" in t for _, t in env.chats(pid=1))
+    env.lua.eval('players.set_money(1, 50, 0)')
+    env.cmd("duel", p1, ["2", "500"])
+    assert any("Недостаточно средств" in t for _, t in env.chats(pid=1))
+
+
+def test_player_death_resolves_duel(env):
+    """Смерть проигравшего в дуэли — тот же исход, что и выход (банк-комиссия)."""
+    p1 = env.join(1, "u-1", "Jason_V")
+    p2 = env.join(2, "u-2", "Tommy_C")
+    env.lua.eval('players.set_money(1, 10000, 0)')
+    env.lua.eval('players.set_money(2, 10000, 0)')
+    env.cmd("duel", p1, ["2", "1000"])
+    env.cmd("accept_duel", p2, ["1"])
+    p2lua = env.lua.globals()["players"].get(2)
+    env.core.on_player_death(p2lua, 0)
+    assert env.lua.eval('players.get_money(1)')[0] == 14000 + 1900 + 2500  # банк-комиссия + first_blood
+    assert _duel_ids(env) == []
+    # Повторная смерть без активной дуэли — без изменений баланса
+    env.core.on_player_death(p2lua, 0)
+    assert env.lua.eval('players.get_money(1)')[0] == 18400  # 14000 + 1900 + 2500 (first_blood)
+
+
+def test_garage_save_and_summon_with_cooldown(env):
+    """/savecar сохраняет модель /car; /mycar вызывает с кулдауном 180 с."""
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("car", p, [])
+    model = env.spawns()[0][1]
+    env.cmd("savecar", p, ["1"])
+    garage = env.db_get(env.core.namespaces["garage"], "u-1")
+    assert garage["slot1"] == model
+    env.cmd("savecar", p, ["3"])
+    assert any("Usage" in t for _, t in env.chats(pid=1))
+    env.cmd("mycar", p, ["2"])
+    assert any("пуст" in t for _, t in env.chats(pid=1))
+    env.cmd("mycar", p, ["1"])
+    assert len(env.spawns()) == 2
+    env.cmd("mycar", p, ["1"])  # кулдаун — повторный вызов блокируется
+    assert len(env.spawns()) == 2
+    assert any("Кулдаун /mycar" in t for _, t in env.chats(pid=1))
+
+
+def test_daily_bonus_grant_repeat_and_vip(env):
+    """День 1 $2,500; повтор в тот же день — nil; день 2 — $5,000; VIP день 7 x2."""
+    env.join(1, "u-1", "Jason_V")
+    g = env.lua.globals()
+    g["_FN"] = env.core.grant_daily_bonus
+    ns = env.core.namespaces
+    assert env.lua.eval('_FN(1, "u-9", "player")') == 2500
+    assert env.lua.eval('_FN(1, "u-9", "player")') is None  # повтор — отклонён
+    env.db_set(ns["daily"], "u-9", {"last_day": _msk_day(-1), "streak": 1})
+    assert env.lua.eval('_FN(1, "u-9", "player")') == 5000
+    # VIP, серия 6 -> день 7: $25,000 x2 = $50,000 + достижение daily_7
+    env.db_set(ns["daily"], "u-10", {"last_day": _msk_day(-1), "streak": 6})
+    assert env.lua.eval('_FN(2, "u-10", "vip")') == 50000
+    ach = env.db_get(ns["ach"], "u-10")
+    assert ach["streak"] == 7 and ach["claimed_daily_7"] is True
+
+
+def test_achievements_command_shows_progress(env):
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("achievements", p, [])
+    text = [t for _, t in env.chats(pid=1)][-1]
+    assert "[achievements]" in text
+    assert "Первая дуэль" in text and "$5000" in text
+    assert "0/1" in text  # прогресс по незачисленному достижению
+    assert "Ветеран 10 часов" in text and "$50000" in text
+
+
+def test_afk_kick_rules(env):
+    """АФК-кик: только при >=20 онлайн, простой >15 мин, иммунитет moder+."""
+    core = env.core
+    old = int(time.time()) - 1000
+    idle = env.lua.table_from({"role": "player", "last_move": old,
+                               "joined_at": old})
+    assert core.should_afk_kick(idle, 20) is True
+    assert core.should_afk_kick(idle, 19) is False  # мало онлайна — не кикаем
+    staff = env.lua.table_from({"role": "admin", "last_move": old})
+    assert core.should_afk_kick(staff, 25) is False  # иммунитет модерации
+    fresh = env.lua.table_from({"role": "player", "last_move": int(time.time())})
+    assert core.should_afk_kick(fresh, 25) is False
+    assert core.should_afk_kick(None, 25) is False
+
+
+def test_event_winner_queue_grants_achievement(env):
+    """Очередь leonida_ach_events: выдача event_winner и опустошение очереди."""
+    env.join(1, "u-1", "Jason_V", is_new=True)
+    ns = env.core.namespaces
+    env.db_set(ns["achev"], "list", [{"uid": "u-1", "amount": 1000}])
+    g = env.lua.globals()
+    g["_FN"] = env.core.process_event_winner_queue
+    assert env.lua.eval("_FN()") == 1
+    ach = env.db_get(ns["ach"], "u-1")
+    assert ach["event_winner"] == 1 and ach["claimed_event_winner"] is True
+    # 5000 (старт) + 2500 (daily) + 25000 (event_winner) = 32500
+    assert env.lua.eval('players.get_money(1)')[0] == 32500
+    assert env.lua.eval("_FN()") == 0  # очередь опустошена
+
+
+def test_veteran_hours_achievement_on_leave(env):
+    """10+ часов суммарного онлайна -> достижение «Ветеран 10 часов» ($50,000)."""
+    env.join(1, "u-1", "Jason_V", is_new=True)
+    rec = env.online_rec(1)
+    rec["base_play"] = 10 * 3600 + 60
+    p1 = env.lua.globals()["players"].get(1)
+    env.core.on_player_leave(p1, "quit")
+    ach = env.db_get(env.core.namespaces["ach"], "u-1")
+    assert ach["hours"] == 10
+    assert ach["claimed_veteran_10h"] is True
+    # 5000 (старт) + 2500 (daily) + 50000 (награда) = 57500
+    assert env.lua.eval('players.get_money(1)')[0] == 57500
