@@ -1507,3 +1507,104 @@ def test_veteran_hours_achievement_on_leave(env):
     assert ach["claimed_veteran_10h"] is True
     # 5000 (старт) + 2500 (daily) + 50000 (награда) = 57500
     assert env.lua.eval('players.get_money(1)')[0] == 57500
+
+
+# ---------------------------------------------------------------------------
+# Этап 2: экономика и граничные случаи (отрицательные числа, пустые аргументы,
+# выход игрока) — /duel, /savecar, /mycar, Daily Streak, 8 достижений.
+# ---------------------------------------------------------------------------
+
+def test_duel_edge_args_safe(env):
+    """/duel: пустые аргументы, цель без ставки, отрицательная/нечисловая ставка.
+
+    Все варианты безопасны: Usage/«Ставка», дуэль не создаётся, деньги не списаны.
+    """
+    p1 = env.join(1, "u-1", "Jason_V")
+    env.join(2, "u-2", "Tommy_C")
+    env.lua.eval('players.set_money(1, 10000, 0)')
+    env.cmd("duel", p1, [])            # пустые аргументы -> Usage
+    env.cmd("duel", p1, ["2"])         # цель без ставки -> «Ставка»
+    env.cmd("duel", p1, ["2", "-500"]) # отрицательная ставка -> «Ставка»
+    env.cmd("duel", p1, ["2", "abc"])  # не-числовая ставка -> «Ставка»
+    assert _duel_ids(env) == []        # ни одна дуэль не создана
+    chats = [t for _, t in env.chats(pid=1)]
+    assert sum(1 for t in chats if "Usage" in t) == 1
+    assert sum(1 for t in chats if "Ставка" in t) == 3
+    # вызов не списывает ставку — баланс не изменился
+    assert env.lua.eval('players.get_money(1)')[0] == 10000
+
+
+def test_duel_challenger_leave_before_accept(env):
+    """Инициатор выходит до принятия: денег не списано, выплат нет, дуэль истечкает."""
+    env.lua_core()
+    p1 = env.join(1, "u-1", "Jason_V")
+    env.join(2, "u-2", "Tommy_C")
+    env.lua.eval('players.set_money(1, 10000, 0)')
+    env.lua.eval('players.set_money(2, 10000, 0)')
+    env.cmd("duel", p1, ["2", "500"])
+    assert _duel_ids(env) == [1]
+    # инициатор выходит — дуэль НЕ принята, resolve_duel_defeat её пропускает
+    p1lua = env.lua.globals()["players"].get(1)
+    env.core.on_player_leave(p1lua, "quit")
+    # никто ничего не получил (ставка не списывалась, выплаты не было)
+    assert env.lua.eval('players.get_money(2)')[0] == 10000
+    assert _duel_ids(env) == [1]  # всё ещё в таблице (не принята)
+    # принудительное истечение -> тикочистка
+    env.lua.execute(
+        "for k, v in pairs(_CORE.get_duels()) do v.expires_at = os.time() - 1 end")
+    env.core.on_tick(1000)
+    assert _duel_ids(env) == []
+
+
+def test_garage_edge_args_safe(env):
+    """/savecar и /mycar: пустой, отрицательный, не-числовой слот -> Usage, без краша."""
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("savecar", p, [])       # пустой слот
+    env.cmd("mycar", p, [])         # пустой слот
+    env.cmd("savecar", p, ["-1"])   # отрицательный
+    env.cmd("mycar", p, ["-2"])     # отрицательный
+    env.cmd("savecar", p, ["abc"])  # не-числовой
+    env.cmd("mycar", p, ["xyz"])    # не-числовой
+    chats = [t for _, t in env.chats(pid=1)]
+    assert sum(1 for t in chats if "Usage: /savecar" in t) == 3
+    assert sum(1 for t in chats if "Usage: /mycar" in t) == 3
+    # гараж не записивался (невалидные слоты отброшены до db.set)
+    assert env.db_get(env.core.namespaces["garage"], "u-1") is None
+
+
+def test_daily_streak_gap_and_consecutive(env):
+    """Daily Streak (сброс 00:00 МСК): подряд +1 день, разрыв >=2 дней -> день 1."""
+    env.join(1, "u-1", "Jason_V")
+    ns = env.core.namespaces
+    g = env.lua.globals()
+    g["_FN"] = env.core.grant_daily_bonus
+    # подряд: вчера streak=3 -> сегодня день 4 = DAILY_REWARDS[4] = $10000
+    env.db_set(ns["daily"], "u-c", {"last_day": _msk_day(-1), "streak": 3})
+    assert env.lua.eval('_FN(1, "u-c", "player")') == 10000
+    # разрыв 3 дня: streak=5 сбрасывается к дню 1 = $2500
+    env.db_set(ns["daily"], "u-g", {"last_day": _msk_day(-3), "streak": 5})
+    assert env.lua.eval('_FN(1, "u-g", "player")') == 2500
+    # впервые (last_day=nil) -> день 1 = $2500
+    assert env.lua.eval('_FN(1, "u-n", "player")') == 2500
+
+
+def test_achievements_count_and_safe_values(env):
+    """Ровно 8 достижений; отрицательный/нулевой прирост не срабатывает и не падает."""
+    env.lua_core()
+    # ровно 8 достижений в реестре
+    assert env.lua.eval("#_CORE.achievements") == 8
+    g = env.lua.globals()
+    g["_FN"] = env.core.check_achievements
+    # отрицательный прирост duels=-5: first_duel (need=1) не срабатывает
+    env.lua.execute('_AW = #_CORE.check_achievements("u-neg", "duels", -5)')
+    assert env.lua.eval("_AW") == 0
+    # нулевой прирост тоже не срабатывает
+    env.lua.execute('_AW = #_CORE.check_achievements("u-zero", "duels", 0)')
+    assert env.lua.eval("_AW") == 0
+    # положительный прирост duels=1 срабатывает (first_duel)
+    env.lua.execute('_AW = #_CORE.check_achievements("u-pos", "duels", 1)')
+    assert env.lua.eval("_AW") == 1
+    # set_ach_stat с отрицательным значением безопасен (порог не достигнут)
+    g["_SET"] = env.core.set_ach_stat
+    env.lua.execute('_AW = #_CORE.set_ach_stat("u-setneg", "hours", -10)')
+    assert env.lua.eval("_AW") == 0
