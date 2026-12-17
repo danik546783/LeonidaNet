@@ -158,6 +158,7 @@ public static class UiText
         // ── Карточка 3: профиль ──
         ["card.profile"] = ("ПРОФИЛЬ ИГРОКА", "PLAYER PROFILE"),
         ["label.nickname"] = ("Ник (латиница, автосохранение)", "Nickname (latin, auto-saved)"),
+        ["profile.skin_selected"] = ("Выбран: #{0} {1}", "Selected: #{0} {1}"),
         ["label.weight"] = ("Телосложение (пресеты 1–5)", "Body weight (presets 1–5)"),
         ["label.style"] = ("Стиль одежды (пресеты 1–5)", "Clothing style (presets 1–5)"),
         ["label.weight.short"] = ("Телосложение", "Body weight"),

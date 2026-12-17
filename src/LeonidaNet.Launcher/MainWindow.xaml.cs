@@ -424,8 +424,6 @@ public partial class MainWindow : Window
         ProfileCardTitle.Text = T("card.profile");
         NicknameLabel.Text = T("label.nickname");
         CharacterButton.Content = T("btn.character");
-        WeightLabel.Text = T("label.weight.short");
-        StyleLabel.Text = T("label.style.short");
         CreatorBadgeText.Text = T("badge.creator");
 
         // Карточка 4.
@@ -461,7 +459,6 @@ public partial class MainWindow : Window
 
         UpdateGpuText();
         UpdateServerInfoText();
-        PopulateWeightStyleBoxes();
 #if ADMIN_BUILD
         ApplyAdminLanguage();
 #endif
@@ -925,7 +922,7 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Плашка текущего персонажа в карточке профиля: имя скина + локализованный бейдж роли.</summary>
+    /// <summary>Плашка текущего персонажа в карточке профиля: «Выбран: #<id> <имя>» + локализованный бейдж роли.</summary>
     private void UpdateSkinPreview()
     {
         if (_selectedSkinId is not string skinId)
@@ -936,7 +933,8 @@ public partial class MainWindow : Window
         }
 
         SkinCatalogEntry? skin = _skins.FirstOrDefault(s => s.Id == skinId);
-        SkinPreviewText.Text = skin?.NameFor(_lang) ?? skinId;
+        string skinName = skin?.NameFor(_lang) ?? skinId;
+        SkinPreviewText.Text = F("profile.skin_selected", skinId, skinName);
         SkinRoleBadgeText.Text = skin is null ? string.Empty : RoleBadge(skin.MinRole);
     }
 
@@ -1111,62 +1109,6 @@ public partial class MainWindow : Window
 
     // ---------- Скин (§3.5) ----------
     // Выбор скина и его сохранение в prefs.json инкапсулированы в SelectSkin() (галерея §3).
-
-    // ---------- Телосложение / стиль одежды (§7.2: пресеты 1–5, синк через /weight и /style) ----------
-
-    private bool _suppressWeightStyleSave;
-
-    private static readonly (int Value, string Key)[] WeightPresets =
-    {
-        (1, "weight.1"), (2, "weight.2"), (3, "weight.3"), (4, "weight.4"), (5, "weight.5"),
-    };
-
-    private static readonly (int Value, string Key)[] StylePresets =
-    {
-        (1, "style.1"), (2, "style.2"), (3, "style.3"), (4, "style.4"), (5, "style.5"),
-    };
-
-    /// <summary>
-    /// Заполнить оба комбобокса пресетами 1–5 и восстановить выбор из prefs.json
-    /// (BodyWeight / ClothStyle); нет сохранения — дефолт «3».
-    /// </summary>
-    private void PopulateWeightStyleBoxes()
-    {
-        var prefs = _prefs.Load();
-        _suppressWeightStyleSave = true;
-        try
-        {
-            FillPresetBox(WeightBox, WeightPresets, prefs.BodyWeight);
-            FillPresetBox(StyleBox, StylePresets, prefs.ClothStyle);
-        }
-        finally
-        {
-            _suppressWeightStyleSave = false;
-        }
-    }
-
-    private void FillPresetBox(ComboBox box, (int Value, string Key)[] presets, int? saved)
-    {
-        int target = saved is int s && s >= 1 && s <= 5 ? s : 3;
-        box.Items.Clear();
-        foreach (var (value, key) in presets)
-            box.Items.Add(new ComboBoxItem { Content = T(key), Tag = value });
-        box.SelectedItem = box.Items.Cast<ComboBoxItem>().First(i => (int)i.Tag == target);
-    }
-
-    private void WeightBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        => OnPresetSelectionChanged(prefs => prefs.BodyWeight = (WeightBox.SelectedItem as ComboBoxItem)?.Tag as int?);
-
-    private void StyleBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        => OnPresetSelectionChanged(prefs => prefs.ClothStyle = (StyleBox.SelectedItem as ComboBoxItem)?.Tag as int?);
-
-    private void OnPresetSelectionChanged(Action<LauncherPrefs> apply)
-    {
-        if (_suppressWeightStyleSave) return;
-        var prefs = _prefs.Load();
-        apply(prefs);
-        _prefs.Save(prefs);
-    }
 
     // ---------- HWID (§5 п.1: клик копирует ID) ----------
 
@@ -1652,10 +1594,10 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// §3.5/§7.2: записать профиль (ник, hwid, роль+цвет, скин, телосложение, стиль одежды) в
+    /// §3.5: записать профиль (ник, hwid, роль+цвет, скин) в
     /// %LOCALAPPDATA%\LeonidaNet\addon.ini И в папку игры рядом с LeonidaNet_Addon.dll.
     /// Файл читает LeonidaNet_Addon.dll при входе в мир и по «Reload addon.ini»
-    /// (ключи: nickname/role/color/hwid/skin_id/weight/style).
+    /// (ключи: nickname/role/color/hwid/skin_id/autostart).
     /// Ошибка записи не прерывает запуск игры — это best-effort синхронизация.
     /// </summary>
     private void WriteAddonIni(string gameFolder)
@@ -1682,8 +1624,6 @@ public partial class MainWindow : Window
                 $"hwid={_canonicalHwid}",
                 $"color={roleColor}",
                 $"skin_id={prefs.SkinId}",
-                $"weight={prefs.BodyWeight ?? 3}",
-                $"style={prefs.ClothStyle ?? 3}",
                 "autostart=1",
             };
 

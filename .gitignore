@@ -42,3 +42,7 @@ tools/capture_out/
 
 # Rust addon (LeonidaNet_Addon.dll)
 /addon/target/
+
+# Агентные/временные файлы — не нужны в публичном репозитории
+.clinerules/
+/PROJECT_PASSPORT.md

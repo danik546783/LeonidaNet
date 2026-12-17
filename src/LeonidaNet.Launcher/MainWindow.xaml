@@ -870,10 +870,10 @@
                             <TextBlock x:Name="NicknameHint" FontSize="11" Foreground="{StaticResource CrimsonRed}"
                                        Margin="0,4,0,0" Visibility="Collapsed" />
 
-                            <!-- Выбор скинов и пресеты телосложения/стиля одежды переехали в галерею (§3/§7.2):
-                                 кнопка «🎭 Настроить персонажа» ниже открывает оверлей SkinGalleryOverlay. -->
+                            <!-- Выбор скинов переехал в галерею (§3): кнопка «🎭 Настроить персонажа»
+                                 ниже открывает оверлей SkinGalleryOverlay. -->
 
-                            <!-- Текущий персонаж: имя скина + бейдж минимальной роли (например «Гражданин-81 · [Игрок]») -->
+                            <!-- Текущий персонаж: «Выбран: #<id> <имя>» + бейдж минимальной роли -->
                             <Border Background="{StaticResource GlassInner}" CornerRadius="8"
                                     Padding="10,8" Margin="0,10,0,0">
                                 <StackPanel Orientation="Horizontal">
@@ -1176,24 +1176,6 @@
                                          FontSize="11.5" VerticalContentAlignment="Center"
                                          TextChanged="GallerySearchBox_TextChanged" />
                             </Grid>
-                            <!-- Пресеты телосложения и стиля одежды (1–5) переехали из карточки профиля (§7.2):
-                                 синхронизируются с сервером командами /weight и /style, выбор — в prefs.json -->
-                            <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock x:Name="WeightLabel" Text="Телосложение" FontSize="10.5" FontWeight="Medium"
-                                           Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
-                                           Margin="0,0,6,0" />
-                                <ComboBox x:Name="WeightBox" Style="{StaticResource DarkCombo}" Width="150"
-                                          ItemContainerStyle="{StaticResource DarkComboItem}"
-                                          VerticalAlignment="Center"
-                                          SelectionChanged="WeightBox_SelectionChanged" />
-                                <TextBlock x:Name="StyleLabel" Text="Стиль одежды" FontSize="10.5" FontWeight="Medium"
-                                           Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center"
-                                           Margin="12,0,6,0" />
-                                <ComboBox x:Name="StyleBox" Style="{StaticResource DarkCombo}" Width="150"
-                                          ItemContainerStyle="{StaticResource DarkComboItem}"
-                                          VerticalAlignment="Center"
-                                          SelectionChanged="StyleBox_SelectionChanged" />
-                            </StackPanel>
                             <TextBlock x:Name="GalleryFoundText" Grid.Column="6" FontSize="11"
                                        Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
                             <Button x:Name="GalleryCloseButton" Grid.Column="8" Content="✕"
