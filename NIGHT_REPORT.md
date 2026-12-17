@@ -1,0 +1,31 @@
+# NIGHT_REPORT — ночной прогон этапов (18.12.2026)
+
+## Этап 1 — Погода и Новогодний снег (`/snow`)
+
+### Сделано
+- **`resources/leonida-core/server.lua`**:
+  - Автоцикл погоды каждые 15 мин: `EXTRASUNNY → CLEAR → CLOUDS → OVERCAST → RAIN → THUNDER → CLEARING` (в `handle_tick`, накопитель `weather_acc`).
+  - Игровые часы: 1 игровой час = 2 реальные минуты (1 игровая минута = 2 с), перенос через полночь, плавный `world.set_time` тиком.
+  - Протокол: всем рассылается `WEATHER <type> <hour> <minute>` при каждой смене погоды и по командам.
+  - Зимние режимы `XMAS`/`SNOWLIGHT`: команды `/snow` (XMAS ↔ EXTRASUNNY, admin/creator), `/weather <тип>`, `/time <0-23>`, `/forecast`.
+  - Состояние погоды переживает рестарт (KV `leonida_weather` → `state`), мусорные записи игнорируются.
+  - `/testall` расширен 12 новыми проверками weather-ядра (всего 62).
+- **`tests/test_leonida_core.py`**: +7 тестов (цикл 15 мин, часы, /snow, /weather, /time, /forecast, persistence, парсеры, формат строки). Stub `WEATHER_OK` дополнен `clearing/xmas/snowlight`.
+- **`addon/src/lib.rs`**: безопасный приём погоды/времени — парсер протокольной строки `WEATHER <type> <hour> <minute>` (мусор → `None`, без паник), таблица id типов, `apply_weather_once` (однократное применение после появления local ped, неизвестный тип — warning+skip), ключи `weather/hour/minute` в `addon.ini`, 3 unit-теста.
+
+### Проверки
+- `pytest tests -q`: **198 passed, 0 failed**.
+- `tools/lua_check.py resources/leonida-core/server.lua`: **OK (exit 0)**.
+- `cargo check --release --tests` (addon): **OK** — код и unit-тесты компилируются.
+
+### Ограничение окружения (cargo build)
+`cargo build --release` для `LeonidaNet_Addon.dll` **не завершается**: в системе есть MSVC (`link.exe`, VS 18 Community), но **отсутствуют импортные библиотеки Windows SDK** (`user32.lib` не найден ни в одном `Windows Kits\10\Lib` — каталог пуст). Повторные попытки (чистый build, build через `vcvars64.bat`, поиск SDK) не помогли — это не ошибка кода, а неполная установка Build Tools. Требуется установить компонент «Windows 10/11 SDK» в Visual Studio Build Tools, после чего `cargo build --release` отработает без правок кода.
+
+## Этап 2 — Экономика и граничные случаи
+(в процессе)
+
+## Этап 3 — Стресс-тесты
+(в процессе)
+
+## Этап 4 — Финальная сборка
+(в процессе)

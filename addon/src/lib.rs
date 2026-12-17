@@ -28,6 +28,47 @@ unsafe extern "system" {
     fn GetAsyncKeyState(v_key: i32) -> i16;
 }
 
+/// LeonidaNet weather protocol ids (lowercase name -> id).
+///
+/// Mirrors the `WEATHER_OK` table used by the menyoo host stubs and the
+/// LeonidaNet protocol (`WEATHER <type> <hour> <minute>` broadcast by
+/// `resources/leonida-core/server.lua`). Unknown names are ignored safely.
+fn weather_id_from_name(name: &str) -> Option<i32> {
+    match name.to_ascii_lowercase().as_str() {
+        "clear" => Some(1),
+        "extrasunny" => Some(2),
+        "clouds" => Some(3),
+        "overcast" => Some(4),
+        "rain" => Some(5),
+        "thunder" => Some(6),
+        "foggy" => Some(7),
+        "snow" => Some(8),
+        "storm" => Some(9),
+        "night" => Some(10),
+        "clearing" => Some(11),
+        "xmas" => Some(12),
+        "snowlight" => Some(13),
+        _ => None,
+    }
+}
+
+/// Parsed `WEATHER <type> <hour> <minute>` protocol line (server broadcast).
+///
+/// Returns `None` for malformed lines — callers must never panic on bad input.
+fn parse_weather_line(line: &str) -> Option<(String, i32, i32)> {
+    let mut parts = line.split_whitespace();
+    if parts.next()? != "WEATHER" {
+        return None;
+    }
+    let wtype = parts.next()?.to_ascii_lowercase();
+    let hour: i32 = parts.next()?.parse().ok()?;
+    let minute: i32 = parts.next()?.parse().ok()?;
+    if !(0..=23).contains(&hour) || !(0..=59).contains(&minute) {
+        return None;
+    }
+    Some((wtype, hour, minute))
+}
+
 /// Parsed `addon.ini` companion configuration (simple `key=value` lines, `#` comments).
 #[derive(Clone, Debug)]
 struct AddonConfig {
@@ -43,6 +84,12 @@ struct AddonConfig {
     weight: u8,
     /// Clothing style preset 1–5 (launcher style presets, synced via the server `/style` command).
     style: u8,
+    /// Weather type name from the LeonidaNet server (`WEATHER <type> ...` protocol),
+    /// e.g. "xmas" / "rain". `None` — keep the host default weather.
+    weather: Option<String>,
+    /// Server-synced in-game clock (hour 0..23, minute 0..59).
+    hour: i32,
+    minute: i32,
 }
 
 impl Default for AddonConfig {
@@ -56,6 +103,9 @@ impl Default for AddonConfig {
             skin_id: 0,
             weight: 3,
             style: 3,
+            weather: None,
+            hour: 12,
+            minute: 0,
         }
     }
 }
@@ -69,6 +119,9 @@ static CONFIG: Mutex<AddonConfig> = Mutex::new(AddonConfig {
     skin_id: 0,
     weight: 3,
     style: 3,
+    weather: None,
+    hour: 12,
+    minute: 0,
 });
 /// Trainer feature key used for vanish; discovered lazily from the capabilities catalog.
 static VANISH_KEY: Mutex<Option<String>> = Mutex::new(None);
@@ -76,6 +129,7 @@ static VANISH_ON: AtomicBool = AtomicBool::new(false);
 static BADGE_ON: AtomicBool = AtomicBool::new(true);
 static F7_WAS_DOWN: AtomicBool = AtomicBool::new(false);
 static AUTO_APPLIED: AtomicBool = AtomicBool::new(false);
+static WEATHER_APPLIED: AtomicBool = AtomicBool::new(false);
 
 fn parse_color(hex: &str) -> Option<u32> {
     let s = hex.trim().trim_start_matches('#');
@@ -140,6 +194,20 @@ fn load_config(ctx: &PluginContext) -> AddonConfig {
             "skin_id" => cfg.skin_id = value.parse().unwrap_or(0),
             "weight" => cfg.weight = value.parse().unwrap_or(3).clamp(1, 5),
             "style" => cfg.style = value.parse().unwrap_or(3).clamp(1, 5),
+            "weather" if !value.is_empty() => {
+                // Прямой тип («xmas») либо полная протокольная строка
+                // «WEATHER xmas 12 30» — обе формы разбираются безопасно.
+                if let Some((wtype, hour, minute)) = parse_weather_line(&value) {
+                    cfg.weather = Some(wtype);
+                    cfg.hour = hour;
+                    cfg.minute = minute;
+                } else if let Some(id) = weather_id_from_name(&value) {
+                    let _ = id; // валидируется при применении
+                    cfg.weather = Some(value.to_ascii_lowercase());
+                }
+            }
+            "hour" => cfg.hour = value.parse().unwrap_or(12).clamp(0, 23),
+            "minute" => cfg.minute = value.parse().unwrap_or(0).clamp(0, 59),
             _ => {}
         }
     }
@@ -180,6 +248,45 @@ fn apply_config_once(ctx: &PluginContext) {
         "Profile Applied",
         &format!("Auto-applied {} feature(s): {}", applied.len(), applied.join(", ")),
     );
+}
+
+/// Applies the server-synced weather/clock once the live world is available.
+///
+/// Safe by construction: `PluginContext::set_weather`/`set_time` are SDK v2 calls
+/// that internally check `has_v2()` and return `false` when the native is
+/// unavailable — we simply skip and never panic. Unknown weather names are
+/// ignored (no crash), matching the server's forgiving protocol contract.
+fn apply_weather_once(ctx: &PluginContext) {
+    if WEATHER_APPLIED.load(Ordering::Relaxed) {
+        return;
+    }
+    if ctx.local_ped().is_none() {
+        return;
+    }
+    let (weather, hour, minute) = {
+        let cfg = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+        (cfg.weather.clone(), cfg.hour, cfg.minute)
+    };
+    let Some(name) = weather else {
+        WEATHER_APPLIED.store(true, Ordering::Relaxed);
+        return;
+    };
+    WEATHER_APPLIED.store(true, Ordering::Relaxed);
+    match weather_id_from_name(&name) {
+        Some(id) => {
+            let ok_w = ctx.set_weather(id, false);
+            let ok_t = ctx.set_time(hour, minute, 0);
+            ctx.log_info(&format!(
+                "server weather applied: {} (id={}) weather_ok={} time_ok={} clock={:02}:{:02}",
+                name, id, ok_w, ok_t, hour, minute
+            ));
+        }
+        None => {
+            // Неизвестный тип — безопасно игнорируем (сервер мог прислать
+            // weather из новой версии цикла; не роняем аддон).
+            ctx.log_warn(&format!("unknown weather '{}' ignored", name));
+        }
+    }
 }
 
 /// Extracts every `"id":"..."` token from the capabilities JSON catalog.
@@ -268,6 +375,7 @@ fn on_init(ctx: PluginContext) -> Result<(), String> {
             let cfg = load_config(&ctx);
             *CONFIG.lock().unwrap_or_else(|e| e.into_inner()) = cfg;
             AUTO_APPLIED.store(false, Ordering::Relaxed);
+            WEATHER_APPLIED.store(false, Ordering::Relaxed);
         },
     );
 
@@ -276,7 +384,9 @@ fn on_init(ctx: PluginContext) -> Result<(), String> {
         "Applies the configured trainer feature list immediately.",
         move || {
             AUTO_APPLIED.store(false, Ordering::Relaxed);
+            WEATHER_APPLIED.store(false, Ordering::Relaxed);
             apply_config_once(&ctx);
+            apply_weather_once(&ctx);
         },
     );
 
@@ -306,6 +416,7 @@ fn on_init(ctx: PluginContext) -> Result<(), String> {
 
 fn on_tick(ctx: PluginContext) {
     apply_config_once(&ctx);
+    apply_weather_once(&ctx);
 
     // F7 rising edge -> toggle the role badge.
     let down = (unsafe { GetAsyncKeyState(VK_F7) } as u16) & 0x8000 != 0;
@@ -334,6 +445,49 @@ fn on_shutdown(_ctx: PluginContext) {
     VANISH_ON.store(false, Ordering::Relaxed);
     BADGE_ON.store(true, Ordering::Relaxed);
     AUTO_APPLIED.store(false, Ordering::Relaxed);
+    WEATHER_APPLIED.store(false, Ordering::Relaxed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_weather_line, weather_id_from_name};
+
+    #[test]
+    fn weather_ids_match_protocol_table() {
+        assert_eq!(weather_id_from_name("xmas"), Some(12));
+        assert_eq!(weather_id_from_name("SNOWLIGHT"), Some(13));
+        assert_eq!(weather_id_from_name("extrasunny"), Some(2));
+        assert_eq!(weather_id_from_name("tornado"), None);
+        assert_eq!(weather_id_from_name(""), None);
+    }
+
+    #[test]
+    fn parse_weather_line_accepts_protocol_format() {
+        assert_eq!(
+            parse_weather_line("WEATHER XMAS 7 5"),
+            Some(("xmas".to_owned(), 7, 5))
+        );
+        // лишние пробелы/регистр — тоже валидно
+        assert_eq!(
+            parse_weather_line("WEATHER  extrasunny   0 0"),
+            Some(("extrasunny".to_owned(), 0, 0))
+        );
+    }
+
+    #[test]
+    fn parse_weather_line_rejects_garbage_safely() {
+        assert!(parse_weather_line("").is_none());
+        assert!(parse_weather_line("WEATHER").is_none());
+        // неизвестный тип разбирается, но отфильтровывается при применении
+        assert_eq!(
+            parse_weather_line("WEATHER tornado 1 2"),
+            Some(("tornado".to_owned(), 1, 2))
+        );
+        assert!(parse_weather_line("WEATHER xmas 24 0").is_none()); // час вне 0..23
+        assert!(parse_weather_line("WEATHER xmas 12 60").is_none()); // минута вне 0..59
+        assert!(parse_weather_line("WEATHER xmas noon").is_none());
+        assert!(parse_weather_line("CHAT hello world").is_none());
+    }
 }
 
 define_menyoo_plugin! {

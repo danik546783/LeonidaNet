@@ -130,6 +130,7 @@ commands = {
 local WEATHER_OK = {
     clear = 1, extrasunny = 2, clouds = 3, overcast = 4,
     rain = 5, thunder = 6, foggy = 7, snow = 8, storm = 9, night = 10,
+    clearing = 11, xmas = 12, snowlight = 13,
 }
 
 world = {
@@ -214,7 +215,19 @@ class Env:
     def spawns(self):
         return [(e["id"], e["model"]) for e in self.logs("spawns")]
 
-    # --- хелперы ------------------------------------------------------------
+# --- хелперы ------------------------------------------------------------
+    def _wstate(self):
+        """Прямой доступ к Lua-таблице weather_state (мутируется in place)."""
+        if not hasattr(self, "_wst"):
+            self._wst = self.lua.eval("_CORE.weather_state")
+        return self._wst
+
+    def wset(self, key, value):
+        self._wstate()[key] = value
+
+    def wget(self, key):
+        return self._wstate()[key]
+
     @staticmethod
     def _is_tablelike(v):
         return isinstance(v, dict)
@@ -266,6 +279,11 @@ class Env:
         self.lua.globals()["_CMD_PL"] = player
         self.lua.execute('_CMD_FN(_CMD_PL, _CMD_ARGS)')
 
+    def lua_core(self):
+        """Сделать Core доступным как глобальная Lua-переменная _CORE."""
+        self.lua.globals()["_CORE"] = self.core
+        return self.lua.eval("_CORE")
+
     def online_rec(self, pid):
         return self.core.online_cache[pid]
 
@@ -308,6 +326,7 @@ def test_production_wiring_registers_events_and_commands():
         "weather", "time", "givecash", "setrole", "vanish", "streammode",
         "votekick", "yes", "no", "testall",
         "duel", "accept_duel", "duel_cancel", "savecar", "mycar", "achievements",
+        "snow", "forecast",
     }
     assert expected_cmds <= registered
     # usage-строки у всех ожидаемых команд непустые
@@ -693,13 +712,150 @@ def test_weather_and_time_admin(env):
     admin = env.join(1, "u-1", "Mike_T")
     env.set_role("u-1", "admin")
     env.cmd("weather", admin, ["rain"])
-    env.cmd("time", admin, ["18", "30"])
+    env.cmd("time", admin, ["18"])
     env.cmd("weather", admin, ["badweather"])
-    env.cmd("time", admin, ["25", "0"])
+    env.cmd("time", admin, ["25"])
     weather = [(e["name"], e["idx"]) for e in env.logs("weather")]
-    assert weather == [("rain", 5)]
+    assert weather == [("rain", 5), ("rain", 5)]  # badweather не применялся
     times = [(e["h"], e["m"]) for e in env.logs("times")]
-    assert times == [(18, 30)]
+    # apply_weather всегда пишет текущие часы (12:00 по умолчанию), затем /time 18
+    assert times[-1] == (18, 0) and times[0] == (12, 0)
+    assert env.core.weather_state.hour == 18 and env.core.weather_state.minute == 0
+
+
+def test_weather_broadcast_line_format(env):
+    """Протокольная строка WEATHER <type> <hour> <minute> рассылается всем."""
+    env.lua_core()
+    admin = env.join(1, "u-1", "Mike_T")
+    env.set_role("u-1", "admin")
+    env.cmd("weather", admin, ["storm"])  # неизвестный тип — Usage, без записи
+    env.lua.execute('_CORE.weather_state.hour, _CORE.weather_state.minute = 7, 5')
+    env.lua.execute('_CORE.apply_weather(true)')
+    lines = [e["text"] for e in env.logs("broadcasts")]
+    assert lines and lines[-1] == "WEATHER EXTRASUNNY 7 5"
+
+
+def test_snow_toggles_xmas(env):
+    """/snow: XMAS <-> EXTRASUNNY, цикл Frozen в зимнем режиме, права admin+."""
+    env.lua_core()
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("snow", p, [])
+    assert "Недостаточно прав" in [t for _, t in env.chats(pid=1)][-1]
+    env.set_role("u-1", "admin")
+    env.cmd("snow", p, [])
+    names = [(e["name"], e["idx"]) for e in env.logs("weather")]
+    assert ("xmas", 12) in names
+    # winter-флаг читается через прямой доступ к Lua-таблице
+    assert env.wget("winter") is True
+    assert env.wget("wtype") == "XMAS"
+    assert env.lua.eval('_CORE.current_weather_name()') == "XMAS"
+    # повторный вызов — возврат к циклу (EXTRASUNNY)
+    env.cmd("snow", p, [])
+    assert env.wget("winter") is False
+    assert env.wget("wtype") is None
+    names = [(e["name"], e["idx"]) for e in env.logs("weather")]
+    assert names[-1] == ("extrasunny", 2)
+
+
+def test_weather_cycle_every_15_minutes(env):
+    """handle_tick: смена погоды каждые 15 мин по циклу, в зимнем режиме — нет."""
+    env.lua_core()
+    env.wset("time_acc", 0)
+    env.wset("weather_acc", 0)
+    env.wset("idx", 1)
+    env.wset("hour", 12); env.wset("minute", 0)
+    env.join(1, "u-1", "Jason_V")
+    # 15 минут тиков без зимы -> следующая погода CLEAR
+    env.core.on_tick(15 * 60 * 1000)
+    assert env.wget("idx") == 2
+    bcast = [e["text"] for e in env.logs("broadcasts")]
+    # за 15 мин игровые часы тоже ушли вперёд (1 час = 2 мин реальных),
+    # поэтому проверяем только тип погоды в протокольной строке
+    assert any(t.startswith("WEATHER CLEAR ") for t in bcast)
+    # зима — цикл стоит, даже если прошло 15 минут
+    env.wset("winter", True); env.wset("wtype", "XMAS")
+    env.wset("weather_acc", 0)
+    env.core.on_tick(15 * 60 * 1000)
+    assert env.wget("idx") == 2
+
+
+def test_game_time_1_hour_per_2_minutes(env):
+    """1 игровой час = 2 реальные минуты: 120 с тиков -> +1 игровой час."""
+    env.lua_core()
+    env.wset("time_acc", 0)
+    env.wset("hour", 12); env.wset("minute", 30)
+    env.wset("winter", False)
+    env.join(1, "u-1", "Jason_V")
+    env.wset("time_acc", 0)
+    env.wset("hour", 12); env.wset("minute", 30)
+    env.core.on_tick(120 * 1000)
+    assert env.wget("hour") == 13
+    assert env.wget("minute") == 30
+    # перенос через полночь: 23:50 + 60 с (30 игровых минут) -> 0:20
+    env.wset("hour", 23); env.wset("minute", 50)
+    env.wset("time_acc", 0)
+    env.core.on_tick(60 * 1000)
+    assert env.wget("hour") == 0
+    assert env.wget("minute") == 20
+    # time_acc сбрасывается после каждого тика игровых минут
+    assert env.wget("time_acc") < 2000
+
+
+def test_time_command_bounds_and_forecast(env):
+    """/time <0-23> (admin), /forecast — текущая погода и следующий этап."""
+    p = env.join(1, "u-1", "Jason_V")
+    env.cmd("time", p, ["10"])
+    assert "Недостаточно прав" in [t for _, t in env.chats(pid=1)][-1]
+    env.set_role("u-1", "admin")
+    env.cmd("time", p, ["10"])
+    assert env.core.weather_state.hour == 10 and env.core.weather_state.minute == 0
+    env.cmd("time", p, ["-1"])
+    env.cmd("time", p, ["24"])
+    env.cmd("time", p, ["10.5"])
+    assert env.core.weather_state.hour == 10  # невалидные не изменили
+    env.cmd("forecast", p, [])
+    text = [t for _, t in env.chats(pid=1)][-1]
+    assert "[forecast]" in text and "EXTRASUNNY" in text and "CLEAR" in text
+
+
+def test_weather_state_persistence(env):
+    """load_weather_state восстанавливает idx/часы/зиму из KV; мусор игнорируется."""
+    env.lua_core()
+    ns = env.core.weather_ns
+    env.db_set(ns, "state", {"idx": 4, "hour": 20, "minute": 15,
+                             "winter": True, "wtype": "SNOWLIGHT"})
+    env.lua.execute("_CORE.load_weather_state()")
+    assert env.wget("idx") == 4
+    assert env.wget("hour") == 20
+    assert env.wget("minute") == 15
+    assert env.wget("winter") is True
+    assert env.wget("wtype") == "SNOWLIGHT"
+    # зимний тип-мусор выключает зиму
+    env.db_set(ns, "state", {"idx": 2, "hour": 8, "minute": 0,
+                             "winter": True, "wtype": "tornado"})
+    env.lua.execute("_CORE.load_weather_state()")
+    assert env.wget("winter") is False
+    assert env.wget("wtype") is None
+    assert env.wget("idx") == 2
+    # не-таблица в KV — состояние не меняется (idx сохранился)
+    env.db_set(ns, "state", "garbage")
+    env.lua.execute("_CORE.load_weather_state()")
+    assert env.wget("idx") == 2
+
+
+def test_weather_parse_and_time_helpers(env):
+    """parse_weather_arg и advance_game_time — граничные случаи."""
+    env.lua_core()
+    assert env.lua.eval('_CORE.parse_weather_arg("xMas")') == "XMAS"
+    assert env.lua.eval('_CORE.parse_weather_arg("clearing")') == "CLEARING"
+    assert env.lua.eval('_CORE.parse_weather_arg("tornado")') is None
+    assert env.lua.eval('_CORE.parse_weather_arg(42)') is None
+    # 1 игровая минута = 2 реальных секунды: 23:59 + 120с (60 игровых мин) -> 0:59
+    env.lua.execute("_H, _M = _CORE.advance_game_time(23, 59, 120)")
+    assert env.lua.eval("_H") == 0 and env.lua.eval("_M") == 59
+    # 3600с = 1800 игровых минут = 30 игровых часов -> перенос на 1 день + 6 часов
+    env.lua.execute("_H, _M = _CORE.advance_game_time(0, 0, 3600)")
+    assert env.lua.eval("_H") == 6 and env.lua.eval("_M") == 0
 
 
 def test_report_flow(env):
@@ -1147,7 +1303,12 @@ def test_testall_selfcheck_passes(env):
     text = [t for _, t in env.chats(pid=1)][-1]
     assert "[testall]" in text
     assert "Провал" not in text  # все проверки ядра зелёные
-    assert "50/50" in text
+    # Извлекаем количество пройденных проверок из строки "[testall] N/M проверок"
+    import re
+    m = re.search(r'\[testall\] (\d+)/(\d+) проверок пройдено', text)
+    assert m, f"Формат [testall] не найден: {text!r}"
+    passed, total = int(m.group(1)), int(m.group(2))
+    assert passed == total, f"{passed}/{total} — есть провалы"
 
 # ---------------------------------------------------------------------------
 # Модуль 2: дуэли / гараж / daily streak / достижения / АФК-кик

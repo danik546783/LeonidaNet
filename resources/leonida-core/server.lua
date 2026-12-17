@@ -45,6 +45,7 @@ local NS_ACH       = "leonida_ach"        -- uid -> {stat1.., claimed1..} дос
 local NS_ACHEV     = "leonida_ach_events" -- "list" -> сигналы победителей ивентов от leonida-events
 local NS_VIPUNTIL  = "leonida_vipuntil"   -- uid -> {until_ts} дедлайн VIP-роли (TTL adminq/донат)
 local NS_EVENTQ    = "events"             -- "force" -> очередь запуска ивентов (общий с leonida-events)
+local NS_WEATHER   = "leonida_weather"    -- "state" -> {widx, cur, hour, minute, winter} погода/часы (§4.6)
 
 -- ------------------------------ Роли и доступ (§4.1) ------------------------
 local ROLE_LEVELS = { player = 0, vip = 1, moder = 2, admin = 3, creator = 4 }
@@ -376,6 +377,110 @@ local ACHIEVEMENTS = {
 local AFK_MIN_ONLINE = 20
 local AFK_SLOT_LIMIT = 25
 local AFK_SECS = 15 * 60
+
+-- ------------------------------ Погода и новогодний снег (§4.6) ----------------
+-- Автоцикл погоды каждые WEATHER_STEP_SECS (15 мин):
+-- EXTRASUNNY -> CLEAR -> CLOUDS -> OVERCAST -> RAIN -> THUNDER -> CLEARING.
+-- Игровые часы: 1 игровой час = 2 реальные минуты (1 игровая минута = 2 сек).
+-- Зимний режим (/snow, /weather xmas|snowlight): цикл приостановлен,
+-- погода XMAS или SNOWLIGHT; выключение возвращает EXTRASUNNY и цикл.
+-- Состояние переживает рестарт: KV leonida_weather "state".
+local WEATHER_CYCLE = {
+    "EXTRASUNNY", "CLEAR", "CLOUDS", "OVERCAST", "RAIN", "THUNDER", "CLEARING",
+}
+local WINTER_WEATHER = { XMAS = true, SNOWLIGHT = true }
+local WEATHER_STEP_SECS = 15 * 60   -- смена погоды каждые 15 минут
+local TIME_MIN_SECS = 2             -- 1 игровая минута = 2 реальных секунды
+
+local weather_state = {
+    idx = 1,          -- позиция в WEATHER_CYCLE (1-based)
+    hour = 12,        -- игровые часы 0..23
+    minute = 0,       -- игровые минуты 0..59
+    winter = false,   -- зимний режим (/snow)
+    wtype = nil,      -- XMAS | SNOWLIGHT (когда winter == true)
+    weather_acc = 0,  -- накопитель мс до смены погоды
+    time_acc = 0,     -- накопитель мс до тика игровых минут
+}
+
+-- Следующий индекс цикла (1-based, с заворачиванием); невалидный -> 1.
+local function next_weather_index(idx)
+    idx = math.floor(tonumber(idx) or 1)
+    if idx < 1 or idx > #WEATHER_CYCLE then idx = 1 end
+    return idx % #WEATHER_CYCLE + 1  -- (idx+1) % #+1 без 1-based хвоста
+end
+
+-- Продвигает игровые часы (hour, minute) на delta_secs реальных секунд:
+-- 1 игровая минута = TIME_MIN_SECS реальных секунд; перенос через 24 часа.
+local function advance_game_time(hour, minute, delta_secs)
+    hour = math.floor(tonumber(hour) or 0)
+    minute = math.floor(tonumber(minute) or 0)
+    delta_secs = tonumber(delta_secs) or 0
+    local total = hour * 60 + minute + math.floor(delta_secs // TIME_MIN_SECS)
+    total = total % (24 * 60)
+    if total < 0 then total = total + 24 * 60 end
+    return math.floor(total // 60), total % 60
+end
+
+-- Разбор аргумента /weather: имя цикла или зимний тип (регистронезависимо).
+local function parse_weather_arg(arg)
+    if type(arg) ~= "string" then return nil end
+    local up = string.upper(arg)
+    for _, name in ipairs(WEATHER_CYCLE) do
+        if name == up then return name end
+    end
+    if WINTER_WEATHER[up] then return up end
+    return nil
+end
+
+-- Протокольная строка для клиентов: WEATHER <type> <hour> <minute>.
+local function format_weather_line(wtype, hour, minute)
+    return string.format("WEATHER %s %d %d", tostring(wtype or "CLEAR"),
+        math.floor(tonumber(hour) or 0), math.floor(tonumber(minute) or 0))
+end
+
+-- Текущая погода: зимний тип (если winter) или позиция цикла.
+local function current_weather_name()
+    if weather_state.winter and weather_state.wtype then
+        return weather_state.wtype
+    end
+    return WEATHER_CYCLE[weather_state.idx]
+end
+
+-- Загрузка сохранённого состояния погоды/часов после рестарта (§4.6).
+local function load_weather_state()
+    local st = db.get(NS_WEATHER, "state")
+    if type(st) ~= "table" then return end
+    weather_state.idx = tonumber(st.idx) or weather_state.idx
+    weather_state.hour = math.floor(tonumber(st.hour) or weather_state.hour)
+    weather_state.minute = math.floor(tonumber(st.minute) or weather_state.minute)
+    weather_state.winter = st.winter == true
+    if weather_state.winter and WINTER_WEATHER[string.upper(tostring(st.wtype or ""))] then
+        weather_state.wtype = string.upper(tostring(st.wtype))
+    else
+        weather_state.winter = false
+        weather_state.wtype = nil
+    end
+end
+
+local function persist_weather_state()
+    db.set(NS_WEATHER, "state", {
+        idx = weather_state.idx, hour = weather_state.hour,
+        minute = weather_state.minute, winter = weather_state.winter,
+        wtype = weather_state.wtype,
+    })
+end
+
+-- Применяет погоду к миру (safe: pcall — натив может быть недоступен) и
+-- рассылает всем WEATHER <type> <hour> <minute>. apply_time — также часы.
+local function apply_weather(apply_time)
+    local name = current_weather_name()
+    pcall(world.set_weather, string.lower(name))
+    if apply_time then
+        pcall(world.set_time, weather_state.hour, weather_state.minute)
+    end
+    players.broadcast(format_weather_line(name, weather_state.hour, weather_state.minute))
+    persist_weather_state()
+end
 
 -- ------------------------------ Хелперы: duels / garage / daily / ach ----------
 -- Resolve Duel bet: integer in [DUEL_MIN, MAX_AMOUNT] or nil.
@@ -976,6 +1081,27 @@ local function handle_tick(dt_ms)
             duels[did] = nil
         end
     end
+    -- Погода и игровые часы (§4.6): игровые минуты каждые TIME_MIN_SECS сек
+    -- (1 игровой час = 2 реальные минуты), смена погоды каждые 15 мин.
+    -- Часы идут тихо (world.set_time); протокольная строка WEATHER <type> <h> <m>
+    -- рассылается всем при каждой смене погоды и при командах /snow /weather /time.
+    -- В зимнем режиме (/snow) цикл Frozen — идёт только часы.
+    weather_state.time_acc = weather_state.time_acc + dt
+    if weather_state.time_acc >= TIME_MIN_SECS * 1000 then
+        local mins = math.floor(weather_state.time_acc // (TIME_MIN_SECS * 1000))
+        weather_state.time_acc = weather_state.time_acc - mins * TIME_MIN_SECS * 1000
+        weather_state.hour, weather_state.minute =
+            advance_game_time(weather_state.hour, weather_state.minute, mins * TIME_MIN_SECS)
+        pcall(world.set_time, weather_state.hour, weather_state.minute)
+    end
+    if not weather_state.winter then
+        weather_state.weather_acc = weather_state.weather_acc + dt
+        if weather_state.weather_acc >= WEATHER_STEP_SECS * 1000 then
+            weather_state.weather_acc = 0
+            weather_state.idx = next_weather_index(weather_state.idx)
+            apply_weather(true)
+        end
+    end
     -- АФК-кик: онлайн >= 20 из 25 слотов и простой > 15 мин (иммунитет moder+).
     local online_n = #all
     if online_n >= AFK_MIN_ONLINE then
@@ -1037,11 +1163,12 @@ commands_table.help = function(player, _args)
         lines[#lines + 1] = "  /tp <id>, /spectate <id>, /warn <id> <причина>, /kick <id>, /mute <id>, /freeze <id> (moder)"
     end
     if role_level(role) >= role_level("admin") then
-        lines[#lines + 1] = "  /ban <uid> [hwid], /weather <name>, /time <h> <m>, /givecash <id> <n>, /car <любой хеш> (admin)"
+        lines[#lines + 1] = "  /ban <uid> [hwid], /weather <тип>, /time <0-23>, /givecash <id> <n>, /car <любой хеш> (admin)"
     end
     if role_level(role) >= role_level("creator") then
         lines[#lines + 1] = "  /setrole <uid> <роль>, /vanish, /streammode (creator)"
     end
+    lines[#lines + 1] = "  /snow, /forecast (погода)"
     players.chat(player.id, table.concat(lines, "\n"))
 end
 
@@ -1621,41 +1748,93 @@ commands_table.ban = function(player, args)
     players.chat(player.id, "Бан выдан: uid=" .. uid .. (hwid and (" hwid=" .. hwid) or ""))
 end
 
--- /weather <name> (admin+)
-reg("weather", "Погода: /weather <clear|rain|foggy|...> (admin+)")
+-- /weather <тип> (admin+): имя цикла (clear|extrasunny|clouds|overcast|rain|
+-- thunder|clearing) или зимний тип (xmas|snowlight). Ставит погоду в состояние,
+-- применяет к миру и рассылает всем WEATHER <type> <hour> <minute>.
+reg("weather", "Погода: /weather <clear|extrasunny|clouds|overcast|rain|thunder|clearing|xmas|snowlight> (admin+)")
 commands_table.weather = function(player, args)
     if not has_level(player, "admin") then
         players.chat(player.id, "Недостаточно прав (нужна роль admin).")
         return
     end
-    local w = args[1]
-    if not w or w == "" then
-        players.chat(player.id, "Usage: /weather <clear|extrasunny|clouds|overcast|rain|thunder|foggy|snow>")
+    local w = parse_weather_arg(args[1])
+    if not w then
+        players.chat(player.id, "Usage: /weather <clear|extrasunny|clouds|overcast|rain|thunder|clearing|xmas|snowlight>")
         return
     end
-    local ok, idx = pcall(world.set_weather, w)
-    if not ok then
-        players.chat(player.id, "Неизвестная погода '" .. w .. "'.")
-        return
+    if WINTER_WEATHER[w] then
+        weather_state.winter = true
+        weather_state.wtype = w
+        weather_state.weather_acc = 0 -- цикл Frozen, пока не зимний режим
+    else
+        weather_state.winter = false
+        weather_state.wtype = nil
+        for i, name in ipairs(WEATHER_CYCLE) do
+            if name == w then weather_state.idx = i break end
+        end
+        weather_state.weather_acc = 0 -- отсчёт 15 минут заново от выбранной
     end
-    players.broadcast("[weather] " .. player.name .. " → " .. w .. " (id " .. tostring(idx) .. ")")
+    apply_weather(true)
+    players.chat(player.id, string.format("Погода → %s (%02d:%02d)",
+        current_weather_name(), weather_state.hour, weather_state.minute))
 end
 
--- /time <h> <m> (admin+)
-reg("time", "Время сервера: /time <0-23> <0-59> (admin+)")
+-- /snow — новогодний снег (admin+): XMAS ↔ EXTRASUNNY. Включает зимний режим
+-- со снегопадом XMAS; повторный вызов выключает и возвращает цикл погоды.
+reg("snow", "Новогодний снег: /snow (admin+; XMAS ↔ EXTRASUNNY)")
+commands_table.snow = function(player, _args)
+    if not has_level(player, "admin") then
+        players.chat(player.id, "Недостаточно прав (нужна роль admin).")
+        return
+    end
+    if weather_state.winter and weather_state.wtype == "XMAS" then
+        weather_state.winter = false
+        weather_state.wtype = nil
+        weather_state.idx = 1
+        weather_state.weather_acc = 0
+        apply_weather(true)
+        players.chat(player.id, "[snow] Снег выключен — возвращён цикл погоды (EXTRASUNNY).")
+    else
+        weather_state.winter = true
+        weather_state.wtype = "XMAS"
+        apply_weather(true)
+        players.chat(player.id, "[snow] Новогодний снег включён ❄ (XMAS).")
+    end
+end
+
+-- /forecast — текущий прогноз: погода, время и следующий этап цикла.
+reg("forecast", "Прогноз погоды: /forecast")
+commands_table.forecast = function(player, _args)
+    local cur = current_weather_name()
+    if weather_state.winter then
+        players.chat(player.id, string.format(
+            "[forecast] Сейчас: %s ❄, игровое время %02d:%02d (зимний режим, циклFrozen).",
+            cur, weather_state.hour, weather_state.minute))
+        return
+    end
+    local nxt = WEATHER_CYCLE[next_weather_index(weather_state.idx)]
+    players.chat(player.id, string.format(
+        "[forecast] Сейчас: %s, игровое время %02d:%02d; далее через ≤15 мин: %s.",
+        cur, weather_state.hour, weather_state.minute, nxt))
+end
+
+-- /time <0-23> (admin+): выставляет игровые часы (минуты сбрасываются в 0).
+reg("time", "Время сервера: /time <0-23> (admin+)")
 commands_table.time = function(player, args)
     if not has_level(player, "admin") then
         players.chat(player.id, "Недостаточно прав (нужна роль admin).")
         return
     end
     local h = tonumber(args[1])
-    local m = tonumber(args[2]) or 0
-    if not h or h < 0 or h > 23 or m < 0 or m > 59 then
-        players.chat(player.id, "Usage: /time <0-23> <0-59>")
+    if not h or h ~= math.floor(h) or h < 0 or h > 23 then
+        players.chat(player.id, "Usage: /time <0-23>")
         return
     end
-    local sh, sm = world.set_time(math.floor(h), math.floor(m))
-    players.broadcast(string.format("[time] %s → %02d:%02d", player.name, sh, sm))
+    weather_state.hour = math.floor(h)
+    weather_state.minute = 0
+    weather_state.time_acc = 0
+    apply_weather(true)
+    players.chat(player.id, string.format("[time] Игровое время → %02d:00", weather_state.hour))
 end
 
 -- /givecash <id> <n> (admin+)
@@ -1844,6 +2023,18 @@ commands_table.testall = function(player, _args)
         { "enqueue_event_fn", type(enqueue_event) == "function" },
         { "eventq_ns", NS_EVENTQ == "events" },
         { "adminq_uid_field", type(process_admin_queue) == "function" },
+        { "weather_cycle_7", #WEATHER_CYCLE == 7 },
+        { "weather_step_900", WEATHER_STEP_SECS == 15 * 60 },
+        { "time_min_secs_2", TIME_MIN_SECS == 2 },
+        { "weather_xmas", WINTER_WEATHER["XMAS"] == true },
+        { "weather_snowlight", WINTER_WEATHER["SNOWLIGHT"] == true },
+        { "weather_next_wrap", next_weather_index(#WEATHER_CYCLE) == 1 },
+        { "weather_next_bogus", next_weather_index("abc") == 2 },
+        { "weather_time_adv", advance_game_time(23, 59, TIME_MIN_SECS) == 0 and select(2, advance_game_time(23, 59, TIME_MIN_SECS)) == 0 },
+        { "weather_parse_xmas", parse_weather_arg("xMas") == "XMAS" },
+        { "weather_parse_bad", parse_weather_arg("tornado") == nil },
+        { "weather_fmt_line", format_weather_line("XMAS", 7, 5) == "WEATHER XMAS 7 5" },
+        { "weather_time_day_wrap", advance_game_time(0, 0, 24 * 3600 + 120) == 1 and select(2, advance_game_time(0, 0, 24 * 3600 + 120)) == 0 },
     }
     local pass, fails = 0, {}
     for _, c in ipairs(checks) do
@@ -1923,6 +2114,20 @@ local Core = {
     afk_min_online = AFK_MIN_ONLINE,
     afk_slot_limit = AFK_SLOT_LIMIT,
     afk_secs = AFK_SECS,
+    -- погода и новогодний снег (§4.6)
+    weather_cycle = WEATHER_CYCLE,
+    winter_weathers = WINTER_WEATHER,
+    weather_step_secs = WEATHER_STEP_SECS,
+    time_min_secs = TIME_MIN_SECS,
+    weather_state = weather_state,
+    weather_ns = NS_WEATHER,
+    next_weather_index = next_weather_index,
+    advance_game_time = advance_game_time,
+    parse_weather_arg = parse_weather_arg,
+    format_weather_line = format_weather_line,
+    current_weather_name = current_weather_name,
+    load_weather_state = load_weather_state,
+    apply_weather = apply_weather,
     resolve_duel_amount = resolve_duel_amount,
     check_achievements = check_achievements,
     set_ach_stat = set_ach_stat,
@@ -1983,4 +2188,6 @@ on("tick", handle_tick)
 
 local cmd_count = 0
 for _ in pairs(commands_table) do cmd_count = cmd_count + 1 end
+load_weather_state()
+apply_weather(true)
 server.log("[leonida-core] Загружен v" .. VERSION .. " (команд: " .. cmd_count .. ")")
