@@ -112,33 +112,6 @@ internal sealed class AdminApiClient
             return (false, e.Message);
         }
     }
-
-    /// <summary>
-    /// GET /admin/backup — горячий слепок SQLite сервера (relay_monitor make_db_backup)
-    /// как готовый .db-файл. Стримим в destPath; 401/403 без валидного Bearer-токена.
-    /// </summary>
-    public async Task<(bool Ok, string FilePath, string Message)> DownloadBackupAsync(
-        string destPath, CancellationToken ct = default)
-    {
-        try
-        {
-            using var resp = await _http.GetAsync($"{BaseUrl}/admin/backup",
-                HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
-                return (false, string.Empty, $"{(int)resp.StatusCode} {resp.ReasonPhrase}");
-            string? dir = System.IO.Path.GetDirectoryName(destPath);
-            if (!string.IsNullOrEmpty(dir))
-                System.IO.Directory.CreateDirectory(dir);
-            await using var fs = File.Create(destPath);
-            await resp.Content.CopyToAsync(fs, ct).ConfigureAwait(false);
-            return (true, destPath, "ok");
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException
-                                      or IOException or UnauthorizedAccessException)
-        {
-            return (false, string.Empty, e.Message);
-        }
-    }
 }
 
 /// <summary>Ответ GET /admin/players: {ok, ts, summary{...}, online_players, players[]} — snake_case.</summary>
