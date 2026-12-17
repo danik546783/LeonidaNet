@@ -1075,7 +1075,8 @@
                         </UniformGrid>
 
                         <!-- Чипы-фильтры + поиск по нику/HWID + «↻ Обновить» + ADMIN_BUILD:
-                             «HWID: 00000000» и «💾 Скачать бэкап БД» (Collapsed в публичной сборке). -->
+                             «HWID: 00000000» (Collapsed в публичной сборке). Скачивание
+                             бэкапа БД на PC снято по решению пользователя (бэкапы — cron на VPS). -->
                         <Grid Grid.Row="4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />

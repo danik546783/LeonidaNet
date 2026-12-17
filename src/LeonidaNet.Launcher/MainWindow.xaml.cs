@@ -1772,8 +1772,44 @@ public partial class MainWindow : Window
         };
         foreach (string arg in spec.BuildArguments(runnerExe, folder))
             psi.ArgumentList.Add(arg);
-        Process.Start(psi);
+        Process? runner = Process.Start(psi);
         StatusText.Text = F("status.launched", runnerName, runnerExe);
+        WatchRunnerExit(runner);
+    }
+
+    /// <summary>
+    /// §6.1 п.9: после запуска следим за vodka.exe — ненулевой exit-code считаем падением
+    /// игры и вместо зелёного статуса показываем красный Toast с подсказкой «🛠 Починить»
+    /// (кнопка Repair рядом) и копией краш-лога.
+    /// </summary>
+    private void WatchRunnerExit(Process? runner)
+    {
+        if (runner is null)
+            return;
+        void Report()
+        {
+            int code;
+            try
+            {
+                code = runner.ExitCode;
+            }
+            catch (InvalidOperationException)
+            {
+                return; // процесс уже освобождён (лаунчер закрывали) — сообщать нечего
+            }
+            if (code == 0)
+            {
+                StatusText.Text = T("status.game_closed");
+                return;
+            }
+            string msg = F("toast.game_crashed", code);
+            StatusText.Text = msg;
+            ShowToast(msg, isError: true);
+        }
+        runner.EnableRaisingEvents = true;
+        runner.Exited += (_, _) => Dispatcher.BeginInvoke(new Action(Report));
+        if (runner.HasExited)
+            Dispatcher.BeginInvoke(new Action(Report)); // игра вышла до подписки
     }
 
     // ---------- VRAM-профиль NVIDIA: одна кнопка «vodka.exe nvprofile» (§1) ----------
