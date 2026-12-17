@@ -18,6 +18,10 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\manifest.json" LogicalName="LeonidaNet.manifest.json" />
     <EmbeddedResource Include="..\..\assets\skins.json" LogicalName="LeonidaNet.skins.json" />
+    <!-- Портреты скинов: сколько файлов есть, столько и зашивается (сейчас каталог наполняет
+         tools/crop_skins.py из скриншотов фотосессии). Имена ресурсов: LeonidaNet.skins_img.<id>.png -->
+    <EmbeddedResource Include="..\..\assets\skins_img\*.png"
+                      LogicalName="LeonidaNet.skins_img.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\addon\target\release\LeonidaNet_Addon.dll"
                       LogicalName="LeonidaNet.LeonidaNet_Addon.dll"
                       Condition="Exists('..\..\addon\target\release\LeonidaNet_Addon.dll')" />

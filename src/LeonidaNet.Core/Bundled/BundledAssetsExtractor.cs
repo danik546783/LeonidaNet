@@ -6,11 +6,24 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 
+/// <summary>Как сравнивать встроенный файл с копией на диске.</summary>
+public enum BundledAssetMatch
+{
+    /// <summary>Побайтово по SHA-256 (манифест, каталог скинов, аддон).</summary>
+    Hash,
+
+    /// <summary>Только по размеру — для сотен PNG-портретов (хэшировать 350 файлов дорого).</summary>
+    Size,
+}
+
 /// <summary>
-/// Встроенный в .exe файл: логическое имя managed-ресурса (EmbeddedResource LogicalName)
-/// и путь, по которому он должен лежать рядом с лаунчером.
+/// Встроенный в .exe файл: логическое имя managed-ресурса (EmbeddedResource LogicalName),
+/// путь, по которому он должен лежать рядом с лаунчером, и режим сверки с диском.
 /// </summary>
-public sealed record BundledAsset(string ResourceName, string RelativePath);
+public sealed record BundledAsset(
+    string ResourceName,
+    string RelativePath,
+    BundledAssetMatch Match = BundledAssetMatch.Hash);
 
 /// <summary>Результат развёртывания одного встроенного файла.</summary>
 public enum BundledAssetState
@@ -113,11 +126,13 @@ public static class BundledAssetsExtractor
         using var buffer = new MemoryStream();
         embedded.CopyTo(buffer);
         byte[] embeddedBytes = buffer.ToArray();
-        string embeddedHash = Sha256(embeddedBytes);
-
         if (File.Exists(target))
         {
-            if (FileHashEquals(target, embeddedHash))
+            // Портреты (350 PNG) сверяем по размеру — хэширование каждого файла на старте дорого.
+            bool same = asset.Match == BundledAssetMatch.Size
+                ? new FileInfo(target).Length == embeddedBytes.Length
+                : FileHashEquals(target, Sha256(embeddedBytes));
+            if (same)
             {
                 log?.Invoke($"[assets] актуален: {target}");
                 return new BundledAssetOutcome(asset.RelativePath, target, BundledAssetState.UpToDate);

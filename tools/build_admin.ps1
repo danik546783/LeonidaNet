@@ -13,6 +13,9 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $proj = Join-Path $repoRoot 'src\LeonidaNet.Launcher\LeonidaNet.Launcher.csproj'
 $out = Join-Path $repoRoot 'LeonidaNet_Admin'
 
+Write-Host '==> dotnet clean (AdminBuild · сбрасываем закешированные EmbeddedResource, вкл. портреты)'
+dotnet clean $proj -c AdminBuild -r win-x64 | Out-Null
+
 Write-Host '==> dotnet publish (AdminBuild · win-x64 · self-contained · single-file · ADMIN_BUILD)'
 dotnet publish $proj -c AdminBuild -r win-x64 --self-contained true `
     -p:DefineConstants=ADMIN_BUILD `

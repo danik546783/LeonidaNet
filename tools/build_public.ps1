@@ -10,6 +10,9 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $proj = Join-Path $repoRoot 'src\LeonidaNet.Launcher\LeonidaNet.Launcher.csproj'
 $out = Join-Path $repoRoot 'publish'
 
+Write-Host '==> dotnet clean (Release · сбрасываем закешированные EmbeddedResource, вкл. портреты)'
+dotnet clean $proj -c Release -r win-x64 | Out-Null
+
 Write-Host '==> dotnet publish (Release · win-x64 · self-contained · single-file)'
 dotnet publish $proj -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `

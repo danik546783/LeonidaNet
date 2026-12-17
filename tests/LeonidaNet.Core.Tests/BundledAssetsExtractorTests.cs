@@ -130,6 +130,79 @@ public class BundledAssetsExtractorTests
     }
 
     [Fact]
+    public void Catalog_MapsPortraitResourceNames_ToSkinImagePaths()
+    {
+        string[] names =
+        {
+            "LeonidaNet.manifest.json",
+            "LeonidaNet.skins_img.2.png",
+            "LeonidaNet.skins_img.10.png",
+            "LeonidaNet.skins_img.", // пустое имя — игнорируем
+            "Other.skins_img.5.png",
+        };
+
+        IReadOnlyList<BundledAsset> assets = BundledAssetsCatalog.FromResourceNames(
+            names, "LeonidaNet.skins_img.", "assets/skins_img");
+
+        Assert.Equal(2, assets.Count);
+        Assert.Equal("LeonidaNet.skins_img.10.png", assets[0].ResourceName); // Ordinal-сортировка
+        Assert.Equal(Path.Combine("assets/skins_img", "10.png"), assets[0].RelativePath);
+        Assert.Equal(BundledAssetMatch.Size, assets[0].Match);
+        Assert.Equal(Path.Combine("assets/skins_img", "2.png"), assets[1].RelativePath);
+    }
+
+    [Fact]
+    public void Catalog_ReturnsEmpty_WhenNoPortraitsEmbedded()
+    {
+        IReadOnlyList<BundledAsset> assets = BundledAssetsCatalog.FromResourceNames(
+            new[] { "LeonidaNet.manifest.json", "LeonidaNet.skins.json" },
+            "LeonidaNet.skins_img.", "assets/skins_img");
+
+        Assert.Empty(assets);
+    }
+
+    [Fact]
+    public void Extract_SizeMode_SkipsFileWithSameSize()
+    {
+        using var dir = new TempDir();
+        var portrait = new BundledAsset("LeonidaNet.skins_img.1.png", Path.Combine("assets", "skins_img", "1.png"),
+            BundledAssetMatch.Size);
+        string path = Path.Combine(dir.Root, "assets", "skins_img", "1.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        byte[] sameSizeDifferentBytes = "XXXXXXXX"u8.ToArray();
+        File.WriteAllBytes(path, sameSizeDifferentBytes);
+        File.SetLastWriteTimeUtc(path, EmbeddedUtc.AddDays(-1));
+
+        BundledAssetsResult result = BundledAssetsExtractor.Extract(
+            new[] { portrait },
+            Provider(("LeonidaNet.skins_img.1.png", "PORTRAIT")),
+            dir.Root, Path.Combine(dir.Root, "fallback"), EmbeddedUtc);
+
+        Assert.Equal(BundledAssetState.UpToDate, result.Outcomes[0].State);
+        Assert.Equal(sameSizeDifferentBytes, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void Extract_SizeMode_ReplacesFileWithDifferentSize()
+    {
+        using var dir = new TempDir();
+        var portrait = new BundledAsset("LeonidaNet.skins_img.1.png", Path.Combine("assets", "skins_img", "1.png"),
+            BundledAssetMatch.Size);
+        string path = Path.Combine(dir.Root, "assets", "skins_img", "1.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, new byte[] { 1, 2 });
+        File.SetLastWriteTimeUtc(path, EmbeddedUtc.AddDays(-5));
+
+        BundledAssetsResult result = BundledAssetsExtractor.Extract(
+            new[] { portrait },
+            Provider(("LeonidaNet.skins_img.1.png", "PORTRAIT")),
+            dir.Root, Path.Combine(dir.Root, "fallback"), EmbeddedUtc);
+
+        Assert.Equal(BundledAssetState.Extracted, result.Outcomes[0].State);
+        Assert.Equal("PORTRAIT", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void Hashes_AreStable_LowerHex()
     {
         string hash = BundledAssetsExtractor.Sha256(Encoding.UTF8.GetBytes("abc"));

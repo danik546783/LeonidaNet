@@ -16,6 +16,12 @@ internal static class BundledAssets
     public const string AddonResource = "LeonidaNet.LeonidaNet_Addon.dll";
     public const string AddonFileName = "LeonidaNet_Addon.dll";
 
+    /// <summary>Логический префикс ресурсов-портретов: LeonidaNet.skins_img.&lt;id&gt;.png.</summary>
+    public const string PortraitsResourcePrefix = "LeonidaNet.skins_img.";
+
+    /// <summary>Папка портретов относительно App.AssetRoot (её и читает галерея скинов).</summary>
+    public const string PortraitsFolder = "assets/skins_img";
+
     /// <summary>Встроенные файлы: имя managed-ресурса + путь рядом с лаунчером.</summary>
     private static readonly BundledAsset[] Assets =
     {
@@ -27,6 +33,27 @@ internal static class BundledAssets
     /// <summary>Поток managed-ресурса из этой сборки (null, если аддон не был собран при компиляции).</summary>
     public static Stream? Open(string resourceName) =>
         typeof(BundledAssets).Assembly.GetManifestResourceStream(resourceName);
+
+    /// <summary>
+    /// Полный список встроенных файлов: фиксированные (манифест, каталог скинов, аддон) +
+    /// все PNG-портреты, реально зашитые при сборке (их количество задаёт tools/crop_skins.py).
+    /// </summary>
+    private static IReadOnlyList<BundledAsset> AllAssets()
+    {
+        var portraits = BundledAssetsCatalog.FromResourceNames(
+            typeof(BundledAssets).Assembly.GetManifestResourceNames(),
+            PortraitsResourcePrefix,
+            PortraitsFolder,
+            BundledAssetMatch.Size);
+        if (portraits.Count == 0)
+            return Assets;
+
+        var all = new BundledAsset[Assets.Length + portraits.Count];
+        Assets.CopyTo(all, 0);
+        for (int i = 0; i < portraits.Count; i++)
+            all[Assets.Length + i] = portraits[i];
+        return all;
+    }
 
     /// <summary>
     /// Развернуть встроенные файлы и вернуть каталог-«корень» для чтения (App.AssetRoot).
@@ -42,7 +69,7 @@ internal static class BundledAssets
             : DateTime.UtcNow;
         try
         {
-            return BundledAssetsExtractor.Extract(Assets, Open, exeDir, fallback, embeddedUtc).RootDirectory;
+            return BundledAssetsExtractor.Extract(AllAssets(), Open, exeDir, fallback, embeddedUtc).RootDirectory;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
         {
