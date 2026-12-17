@@ -682,7 +682,6 @@ public partial class MainWindow
         await RunAdminActionAsync(p, "event", eventId: eventId);
     }
 
-
     /// <summary>
     /// Модальный диалог ввода для админ-действий: options != null — выпадающий список
     /// (DarkCombo), иначе текстовое поле (GlassInput). Возвращает null при отмене/Esc/крестике.
