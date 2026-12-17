@@ -1,4 +1,4 @@
-# Собирает ПРИВАТНУЮ ADMIN_BUILD-сборку лаунчера (админ-панель + HWID: 00000000).
+﻿# Собирает ПРИВАТНУЮ ADMIN_BUILD-сборку лаунчера (админ-панель + HWID: 00000000).
 # Usage: powershell -ExecutionPolicy Bypass -File tools\build_admin.ps1
 # Результат: LeonidaNet_Admin\ (в .gitignore). Публичный publish\ этим скриптом НЕ трогается.
 $ErrorActionPreference = 'Stop'
