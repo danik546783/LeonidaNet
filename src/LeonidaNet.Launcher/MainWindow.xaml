@@ -979,10 +979,11 @@
                                 </Button.Effect>
                             </Button>
 
-                            <!-- Переключатель одиночного трейнера: текст слева, свитч справа.
-                                 В режиме «Новичок» строка скрыта (code-behind, ApplySkillModeUi). -->
+                            <!-- Переключатель одиночной игры: текст слева, свитч справа.
+                                 Видим в обоих режимах; подпись меняется в code-behind (ApplyLanguage):
+                                 «Режим одиночной игры» в Новичке, «Вернуть одиночный трейнер» в Эксперте. -->
                             <Grid x:Name="TrainerRow" Margin="0,10,0,0">
-                                <TextBlock x:Name="TrainerLabel" Text="Вернуть одиночный трейнер" FontSize="12"
+                                <TextBlock x:Name="TrainerLabel" Text="Режим одиночной игры" FontSize="12"
                                            FontWeight="Medium" Foreground="{StaticResource TextSecondary}"
                                            VerticalAlignment="Center" />
                                 <CheckBox x:Name="TrainerToggle" Style="{StaticResource NeonToggle}"

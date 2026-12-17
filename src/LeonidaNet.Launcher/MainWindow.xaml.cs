@@ -433,7 +433,7 @@ public partial class MainWindow : Window
         ServerModeText.Text = T(_beginnerMode ? "server.mode.beginner" : "server.mode");
         VipButton.Content = T("btn.vip");
         TelegramButton.Content = T("btn.telegram");
-        TrainerLabel.Text = T("toggle.trainer");
+        TrainerLabel.Text = T(_beginnerMode ? "toggle.singleplayer" : "toggle.trainer");
         CrashLogButton.Content = T("btn.crash_log");
         NewsCard.ToolTip = T("card.news");
 
@@ -1995,8 +1995,8 @@ public partial class MainWindow : Window
     /// <summary>
     /// «Новичок» скрывает технические элементы: версии Vodka, профиль консоли Series S/X,
     /// кнопку «Указать папку готовой сборки», тумблеры «Запустить после установки» /
-    /// «Автообновление сборки и мода» и строку «Вернуть одиночный трейнер».
-    /// «Эксперт» возвращает всё как было.
+    /// «Автообновление сборки и мода». Строка «Режим одиночной игры» (TrainerRow)
+    /// видна ВСЕГДА — и в «Новичке», и в «Эксперте» (подпись меняется в ApplyLanguage).
     /// </summary>
     private void ApplySkillModeUi()
     {
@@ -2009,7 +2009,7 @@ public partial class MainWindow : Window
         PickBuildFolderButton.Visibility = advanced;
         RunAfterInstallToggle.Visibility = advanced;
         AutoUpdateToggle.Visibility = advanced;
-        TrainerRow.Visibility = advanced;
+        TrainerRow.Visibility = Visibility.Visible;
     }
 
     // ---------- «❓ Не могу запустить!» — glass-шпаргалка из 4 шагов ----------
@@ -2190,6 +2190,15 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Безопасный фон glass-кнопок в toast: пробует ресурс «GlassCard»,
+    /// а при его отсутствии возвращает тёмный fallback-кисть —
+    /// диалог подтверждения никогда не падает с ResourceReferenceKeyNotFoundException.
+    /// </summary>
+    private Brush GlassButtonBackground()
+        => TryFindResource("GlassCard") as Brush
+           ?? new SolidColorBrush(Color.FromArgb(240, 18, 20, 34));
+
+    /// <summary>
     /// Toast с подтверждением: сообщение + кнопки «Да»/«Нет» (вместо MessageBox.Show YesNo).
     /// Не автоскрывается — ждём решение пользователя.
     /// </summary>
@@ -2238,7 +2247,7 @@ public partial class MainWindow : Window
             FontSize = 11.5,
             FontWeight = FontWeights.Bold,
             Foreground = (Brush)FindResource("NeonMint"),
-            Background = (Brush)FindResource("GlassOuter"),
+            Background = GlassButtonBackground(),
             BorderBrush = (Brush)FindResource("NeonMint"),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(12, 5, 12, 5),
@@ -2256,7 +2265,7 @@ public partial class MainWindow : Window
             FontSize = 11.5,
             FontWeight = FontWeights.Bold,
             Foreground = (Brush)FindResource("TextMuted"),
-            Background = (Brush)FindResource("GlassOuter"),
+            Background = GlassButtonBackground(),
             BorderBrush = (Brush)FindResource("GlassEdge"),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(12, 5, 12, 5),

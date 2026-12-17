@@ -182,6 +182,7 @@ public static class UiText
         ["btn.telegram"] = ("Telegram-канал", "Telegram channel"),
         ["btn.crash_log"] = ("Скопировать краш-лог", "Copy crash log"),
         ["toggle.trainer"] = ("Вернуть одиночный трейнер", "Restore single-player trainer"),
+        ["toggle.singleplayer"] = ("Режим одиночной игры", "Singleplayer mode"),
 
         // ── VRAM-профиль NVIDIA (vodka.exe nvprofile) ──
         ["btn.vram_profile"] = ("⚡ Применить VRAM-профиль ({0} МБ)", "⚡ Apply VRAM profile ({0} MB)"),
