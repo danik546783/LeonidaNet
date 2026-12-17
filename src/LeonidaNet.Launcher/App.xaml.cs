@@ -22,6 +22,13 @@ public partial class App : Application
     private static Mutex? _instanceMutex;
     private static bool _ownsInstanceMutex;
 
+    /// <summary>
+    /// Каталог, из которого лаунчер читает manifest.json / assets/skins.json / LeonidaNet_Addon.dll.
+    /// По умолчанию — папка exe; если она защищена от записи, встроенные ресурсы разворачиваются
+    /// в %LOCALAPPDATA%\LeonidaNet и App.AssetRoot указывает туда (см. BundledAssets.Materialize).
+    /// </summary>
+    public static string AssetRoot { get; private set; } = AppContext.BaseDirectory;
+
     public App()
     {
         // Глобальный перехват необработанных исключений (§3.7 п.4): краш-лог рядом с exe + MessageBox.
@@ -44,6 +51,10 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
+
+        // Встроенные в .exe ресурсы (manifest.json, assets/skins.json, LeonidaNet_Addon.dll)
+        // разворачиваем ДО первого чтения: окно и каталог скинов работают уже с App.AssetRoot.
+        AssetRoot = BundledAssets.Materialize();
 
         // Первая копия: слушаем сигналы «activate» от повторных кликов по .exe.
         _ = ListenForActivateAsync();

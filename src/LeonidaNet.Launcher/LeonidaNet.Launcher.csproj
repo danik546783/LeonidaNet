@@ -12,13 +12,18 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
 
-  <!-- Каталог скинов и фото-превью рядом с exe: лаунчер читает assets/skins.json и
-       assets/skins_img/<id>.png из AppContext.BaseDirectory (поле preview каталога). -->
+  <!-- Встроенные в .exe ресурсы: манифест, каталог скинов и аддон. Подписчик скачивает
+       ОДИН LeonidaNet.Launcher.exe — при старте App разворачивает эти файлы рядом с exe
+       (LeonidaNet.Core.Bundled.BundledAssetsExtractor) или в %LOCALAPPDATA%\LeonidaNet. -->
   <ItemGroup>
-    <None Include="..\..\assets\skins.json" Link="assets\skins.json"
-          CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\assets\skins_img\**" LinkBase="assets\skins_img"
-          CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="..\..\manifest.json" LogicalName="LeonidaNet.manifest.json" />
+    <EmbeddedResource Include="..\..\assets\skins.json" LogicalName="LeonidaNet.skins.json" />
+    <EmbeddedResource Include="..\..\addon\target\release\LeonidaNet_Addon.dll"
+                      LogicalName="LeonidaNet.LeonidaNet_Addon.dll"
+                      Condition="Exists('..\..\addon\target\release\LeonidaNet_Addon.dll')" />
+    <EmbeddedResource Include="..\..\publish\LeonidaNet_Addon.dll"
+                      LogicalName="LeonidaNet.LeonidaNet_Addon.dll"
+                      Condition="!Exists('..\..\addon\target\release\LeonidaNet_Addon.dll') And Exists('..\..\publish\LeonidaNet_Addon.dll')" />
   </ItemGroup>
 
 </Project>

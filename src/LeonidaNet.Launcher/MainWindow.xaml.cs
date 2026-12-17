@@ -165,8 +165,9 @@ public partial class MainWindow : Window
         _isCreator = File.Exists(Path.Combine(AppContext.BaseDirectory, "creator.key"));
         CreatorBadge.Visibility = _isCreator ? Visibility.Visible : Visibility.Collapsed;
 
-        // Каталог скинов (§4 п.2): assets/skins.json рядом с exe, fallback — встроенный дефолт.
-        _skins = SkinCatalog.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "assets", "skins.json"));
+        // Каталог скинов (§4 п.2): assets/skins.json из App.AssetRoot (развёрнут из встроенного
+        // ресурса exe), fallback — встроенный дефолт SkinCatalog.
+        _skins = SkinCatalog.LoadFromFile(Path.Combine(App.AssetRoot, "assets", "skins.json"));
         SelectSkin(prefs.SkinId, persist: false);
 
         // Лента новостей из manifest.json (§4 п.3) + тикер-полоса 28px над Action Dock (§1).
@@ -901,7 +902,7 @@ public partial class MainWindow : Window
         {
             string full = Path.IsPathRooted(previewPath)
                 ? previewPath
-                : Path.Combine(AppContext.BaseDirectory, previewPath);
+                : Path.Combine(App.AssetRoot, previewPath);
             if (!File.Exists(full))
                 return null;
 
@@ -1091,7 +1092,9 @@ public partial class MainWindow : Window
         try
         {
             // «Подкладка» локальных Co-Op файлов (LeonidaNet_Addon.dll и т.п.) + install_mode.txt.
-            IReadOnlyList<string> applied = InstalledBuildApplier.ApplyCoop(folder, AppContext.BaseDirectory);
+            // Аддон берём из App.AssetRoot (развёрнут из встроенного ресурса .exe).
+            IReadOnlyList<string> applied = InstalledBuildApplier.ApplyCoop(
+                folder, BundledAssets.EnsureAddonDirectory(App.AssetRoot));
             coopSummary = applied.Count > 0 ? string.Join(", ", applied) : T("coop.no_files");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1215,10 +1218,10 @@ public partial class MainWindow : Window
 
     // ---------- Скачивание сборки: прогресс + версия + отмена ----------
 
-    /// <summary>manifest.json рядом с exe (или выше по дереву); null если не найден/не разобран.</summary>
+    /// <summary>manifest.json из App.AssetRoot (или выше по дереву); null если не найден/не разобран.</summary>
     private static LauncherManifest? LoadManifest()
     {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
+        DirectoryInfo? dir = new(App.AssetRoot);
         for (int i = 0; i < 4 && dir is not null; i++, dir = dir.Parent)
         {
             string path = Path.Combine(dir.FullName, "manifest.json");
@@ -1323,7 +1326,7 @@ public partial class MainWindow : Window
             // Co-Op прослойка (install_mode.txt + локальные файлы мода) — в КОРЕНЬ папки игры:
             // vodka.exe хостит игру из папки игры, поэтому dxgi.dll/version.dll/menyooConfig.ini
             // должны лежать рядом с game_scarlett_master.exe, а не в подпапке сборки.
-            try { InstalledBuildApplier.ApplyCoop(folder, AppContext.BaseDirectory); }
+            try { InstalledBuildApplier.ApplyCoop(folder, BundledAssets.EnsureAddonDirectory(App.AssetRoot)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* не критично */ }
 
             // Обязательные runtime-компоненты Vodka (D3D12 Agility SDK / SDL3 / DLSS) — те же
@@ -1413,7 +1416,8 @@ public partial class MainWindow : Window
         }
         try
         {
-            IReadOnlyList<string> applied = InstalledBuildApplier.ApplyCoop(folder, AppContext.BaseDirectory);
+            IReadOnlyList<string> applied = InstalledBuildApplier.ApplyCoop(
+                folder, BundledAssets.EnsureAddonDirectory(App.AssetRoot));
             bool hasAddon = applied.Any(a =>
                 !string.Equals(a, StrictCoOpConfig.InstallModeFileName, StringComparison.OrdinalIgnoreCase));
             StatusText.Text = hasAddon ? T("pill.install_coop") : T("pill.no_local_files");
