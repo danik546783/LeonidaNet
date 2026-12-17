@@ -1,14 +1,18 @@
 ﻿# Собирает ПРИВАТНУЮ ADMIN_BUILD-сборку лаунчера (админ-панель + HWID: 00000000).
 # Usage: powershell -ExecutionPolicy Bypass -File tools\build_admin.ps1
 # Результат: LeonidaNet_Admin\ (в .gitignore). Публичный publish\ этим скриптом НЕ трогается.
+#
+# Конфигурация AdminBuild (а не Release): admin-код живёт в отдельных
+# obj\AdminBuild\ и bin\AdminBuild\, поэтому инкрементальная сборка публичного
+# Release никогда не подхватит уже скомпилированный ADMIN_BUILD-код.
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $proj = Join-Path $repoRoot 'src\LeonidaNet.Launcher\LeonidaNet.Launcher.csproj'
 $out = Join-Path $repoRoot 'LeonidaNet_Admin'
 
-Write-Host '==> dotnet publish (Release · net8.0-windows · DefineConstants=ADMIN_BUILD)'
-dotnet publish $proj -c Release -p:DefineConstants=ADMIN_BUILD -o $out
+Write-Host '==> dotnet publish (AdminBuild · net8.0-windows · DefineConstants=ADMIN_BUILD)'
+dotnet publish $proj -c AdminBuild -p:DefineConstants=ADMIN_BUILD -o $out
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
 # Аддон и манифест рядом с админ-exe (addon/build.ps1 кладёт DLL в publish\ и LeonidaNet_Admin\).
