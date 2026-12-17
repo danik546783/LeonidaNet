@@ -3,7 +3,8 @@ namespace LeonidaNet.Core.Tests;
 using LeonidaNet.Core.GameFolder;
 using LeonidaNet.Core.Saves;
 
-/// <summary>«🗑 Удалить сборку и мод» + чистка корневого мусора: изоляция _LeonidaNet, restore сейвов.</summary>
+/// <summary>«🗑 Удалить сборку и мод» + чистка корневого мусора: полная зачистка корня игры,
+/// защита родных файлов GTA 6, снятие ReadOnly, изоляция _LeonidaNet, restore сейвов.</summary>
 public class BuildCleanupTests
 {
     [Fact]
@@ -40,32 +41,137 @@ public class BuildCleanupTests
     }
 
     [Fact]
-    public void UninstallBuild_RemovesLeonidaDirAndInjectedFiles_KeepsGameAndRuntime()
+    public void UninstallBuild_PurgesBuildModAndRuntime_KeepsNativeGameFiles()
     {
         using var tmp = new TempDir();
         string game = Path.Combine(tmp.Root, "game");
+        // Сборка, карантин, папки мода/runtime и внедрённые файлы — всё сносится целиком.
         Directory.CreateDirectory(Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName, "Vodka"));
+        Directory.CreateDirectory(Path.Combine(game, ".leonidanet-quarantine"));
+        Directory.CreateDirectory(Path.Combine(game, "addons"));
+        Directory.CreateDirectory(Path.Combine(game, "menyooStuff", "potholes"));
         Directory.CreateDirectory(Path.Combine(game, "D3D12"));
+        Directory.CreateDirectory(Path.Combine(game, "dlss"));
         File.WriteAllText(Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName, "vodka.exe"), "build");
+        File.WriteAllText(Path.Combine(game, ".leonidanet-quarantine", "stray.dll"), "stray");
         File.WriteAllText(Path.Combine(game, "dxgi.dll"), "proxy");
         File.WriteAllText(Path.Combine(game, "install_mode.txt"), "coop");
         File.WriteAllText(Path.Combine(game, "menyooConfig.ini"), "cfg");
         File.WriteAllText(Path.Combine(game, "SDL3.dll"), "runtime");
+        File.WriteAllText(Path.Combine(game, "vodka.exe"), "legacy-runner");
         File.WriteAllText(Path.Combine(game, "D3D12", "D3D12Core.dll"), "runtime");
+        File.WriteAllText(Path.Combine(game, ".vodka-install.lock"), "lock");
+        // Родные файлы и папки GTA 6 — СТРОГО не трогаем.
         File.WriteAllText(Path.Combine(game, "game_scarlett_master.exe"), "game");
+        File.WriteAllText(Path.Combine(game, "stream.rpf"), "rpf");
+        Directory.CreateDirectory(Path.Combine(game, "data", "7952987A"));
+        File.WriteAllText(Path.Combine(game, "data", "7952987A", "cache.bin"), "native");
+        Directory.CreateDirectory(Path.Combine(game, "pack"));
+        File.WriteAllText(Path.Combine(game, "pack", "item.bin"), "native");
 
         BuildUninstallResult result = BuildCleanup.UninstallBuild(game, profileFolder: null);
 
         Assert.False(Directory.Exists(Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName)));
+        Assert.False(Directory.Exists(Path.Combine(game, ".leonidanet-quarantine")));
+        Assert.False(Directory.Exists(Path.Combine(game, "addons")));
+        Assert.False(Directory.Exists(Path.Combine(game, "menyooStuff")));
+        Assert.False(Directory.Exists(Path.Combine(game, "D3D12")));
+        Assert.False(Directory.Exists(Path.Combine(game, "dlss")));
         Assert.False(File.Exists(Path.Combine(game, "dxgi.dll")));
         Assert.False(File.Exists(Path.Combine(game, "install_mode.txt")));
         Assert.False(File.Exists(Path.Combine(game, "menyooConfig.ini")));
-        // Runtime-компоненты и файлы игры остаются (зависимости игры, переустановятся сами).
-        Assert.True(File.Exists(Path.Combine(game, "SDL3.dll")));
-        Assert.True(File.Exists(Path.Combine(game, "D3D12", "D3D12Core.dll")));
+        Assert.False(File.Exists(Path.Combine(game, "SDL3.dll")));
+        Assert.False(File.Exists(Path.Combine(game, "vodka.exe")));
+        Assert.False(File.Exists(Path.Combine(game, ".vodka-install.lock")));
+        // Родные файлы и папки GTA 6 СТРОГО не тронуты.
         Assert.True(File.Exists(Path.Combine(game, "game_scarlett_master.exe")));
+        Assert.True(File.Exists(Path.Combine(game, "stream.rpf")));
+        Assert.True(File.Exists(Path.Combine(game, "data", "7952987A", "cache.bin")));
+        Assert.True(File.Exists(Path.Combine(game, "pack", "item.bin")));
         Assert.False(result.SavesRestored);
         Assert.Contains(Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName), result.RemovedPaths);
+    }
+
+    [Fact]
+    public void CleanupRootJunk_PurgesFullList_KeepsNativeGameFiles()
+    {
+        using var tmp = new TempDir();
+        string game = Path.Combine(tmp.Root, "game");
+        string[] purgeDirs = ["addons", "bins", "config", "licenses", "scripts", "shader-replace", "relay"];
+        string[] purgeFiles =
+        [
+            "SDL3.dll", "vodka-launcher.exe", "menyoo-preview.exe", "bindings.ini", "LICENSE",
+            "sdl3-license.txt", "README.md", "README", "asset-policy.md",
+            "Install-Menyoo.bat", "Uninstall-Menyoo.bat", "Update-Menyoo.bat",
+        ];
+        foreach (string dir in purgeDirs)
+            Directory.CreateDirectory(Path.Combine(game, dir));
+        foreach (string file in purgeFiles)
+            File.WriteAllText(Path.Combine(game, file), "junk");
+        // Родные файлы GTA 6: точные имена, расширения, префиксы + папки data\ и pack\.
+        File.WriteAllText(Path.Combine(game, "game_scarlett_master.exe"), "game");
+        File.WriteAllText(Path.Combine(game, "appxmanifest.xml"), "manifest");
+        File.WriteAllText(Path.Combine(game, "Catalog000.bin"), "catalog");
+        File.WriteAllText(Path.Combine(game, "MicrosoftGame.Config"), "config");
+        File.WriteAllText(Path.Combine(game, "microsoft_gameconfig.bin"), "gc");
+        File.WriteAllText(Path.Combine(game, "resources.pri"), "pri");
+        File.WriteAllText(Path.Combine(game, "layout_ui.xml"), "layout");
+        File.WriteAllText(Path.Combine(game, "xbs_core.bin"), "xbs");
+        File.WriteAllText(Path.Combine(game, "video.xvd"), "xvd");
+        File.WriteAllText(Path.Combine(game, "chunk.parts"), "parts");
+        File.WriteAllText(Path.Combine(game, "meta.alignmentchunk"), "alignment");
+        Directory.CreateDirectory(Path.Combine(game, "data", "7952987A", "saves"));
+        File.WriteAllText(Path.Combine(game, "data", "7952987A", "saves", "player.sav"), "save");
+        Directory.CreateDirectory(Path.Combine(game, "pack"));
+        File.WriteAllText(Path.Combine(game, "pack", "item.bin"), "native");
+
+        BuildCleanup.CleanupRootJunk(game);
+
+        foreach (string dir in purgeDirs)
+            Assert.False(Directory.Exists(Path.Combine(game, dir)), dir + " должен быть удалён");
+        foreach (string file in purgeFiles)
+            Assert.False(File.Exists(Path.Combine(game, file)), file + " должен быть удалён");
+        // Родные файлы GTA 6 СТРОГО не тронуты.
+        Assert.True(File.Exists(Path.Combine(game, "game_scarlett_master.exe")));
+        Assert.True(File.Exists(Path.Combine(game, "appxmanifest.xml")));
+        Assert.True(File.Exists(Path.Combine(game, "Catalog000.bin")));
+        Assert.True(File.Exists(Path.Combine(game, "MicrosoftGame.Config")));
+        Assert.True(File.Exists(Path.Combine(game, "microsoft_gameconfig.bin")));
+        Assert.True(File.Exists(Path.Combine(game, "resources.pri")));
+        Assert.True(File.Exists(Path.Combine(game, "layout_ui.xml")));
+        Assert.True(File.Exists(Path.Combine(game, "xbs_core.bin")));
+        Assert.True(File.Exists(Path.Combine(game, "video.xvd")));
+        Assert.True(File.Exists(Path.Combine(game, "chunk.parts")));
+        Assert.True(File.Exists(Path.Combine(game, "meta.alignmentchunk")));
+        Assert.True(File.Exists(Path.Combine(game, "data", "7952987A", "saves", "player.sav")));
+        Assert.True(File.Exists(Path.Combine(game, "pack", "item.bin")));
+    }
+
+    [Fact]
+    public void CleanupRootJunk_RemovesReadOnlyFilesAndTrees()
+    {
+        using var tmp = new TempDir();
+        string game = Path.Combine(tmp.Root, "game");
+        Directory.CreateDirectory(game);
+        // ReadOnly .lock-файл и дерево menyooStuff с ReadOnly-вложениями — должны удаляться.
+        string lockFile = Path.Combine(game, ".vodka-install.lock");
+        File.WriteAllText(lockFile, "lock");
+        File.SetAttributes(lockFile, FileAttributes.ReadOnly);
+
+        string tree = Path.Combine(game, "menyooStuff", "potholes");
+        Directory.CreateDirectory(tree);
+        File.WriteAllText(Path.Combine(tree, "plan.txt"), "pothole");
+        File.WriteAllText(Path.Combine(game, "dxgi.dll"), "proxy");
+        File.SetAttributes(Path.Combine(tree, "plan.txt"), FileAttributes.ReadOnly);
+        File.SetAttributes(tree, FileAttributes.ReadOnly);
+        File.SetAttributes(Path.Combine(game, "menyooStuff"), FileAttributes.ReadOnly);
+
+        List<string> removed = BuildCleanup.CleanupRootJunk(game);
+
+        Assert.False(File.Exists(lockFile));
+        Assert.False(Directory.Exists(Path.Combine(game, "menyooStuff")));
+        Assert.False(File.Exists(Path.Combine(game, "dxgi.dll")));
+        Assert.Contains(lockFile, removed);
     }
 
     [Fact]

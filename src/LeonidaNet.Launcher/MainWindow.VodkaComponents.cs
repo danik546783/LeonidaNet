@@ -52,6 +52,11 @@ public partial class MainWindow
         {
             ShowToast(F("download.components_failed", ex.Message), isError: true);
         }
+        finally
+        {
+            // Состояние «✔ Скачано»/активности кнопки «⬇ Скачать» следует за наличием компонентов.
+            UpdateUpdateButton();
+        }
     }
 
     // ---------- «🗑 Удалить сборку и мод» ----------

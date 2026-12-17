@@ -46,6 +46,12 @@ public partial class MainWindow : Window
     private bool _downloading;
     private double _downloadPercent;
 
+    /// <summary>
+    /// Пайплайн «▶ ИГРАТЬ В 1 КЛИК» сам управляет последовательностью: во время докачки сборки
+    /// внутри клика тумблер «Запустить после установки» не должен запускать игру отдельно.
+    /// </summary>
+    private bool _oneClickSuppressAutoLaunch;
+
     /// <summary>История версий сборок (versions_history.json) + фоновое автообновление из GitHub API.</summary>
     private readonly VersionsHistoryStore _versions = VersionsHistoryStore.CreateDefault();
     private readonly Dictionary<string, List<VersionEntry>> _versionCatalog = new(StringComparer.OrdinalIgnoreCase);
@@ -407,7 +413,8 @@ public partial class MainWindow : Window
         PickBuildFolderText.Text = T("btn.pick_build_folder");
 
         // Action dock + статус.
-        PlayButton.Content = T("btn.play");
+        PlayButton.Content = T("btn.play.oneclick");
+        PlayButtonCaption.Text = T("caption.play.oneclick");
         UpdateUpdateButton();
         RepairButton.Content = T("btn.repair");
         UninstallButton.Content = T("btn.uninstall");
@@ -1141,7 +1148,8 @@ public partial class MainWindow : Window
 
     private void UpdateButton_Click(object sender, RoutedEventArgs e)
     {
-        // «⬇ Скачать»: сборка уже установлена → просто обновляем пилюли; иначе — скачивание.
+        // «⬇ Скачать»: сборка + runtime-компоненты на месте → просто обновляем пилюли;
+        // сборка есть, но компонентов нет → тихая доустановка; иначе — полное скачивание.
         if (_downloading)
             return;
         string folder = GameFolderBox.Text;
@@ -1151,7 +1159,12 @@ public partial class MainWindow : Window
             InstalledBuildReport report = InstalledBuildDetector.Detect(folder);
             if (report.IsReady)
             {
-                StatusText.Text = F("status.build_detected", "Vodka");
+                if (VodkaComponentsInstaller.AllFilesPresent(folder, BuildComponentPlan()))
+                {
+                    StatusText.Text = F("status.build_detected", "Vodka");
+                    return;
+                }
+                _ = InstallVodkaComponentsAsync(folder);
                 return;
             }
         }
@@ -1284,7 +1297,8 @@ public partial class MainWindow : Window
             ShowToast(F("toast.install_ok", runnerName, release.TagName), isError: false);
 
             // Тумблер «Запустить после установки» (по умолчанию ВЫКЛ): авто-запуск сразу после установки.
-            if (RunAfterInstallToggle.IsChecked == true)
+            // В пайплайне «▶ ИГРАТЬ В 1 КЛИК» подавлен — запуск будет в конце единой цепочки.
+            if (RunAfterInstallToggle.IsChecked == true && !_oneClickSuppressAutoLaunch)
                 LaunchGame(folder);
         }
         catch (OperationCanceledException)
@@ -1304,6 +1318,7 @@ public partial class MainWindow : Window
             _downloadCts?.Dispose();
             _downloadCts = null;
             SetDownloadingUi(false);
+            UpdateUpdateButton(); // После разблокировки UI восстановить «✔ Скачано»/активность кнопки.
         }
     }
 
@@ -1533,9 +1548,18 @@ public partial class MainWindow : Window
         DetectInstalledBuild(folder);
     }
 
-    private void PlayButton_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// «▶ ИГРАТЬ В 1 КЛИК» (§3.7): ник → папка → докачка сборки (если её нет) → runtime-компоненты
+    /// (SDL3/D3D12/DLSS) → профиль консоли + VRAM (при первом запуске) → Strict Co-Op конфиг →
+    /// addon.ini → карантин посторонних бинарников → чистый сейв («Пропуск тюрьмы») → запуск
+    /// игры с автоподключением к серверу. Сам скачает, настроит и зайдёт на сервер.
+    /// </summary>
+    private async void PlayButton_Click(object sender, RoutedEventArgs e)
     {
-        // §3.7 п.1: ник → папка → Strict Co-Op → сейв → запуск.
+        if (_downloading)
+            return;
+
+        // §3.7 п.1: ник → папка.
         string nick = NicknameBox.Text.Trim();
         if (!NicknameValidator.IsValid(nick))
         {
@@ -1551,6 +1575,38 @@ public partial class MainWindow : Window
 
         try
         {
+            // Шаг 1: сборки нет — полное скачивание (Vodka + распаковка + Co-Op-прослойка +
+            // runtime-компоненты). Тумблер «Запустить после установки» подавлен: запуск будет
+            // в конце единой цепочки, а не посередине установки.
+            if (!InstalledBuildDetector.Detect(folder).IsReady)
+            {
+                _oneClickSuppressAutoLaunch = true;
+                try
+                {
+                    await StartRunnerDownloadAsync();
+                }
+                finally
+                {
+                    _oneClickSuppressAutoLaunch = false;
+                }
+
+                // Отмена/сбой скачивания — причину уже сообщил StartRunnerDownloadAsync.
+                if (!InstalledBuildDetector.Detect(folder).IsReady)
+                    return;
+            }
+            else if (!VodkaComponentsInstaller.AllFilesPresent(folder, BuildComponentPlan()))
+            {
+                // Шаг 2: сборка на месте, но runtime-компоненты (SDL3/D3D12/DLSS) пропадают.
+                await InstallVodkaComponentsAsync(folder);
+            }
+
+            // Шаг 3: оптимальный профиль консоли — зафиксировать авто-выбор по VRAM, если игрок
+            // его явно не выбирал ('--console' и так строится из ResolveProfile при запуске).
+            EnsureConsoleProfilePinned();
+
+            // Шаг 4: VRAM-профиль ('vodka.exe nvprofile') — один раз при первом запуске (маркер prefs).
+            await EnsureVramProfileAsync(folder);
+
             // Strict Co-Op (§3.4): online-режим + принудительный конфиг + автоподключение.
             StrictCoOpConfig.WriteInstallMode(folder);
             var (relayHost, relayPort) = _dev.RelayEndpoint;
@@ -1558,8 +1614,8 @@ public partial class MainWindow : Window
             var (serverHost, serverPort) = _dev.ServerEndpoint;
             StrictCoOpConfig.WriteAutoJoin(folder, serverHost, serverPort);
 
-            // §3.5/§7.2: синхронизация профиля (ник/роль/скин/телосложение/стиль) в
-            // %LOCALAPPDATA%\LeonidaNet\addon.ini И в папку игры (рядом с LeonidaNet_Addon.dll).
+            // §3.5/§7.2: синхронизация профиля (ник/роль/скин) в %LOCALAPPDATA%\LeonidaNet\addon.ini
+            // И в папку игры (рядом с LeonidaNet_Addon.dll).
             WriteAddonIni(folder);
 
             // Карантин посторонних бинарников (§3.4 п.4): белый список — файлы самого мода.
@@ -1570,7 +1626,7 @@ public partial class MainWindow : Window
             var quarantined = _verifier.QuarantineStrayBinaries(folder, whitelisted);
 
             // Сейв (§3.3): локальный fallback assets\saves\jason_house, если маркера нет
-            // и включён тумблер «Авто-установка чистого сейва» (§5 п.2).
+            // и включён тумблер «Авто-установка чистого сейва» (§5 п.2) — «Пропуск тюрьмы».
             string profile = Path.Combine(AppContext.BaseDirectory, "profile");
             if (CleanSaveToggle.IsChecked == true && !SaveInstaller.MarkerExists(profile))
             {
@@ -1817,6 +1873,78 @@ public partial class MainWindow : Window
         }
     }
 
+    // ---------- Пайплайн «▶ ИГРАТЬ В 1 КЛИК»: профиль консоли + VRAM ----------
+
+    /// <summary>
+    /// Шаг 1 клик-пайплайна: профиль консоли — если игрок явно не выбирал Series S/X,
+    /// зафиксировать в prefs.json авто-профиль, подобранный по объёму VRAM.
+    /// </summary>
+    private void EnsureConsoleProfilePinned()
+    {
+        var prefs = _prefs.Load();
+        if (!string.IsNullOrWhiteSpace(prefs.ConsoleProfile))
+            return; // Выбор игрока не перетираем.
+        ConsoleProfile resolved = DirectLaunchSpec.ResolveProfile(prefs.ConsoleProfile, _vramBytes);
+        prefs.ConsoleProfile = NvProfileAdvisor.ConsoleArgument(resolved);
+        _prefs.Save(prefs);
+        ApplyConsoleProfileUi(prefs);
+    }
+
+    /// <summary>
+    /// Шаг 1 клик-пайплайна: VRAM-профиль — 'vodka.exe nvprofile' (с запросом прав UAC) выполняется
+    /// ТОЛЬКО при первом запуске: успех фиксируется маркером VramProfileApplied в prefs.json.
+    /// Код 3 «нечего делать» (профиль уже в драйвере) тоже засчитывается как успех.
+    /// Отказ UAC/ошибка — молча повторяем попытку при следующем запуске, игру не прерывая.
+    /// </summary>
+    private async Task EnsureVramProfileAsync(string folder)
+    {
+        var prefs = _prefs.Load();
+        if (prefs.VramProfileApplied)
+            return;
+
+        string? vodkaExe = DirectLaunchSpec.FindRunnerExeIn(folder, DirectLaunchSpec.VodkaExeName);
+        if (vodkaExe is null)
+            return;
+
+        int exitCode = await Task.Run(() => RunNvProfile(vodkaExe, folder));
+        if (exitCode is 0 or 3)
+        {
+            prefs = _prefs.Load();
+            prefs.VramProfileApplied = true;
+            _prefs.Save(prefs);
+            return;
+        }
+        if (exitCode == 2)
+            ShowToast(T("toast.nvprofile_need_admin"), isError: true);
+        // 1 (ошибка) / 4 (отказ UAC) — тихий повтор при следующем «▶ ИГРАТЬ В 1 КЛИК».
+    }
+
+    /// <summary>Запуск 'vodka.exe nvprofile' с запросом прав администратора; 4 — отказ UAC, 1 — сбой запуска.</summary>
+    private static int RunNvProfile(string vodkaExe, string folder)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(vodkaExe, NvProfileAdvisor.NvProfileCommand)
+            {
+                WorkingDirectory = folder,
+                UseShellExecute = true,   // Verb=runas → запрос UAC.
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden,
+            };
+            using var process = Process.Start(psi);
+            process?.WaitForExit(20_000);
+            return process?.HasExited == true ? process.ExitCode : 1;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return 4; // Пользователь отклонил UAC-запрос.
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            return 1;
+        }
+    }
+
     // ---------- Профиль консоли Series S | Series X (§2) ----------
 
     private void ConsoleProfileButton_Click(object sender, RoutedEventArgs e)
@@ -1865,16 +1993,20 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Кнопка скачивания: «⬇ Скачать» (сборки нет) / «✔ Скачано» (сборка на месте,
-    /// клик — повторное скачивание «↻ Обновить» во время загрузки).
+    /// Кнопка скачивания: «⬇ Скачать» (сборка или runtime-компоненты SDL3/D3D12 отсутствуют) /
+    /// «✔ Скачано» (сборка + компоненты на месте): кнопка неактивна (IsEnabled=false, Opacity=0.55);
+    /// снова активируется после «🗑 Удалить сборку и мод», «🛠 Починить» или пропажи компонентов.
     /// </summary>
     private void UpdateUpdateButton()
     {
         string folder = GameFolderBox.Text;
         bool installed = !string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder)
-            && InstalledBuildDetector.Detect(folder).IsReady;
+            && InstalledBuildDetector.Detect(folder).IsReady
+            && VodkaComponentsInstaller.AllFilesPresent(folder, BuildComponentPlan());
         UpdateButton.Content = T(installed ? "btn.downloaded" : "btn.download");
         UpdateButton.ToolTip = T(installed ? "tooltip.re_download" : "tooltip.download");
+        UpdateButton.IsEnabled = !installed;
+        UpdateButton.Opacity = installed ? 0.55 : 1.0;
     }
 
     // ---------- Мини-лента новостей (§4 п.3) ----------

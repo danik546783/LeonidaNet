@@ -73,6 +73,9 @@ public static class UiText
 
         // ── Action dock ──
         ["btn.play"] = ("▶  ИГРАТЬ", "▶  PLAY"),
+        ["btn.play.oneclick"] = ("▶  ИГРАТЬ В 1 КЛИК", "▶  PLAY IN 1 CLICK"),
+        ["caption.play.oneclick"] = ("Сам скачает, настроит графику и зайдёт на сервер",
+            "Downloads everything, tunes graphics and joins the server for you"),
         ["btn.download"] = ("⬇  Скачать", "⬇  Download"),
         ["btn.update"] = ("↻  Обновить", "↻  Update"),
         ["btn.downloaded"] = ("✔  Скачано", "✔  Downloaded"),

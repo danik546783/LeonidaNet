@@ -11,11 +11,15 @@ public sealed record BuildUninstallResult(
 
 /// <summary>
 /// Удаление сборки и мода («🗑 Удалить сборку и мод») и чистка корневого мусора («🛠 Починить»):
-/// удаляется &lt;gameFolder&gt;\_LeonidaNet (сборка + стейджинг мода) и внедрённые корневые файлы
-/// (dxgi.dll и др.), сейвы игрока возвращаются из последнего бэкапа
-/// &lt;профиль&gt;\.before-leonidanet\&lt;timestamp&gt;\ (см. SaveInstaller.BackupExistingSaves).
-/// Файлы обязательных runtime-компонентов (SDL3.dll, D3D12\, dlss\) — зависимости самой игры
-/// и НЕ удаляются (идемпотентно доустанавливаются при следующем скачивании).
+/// ПОЛНАЯ зачистка корня папки игры — сборка (_LeonidaNet), карантин, папки мода и runtime-компонентов
+/// (addons/bins/config/D3D12/dlss/licenses/menyooStuff/scripts/shader-replace/examples/docs/linux/relay),
+/// внедрённые корневые файлы (dxgi.dll и др.), бинарники Vodka/Menyoo и мусор архивов. Атрибут ReadOnly
+/// снимается перед удалением, чтобы .lock- и системные файлы не пропускались. Родные файлы GTA 6
+/// (game_scarlett_master.exe, *.rpf, *.xvd, *.parts, *.alignmentchunk, Catalog000.bin, resources.pri,
+/// layout_*, xbs_*, папки data\ и pack\) — СТРОГО не затрагиваются; runtime-компоненты (SDL3.dll, D3D12\,
+/// dlss\) идемпотентно доустанавливаются при следующем скачивании / запуске в 1 клик.
+/// Сейвы игрока возвращаются из последнего бэкапа &lt;профиль&gt;\.before-leonidanet\&lt;timestamp&gt;\
+/// (см. SaveInstaller.BackupExistingSaves).
 /// </summary>
 public static class BuildCleanup
 {
@@ -29,15 +33,39 @@ public static class BuildCleanup
         "menyooConfig.ini",
     ];
 
-    // Корневой мусор из архивов мода/сборки, который не должен лежать в корне игры.
-    private static readonly string[] JunkDirectories = ["examples", "docs", "linux", "relay"];
-    private static readonly string[] JunkFiles = ["SHA256SUMS", "asset-policy.md", "CHANGELOG.md"];
+    // Полная зачистка корня игры: папки сборки/карантина/мода/runtime-компонентов и мусор архивов.
+    private static readonly string[] PurgeDirectories =
+    [
+        DirectLaunchSpec.LeonidaNetDirName, ".leonidanet-quarantine", "addons", "bins", "config",
+        "D3D12", "dlss", "licenses", "menyooStuff", "scripts", "shader-replace",
+        "examples", "docs", "linux", "relay",
+    ];
+
+    // Файлы, удаляемые сверх внедрённых: runtime Vodka/SDL3, бинарники Vodka/Menyoo, конфиги, доки, .bat.
+    private static readonly string[] AdditionalPurgeFiles =
+    [
+        "SDL3.dll", "vodka.exe", "vodka-launcher.exe", "menyoo-preview.exe", "bindings.ini",
+        "LICENSE", "sdl3-license.txt", "README.md", "README", "SHA256SUMS", "asset-policy.md",
+        "CHANGELOG.md", "Install-Menyoo.bat", "Uninstall-Menyoo.bat", "Update-Menyoo.bat",
+        ".vodka-install.lock",
+    ];
+
+    // Родные файлы/папки GTA 6 — СТРОГО не удаляются (страховка от опечаток в списках зачистки).
+    private static readonly string[] ProtectedNames =
+    [
+        "game_scarlett_master.exe", "appxmanifest.xml", "Catalog000.bin", "MicrosoftGame.Config",
+        "microsoft_gameconfig.bin", "resources.pri",
+    ];
+    private static readonly string[] ProtectedExtensions = [".rpf", ".xvd", ".parts", ".alignmentchunk"];
+    private static readonly string[] ProtectedPrefixes = ["layout_", "xbs_"];
+    private static readonly string[] ProtectedDirectories = ["data", "pack"];
 
     private const string SaveBackupDirName = ".before-leonidanet";
 
     /// <summary>
-    /// Чистка корневого мусора игры (только прямые вхождения в корне): папки examples/docs/linux/relay,
-    /// файлы *.bat, SHA256SUMS, asset-policy.md, CHANGELOG.md. Возвращает список удалённых путей.
+    /// Чистка корневого мусора игры (полный список зачистки: папки сборки/карантина/мода/runtime,
+    /// внедрённые файлы, остатки архивов + любые прочие *.bat в корне): только прямые вхождения в корне.
+    /// Возвращает список удалённых путей.
     /// </summary>
     public static List<string> CleanupRootJunk(string gameFolder)
     {
@@ -45,30 +73,14 @@ public static class BuildCleanup
         if (!Directory.Exists(gameFolder))
             throw new DirectoryNotFoundException(gameFolder);
 
-        var removed = new List<string>();
+        List<string> removed = PurgeRoot(gameFolder);
 
-        foreach (string dir in JunkDirectories)
-        {
-            string path = Path.Combine(gameFolder, dir);
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, recursive: true);
-                removed.Add(path);
-            }
-        }
-
-        foreach (string file in JunkFiles)
-        {
-            string path = Path.Combine(gameFolder, file);
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-                removed.Add(path);
-            }
-        }
-
+        // Остальные *.bat из архивов Menyoo/Vodka (три именованных .bat уже в списке зачистки).
         foreach (string bat in Directory.GetFiles(gameFolder, "*.bat", SearchOption.TopDirectoryOnly))
         {
+            if (IsProtectedRootFile(Path.GetFileName(bat)))
+                continue;
+            TryClearReadOnly(bat);
             File.Delete(bat);
             removed.Add(bat);
         }
@@ -77,9 +89,10 @@ public static class BuildCleanup
     }
 
     /// <summary>
-    /// Удаление сборки и мода: каталог _LeonidaNet целиком + внедрённые корневые файлы;
-    /// затем восстановление сейвов игрока из последнего бэкапа (если он есть) и сброс маркера
-    /// чистого сейва. Файлы игры и runtime-компоненты не затрагиваются.
+    /// Удаление сборки и мода: ПОЛНАЯ зачистка корня игры (сборка _LeonidaNet, карантин, папки мода
+    /// и runtime-компонентов, внедрённые файлы, бинарники Vodka/Menyoo и остатки архивов), затем
+    /// восстановление сейвов игрока из последнего бэкапа (если он есть) и сброс маркера чистого сейва.
+    /// Родные файлы GTA 6 не затрагиваются.
     /// </summary>
     public static BuildUninstallResult UninstallBuild(string gameFolder, string? profileFolder)
     {
@@ -87,32 +100,87 @@ public static class BuildCleanup
         if (!Directory.Exists(gameFolder))
             throw new DirectoryNotFoundException(gameFolder);
 
-        var removed = new List<string>();
+        List<string> removed = PurgeRoot(gameFolder);
 
-        // 1) Сборка Vodka + стейджинг мода: <gameFolder>\_LeonidaNet — целиком.
-        string leonidaDir = Path.Combine(gameFolder, DirectLaunchSpec.LeonidaNetDirName);
-        if (Directory.Exists(leonidaDir))
-        {
-            Directory.Delete(leonidaDir, recursive: true);
-            removed.Add(leonidaDir);
-        }
-
-        // 2) Внедрённые корневые файлы (Co-Op прокси, аддон, конфиги, маркер режима).
-        foreach (string name in InjectedRootFiles)
-        {
-            string path = Path.Combine(gameFolder, name);
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-                removed.Add(path);
-            }
-        }
-
-        // 3) Сейвы игрока — из последнего бэкапа SaveInstaller (никогда не удаляем молча).
+        // Сейвы игрока — из последнего бэкапа SaveInstaller (никогда не удаляем молча).
         bool savesRestored = !string.IsNullOrWhiteSpace(profileFolder)
             && TryRestoreSaves(gameFolder, profileFolder!);
 
         return new BuildUninstallResult(removed, savesRestored);
+    }
+
+    /// <summary>
+    /// Общая зачистка корня игры: папки из <see cref="PurgeDirectories"/> (кроме защищённых data\ и pack\)
+    /// и файлы (InjectedRootFiles + AdditionalPurgeFiles, кроме защищённых имён GTA 6).
+    /// Перед удалением снимается атрибут ReadOnly — .lock- и системные файлы не пропускаются.
+    /// </summary>
+    private static List<string> PurgeRoot(string gameFolder)
+    {
+        var removed = new List<string>();
+
+        foreach (string dir in PurgeDirectories)
+        {
+            if (ProtectedDirectories.Contains(dir, StringComparer.OrdinalIgnoreCase))
+                continue; // data\ и pack\ — родные папки GTA 6, не удаляем никогда.
+            string path = Path.Combine(gameFolder, dir);
+            if (!Directory.Exists(path))
+                continue;
+            ClearReadOnlyTree(path);
+            Directory.Delete(path, recursive: true);
+            removed.Add(path);
+        }
+
+        foreach (string file in InjectedRootFiles.Concat(AdditionalPurgeFiles))
+        {
+            if (IsProtectedRootFile(file))
+                continue; // Страховка: родные файлы GTA 6 не трогаем.
+            string path = Path.Combine(gameFolder, file);
+            if (!File.Exists(path))
+                continue;
+            TryClearReadOnly(path);
+            File.Delete(path);
+            removed.Add(path);
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Родной файл GTA 6? Точные имена (game_scarlett_master.exe, Catalog000.bin и др.),
+    /// расширения (*.rpf/*.xvd/*.parts/*.alignmentchunk) или префиксы (layout_*, xbs_*).
+    /// </summary>
+    private static bool IsProtectedRootFile(string name)
+    {
+        if (ProtectedNames.Any(p => string.Equals(p, name, StringComparison.OrdinalIgnoreCase)))
+            return true;
+        if (ProtectedPrefixes.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+            return true;
+        return ProtectedExtensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Снять ReadOnly со всех элементов дерева (файлы + папки) и с самой папки —
+    /// чтобы .lock- и системные файлы не мешали удалению.</summary>
+    private static void ClearReadOnlyTree(string root)
+    {
+        foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            TryClearReadOnly(file);
+        foreach (string dir in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories))
+            TryClearReadOnly(dir);
+        TryClearReadOnly(root);
+    }
+
+    private static void TryClearReadOnly(string path)
+    {
+        try
+        {
+            FileAttributes attrs = File.GetAttributes(path);
+            if ((attrs & FileAttributes.ReadOnly) != 0)
+                File.SetAttributes(path, attrs & ~FileAttributes.ReadOnly);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Файл занят/нет доступа — попытка удаления сообщит об ошибке вызывающему коду.
+        }
     }
 
     /// <summary>Восстановить сейвы из самой свежей папки .before-leonidanet; true — восстановлены.</summary>

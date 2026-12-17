@@ -42,6 +42,13 @@ public sealed class LauncherPrefs
     public bool AutoUpdateEnabled { get; set; } = true;
 
     /// <summary>
+    /// VRAM-профиль применён ('vodka.exe nvprofile' вернул 0 или 3 «нечего делать»): запуск
+    /// в 1 клик («▶ ИГРАТЬ В 1 КЛИК») не будет снова запрашивать права администратора (UAC).
+    /// По умолчанию false — применяется при первом запуске.
+    /// </summary>
+    public bool VramProfileApplied { get; set; }
+
+    /// <summary>
     /// Зафиксированная игроком версия сборки: runnerId ('vodka') → тег GitHub-релиза.
     /// Отсутствует ключ = авто: лаунчер всегда берёт самую свежую версию.
     /// </summary>

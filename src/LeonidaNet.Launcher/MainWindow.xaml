@@ -812,15 +812,22 @@
                         </Grid>
                     </Border>
 
-                    <!-- Action Dock (§5 п.3): сетка 1.6* / 1* — «▶ ИГРАТЬ» слева; «⬇ Скачать» + «🛠 Починить»
+                    <!-- Action Dock (§5 п.3): сетка 1.6* / 1* — «▶ ИГРАТЬ В 1 КЛИК» слева (+ подпись
+                         «Сам скачает, настроит графику и зайдёт на сервер»); «⬇ Скачать» + «🛠 Починить»
                          компактной стопкой (2×21px + зазор 6px = 48px) справа -->
                     <Grid Grid.Row="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1.6*" />
                             <ColumnDefinition Width="1*" />
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="PlayButton" Grid.Column="0" Content="▶  ИГРАТЬ" Click="PlayButton_Click"
-                                Style="{StaticResource CtaPinkButton}" Margin="0,0,12,0" />
+                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                            <Button x:Name="PlayButton" Content="▶  ИГРАТЬ В 1 КЛИК" Click="PlayButton_Click"
+                                    Style="{StaticResource CtaPinkButton}" />
+                            <TextBlock x:Name="PlayButtonCaption"
+                                       Text="Сам скачает, настроит графику и зайдёт на сервер"
+                                       FontSize="10" Foreground="{StaticResource TextMuted}"
+                                       TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
+                        </StackPanel>
                         <StackPanel Grid.Column="1">
                             <Button x:Name="UpdateButton" Content="⬇  Скачать" Click="UpdateButton_Click"
                                     Style="{StaticResource GlassActionButton}" Height="21" FontSize="10"
