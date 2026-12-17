@@ -140,6 +140,24 @@ def test_auth_window_expires(mon):
     assert mon._auth_block_remaining(ip, now=1000.0 + mon.AUTH_WINDOW + 1) == 0
 
 
+def test_queue_item_has_uid_and_target(mon, db):
+    """Контракт с server.lua: элемент очереди содержит uid И target (legacy)."""
+    ok, _ = mon.queue_admin_action({"action": "kick", "target": "u1", "reason": "t"})
+    assert ok
+    con = sqlite3.connect(mon.DB_PATH)
+    try:
+        row = con.execute(
+            "SELECT value_json FROM server_kv WHERE namespace='leonida_adminq' AND key='list'"
+        ).fetchone()
+    finally:
+        con.close()
+    assert row is not None
+    item = json.loads(row[0])[-1]
+    assert item["uid"] == "u1"
+    assert item["target"] == "u1"
+    assert item["action"] == "kick"
+
+
 def test_auth_uses_constant_time(mon):
     """load_admin_hash и _token сравниваются через hmac.compare_digest."""
     import inspect

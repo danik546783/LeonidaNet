@@ -21,7 +21,7 @@ MODE="${1:-}"
 log() { echo "[setup] $*"; }
 
 # 0. Нормализация CRLF->LF (scp из Windows может добавить CR).
-for f in setup.sh relay_monitor.py leonidanet-relay@.service leonida-relay-monitor.service; do
+for f in setup.sh relay_monitor.py leonidanet-relay@.service leonida-relay-monitor.service leonidanet-donate.service; do
   if [ -f "$HERE/$f" ] && tr -cd '\015' < "$HERE/$f" | grep -q .; then
     tr -d '\015' < "$HERE/$f" > "$HERE/$f.lf"
     log "normalized CRLF -> LF: $f.lf"
@@ -35,6 +35,7 @@ if [ -z "${LEONIDA_RELAY_CRLF_REEXEC:-}" ]; then
   [ -f "$HERE/relay_monitor.py.lf" ] && mv -f "$HERE/relay_monitor.py.lf" "$HERE/relay_monitor.py"
   [ -f "$HERE/leonidanet-relay@.service.lf" ] && mv -f "$HERE/leonidanet-relay@.service.lf" "$HERE/leonidanet-relay@.service"
   [ -f "$HERE/leonida-relay-monitor.service.lf" ] && mv -f "$HERE/leonida-relay-monitor.service.lf" "$HERE/leonida-relay-monitor.service"
+  [ -f "$HERE/leonidanet-donate.service.lf" ] && mv -f "$HERE/leonidanet-donate.service.lf" "$HERE/leonidanet-donate.service"
 fi
 
 # 1. Директория и непривилегированный сервис-пользователь
@@ -85,6 +86,37 @@ done
 systemctl enable --now leonida-relay-monitor.service
 log "монитор: активен"
 
+# 3c. Donate webhook (DonationAlerts -> leonida_adminq, порт 27027/tcp)
+DONATE_SRC="$HERE/tools/donate_webhook.py"
+if [[ -f "$DONATE_SRC" ]]; then
+  tr -d '\015' < "$DONATE_SRC" > "$PREFIX/donate_webhook.py"
+  chmod 755 "$PREFIX/donate_webhook.py"
+  install -m 644 "$HERE/leonidanet-donate.service" /etc/systemd/system/leonidanet-donate.service
+  if [[ ! -f "$PREFIX/donate_secret.txt" ]]; then
+    if command -v openssl >/dev/null 2>&1; then
+      ( umask 027; openssl rand -hex 32 > "$PREFIX/donate_secret.txt" )
+    else
+      ( umask 027; tr -dc 'a-f0-9' < /dev/urandom | head -c 64 > "$PREFIX/donate_secret.txt" )
+    fi
+    chown root:menyoo "$PREFIX/donate_secret.txt" 2>/dev/null || true
+    chmod 640 "$PREFIX/donate_secret.txt"
+    log "donate: секрет сгенерирован ($PREFIX/donate_secret.txt, chmod 640)"
+  else
+    log "donate: секрет уже есть — не трогаю"
+  fi
+  systemctl daemon-reload
+  if systemctl is-active --quiet leonidanet-donate.service && [[ "$MODE" != "--update" ]]; then
+    log "donate webhook: уже активен"
+  else
+    systemctl enable --now leonidanet-donate.service
+    systemctl restart leonidanet-donate.service
+    log "donate webhook: активен (tcp 27027, POST /donate)"
+  fi
+else
+  log "WARNING: нет tools/donate_webhook.py в бандле — вебхук донатов пропущен"
+fi
+
+
 # 3b. Ежедневный бэкап SQLite-баз game-сервера (.backup) + retention 7 дней
 mkdir -p "$PREFIX/backups"
 cat > "$PREFIX/backup_db.sh" <<'EOF'
@@ -130,8 +162,13 @@ if command -v ufw >/dev/null 2>&1; then
     ufw allow 27026/tcp >/dev/null
     log "ufw: tcp 27026 (Admin API) разрешён"
   fi
+  if systemctl is-active --quiet leonidanet-donate.service; then
+    ufw allow 27027/tcp >/dev/null
+    log "ufw: tcp 27027 (donate webhook) разрешён"
+  fi
+
   ufw --force enable >/dev/null 2>&1 || true
-  log "ufw: ssh=$SSH_PORT/tcp, udp 27019-27021 (+27025 при активном сервере), tcp 27026 (+при активном мониторе)"
+  log "ufw: ssh=$SSH_PORT/tcp, udp 27019-27021 (+27025 при активном сервере), tcp 27026 (+при активном мониторе), tcp 27027 (+при активном donate webhook)"
 else
   log "WARNING: ufw не установлен — файрвол не настроен (apt-get install -y ufw)"
 fi
@@ -159,5 +196,11 @@ for p in "${PORTS[@]}"; do
     log "релей $p: FAILED"; FAIL=1
   fi
 done
+if systemctl is-active --quiet leonidanet-donate.service; then
+  log "donate webhook: ACTIVE (tcp 27027)"
+else
+  log "donate webhook: INACTIVE (нет tools/donate_webhook.py или юнит не стартовал)"
+fi
+
 [[ $FAIL -eq 0 ]] || exit 1
 log "ГОВОТО: 3 релея + монитор работают."

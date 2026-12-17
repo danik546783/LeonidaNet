@@ -814,8 +814,35 @@ local function online_count()
     return #players.all()
 end
 
+-- ------------------------------ Очередь force (adminq API / донат) ------------
+-- leonida-core кладёт сюда {id, ts} из админ-команд API (/admin/action event);
+-- диспетчер снимает по одному элементу и запускает ивент через start_event.
+-- При активном ивенте элемент не теряется — повторная попытка на следующем тике.
+local function handle_force_queue()
+    local q = db.get(NS_STATE, "force")
+    if type(q) ~= "table" or #q == 0 then
+        return 0
+    end
+    if active then
+        return 0 -- ивент идёт: очередь ждёт, элемент не теряется
+    end
+    local item = table.remove(q, 1)
+    db.set(NS_STATE, "force", q)
+    if type(item) ~= "table" or item.id == nil then
+        return 0
+    end
+    local ok, err = start_event(tostring(item.id), "api")
+    if not ok then
+        server.log("[events] force-ивент отклонён: " .. tostring(err))
+    end
+    return ok and 1 or 0
+end
+
 local function handle_tick(dt_ms)
     dt_ms = tonumber(dt_ms) or 0
+    -- Очередь force (adminq API / донат-ивент) обрабатывается ДО паузы «мало
+    -- игроков»: админ-запуск должен срабатывать всегда (ручной запуск как /event).
+    handle_force_queue()
     if active then
         active.elapsed = active.elapsed + dt_ms
         if active.def.on_tick then
@@ -1027,6 +1054,7 @@ local Events = {
     reward_for = reward_for, event_chat = event_chat,
     random_gap = random_gap, pick_auto_event = pick_auto_event,
     role_level = role_level, is_admin = is_admin,
+    handle_force_queue = handle_force_queue,
     -- обработчики событий сервера
     on_player_join = handle_player_join,
     on_player_leave = handle_player_leave,

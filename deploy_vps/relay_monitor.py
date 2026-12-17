@@ -373,6 +373,8 @@ def queue_admin_action(body: dict) -> tuple[bool, str]:
             if not uid:
                 return False, "player not found (target/name/hwid)"
             item["uid"] = uid
+            # target — дублирующий ключ: старый server.lua читает cmd.target.
+            item["target"] = uid
             row = con.execute(
                 "SELECT display_name FROM players WHERE player_uid = ?", (uid,)
             ).fetchone()

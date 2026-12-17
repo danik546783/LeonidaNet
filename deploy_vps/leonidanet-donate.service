@@ -1,0 +1,24 @@
+[Unit]
+Description=LeonidaNet donate webhook (DonationAlerts -> leonida_adminq)
+After=network-online.target menyoo-server.service
+Wants=network-online.target menyoo-server.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/leonidanet
+ExecStart=/usr/bin/python3 /opt/leonidanet/donate_webhook.py
+Environment=LEONIDA_DONATE_PORT=27027
+Environment=LEONIDA_DATA_DIR=/opt/leonidanet/data
+Environment=LEONIDA_DONATE_SECRET=/opt/leonidanet/donate_secret.txt
+Restart=always
+RestartSec=5
+MemoryMax=64M
+TasksMax=32
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/leonidanet/data
+
+[Install]
+WantedBy=multi-user.target

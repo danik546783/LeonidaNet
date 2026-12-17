@@ -8,6 +8,7 @@
 //  всегда Collapsed и здесь активируется только при наличии creator.key (_isCreator).
 //  Admin API: http://82.24.145.109:27026 (relay_monitor.py /admin/players + /admin/action).
 // ============================================================================
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -66,12 +67,14 @@ internal sealed class AdminApiClient
 
     /// <summary>
     /// POST /admin/action (контракт relay_monitor.py, ACTIONS): kick | ban | unban |
-    /// setrole | givecash. Таргет: target(uid) | name | hwid; setrole → role, givecash → amount.
+    /// setrole | givecash | vip | event. Таргет: target(uid) | name | hwid;
+    /// setrole → role, givecash → amount, vip → days (1…365), event → id (16 хаос-ивентов).
     /// Успех: {"ok": true, "message": "queued"}.
     /// </summary>
     public async Task<(bool Ok, string Message)> SendActionAsync(
         string action, string? uid = null, string? hwid = null,
-        string? role = null, int? amount = null, string? reason = null, CancellationToken ct = default)
+        string? role = null, int? amount = null, string? reason = null,
+        int? days = null, string? eventId = null, CancellationToken ct = default)
     {
         try
         {
@@ -86,6 +89,10 @@ internal sealed class AdminApiClient
                 body["amount"] = amount.Value;
             if (reason is not null)
                 body["reason"] = reason;
+            if (days is not null)
+                body["days"] = days.Value;
+            if (eventId is not null)
+                body["id"] = eventId;
             using var resp = await _http.PostAsJsonAsync($"{BaseUrl}/admin/action", body, ct).ConfigureAwait(false);
             string text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             // Тело: {"ok": bool, "message": "..."}; ошибки сервера — 4xx с message.
@@ -480,19 +487,29 @@ public partial class MainWindow
         };
     }
 
-    /// <summary>Кнопки действия игрока: ⚡ Кик · + $ · Роль · Бан/Разбан.</summary>
-    private StackPanel BuildAdminActions(AdminPlayerDto p)
+    /// <summary>
+    /// Кнопки действия игрока: ⚡ Кик · + $ (сумма в диалоге) · ⭐ VIP (дни в диалоге) ·
+    /// 🎲 Ивент (id из белого списка) · Роль · Бан/Разбан. WrapPanel — 6 кнопок
+    /// переносятся на вторую строку в узком окне.
+    /// </summary>
+    private WrapPanel BuildAdminActions(AdminPlayerDto p)
     {
-        var actions = new StackPanel
+        var actions = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
+            MaxWidth = 340,
             Margin = new Thickness(10, 0, 0, 0),
         };
         actions.Children.Add(MakeAdminActionButton(T("admin.btn.kick"), (Brush)FindResource("NeonCyan"),
             enabled: p.Online, onClick: () => _ = RunAdminActionAsync(p, "kick")));
         actions.Children.Add(MakeAdminActionButton(T("admin.btn.cash"), (Brush)FindResource("NeonMint"),
-            enabled: true, onClick: () => _ = RunAdminActionAsync(p, "givecash", amount: 500)));
+            enabled: true, onClick: () => _ = PromptAdminCashAsync(p), tooltip: T("admin.tooltip.cash")));
+        actions.Children.Add(MakeAdminActionButton(T("admin.btn.vip"), (Brush)FindResource("AmberGold"),
+            enabled: true, onClick: () => _ = PromptAdminVipAsync(p), tooltip: T("admin.tooltip.vip")));
+        actions.Children.Add(MakeAdminActionButton(T("admin.btn.event"), (Brush)FindResource("CrimsonRed"),
+            enabled: true, onClick: () => _ = PromptAdminEventAsync(p), tooltip: T("admin.tooltip.event")));
         actions.Children.Add(MakeAdminActionButton(T("admin.btn.role"), (Brush)FindResource("AmberGold"),
             enabled: true, onClick: () => _ = PromptAdminRoleAsync(p)));
         actions.Children.Add(MakeAdminActionButton(
@@ -502,7 +519,8 @@ public partial class MainWindow
         return actions;
     }
 
-    private Button MakeAdminActionButton(string content, Brush accent, bool enabled, Action onClick)
+    private Button MakeAdminActionButton(string content, Brush accent, bool enabled, Action onClick,
+        string? tooltip = null)
     {
         var button = new Button
         {
@@ -510,7 +528,7 @@ public partial class MainWindow
             Style = (Style)FindResource("GlassSmallButton"),
             Height = 28,
             Padding = new Thickness(10, 0, 10, 0),
-            Margin = new Thickness(8, 0, 0, 0),
+            Margin = new Thickness(8, 0, 0, 4),
             FontSize = 11,
             FontWeight = FontWeights.SemiBold,
             BorderBrush = accent,
@@ -518,6 +536,8 @@ public partial class MainWindow
             IsEnabled = enabled,
             Cursor = System.Windows.Input.Cursors.Hand,
         };
+        if (!string.IsNullOrEmpty(tooltip))
+            button.ToolTip = tooltip;
         if (enabled)
             button.Click += (_, _) => onClick();
         return button;
@@ -558,14 +578,19 @@ public partial class MainWindow
         return _lang == UiLanguage.Ru ? skin.NameRu : skin.NameEn;
     }
 
-    /// <summary>POST /admin/action: kick / givecash / setrole / ban|unban → статус-тост + рефреш.</summary>
-    private async Task RunAdminActionAsync(AdminPlayerDto p, string action, string? role = null, int? amount = null)
+    /// <summary>
+    /// POST /admin/action: kick / givecash / vip / event / setrole / ban|unban →
+    /// статус-тост + рефреш списка.
+    /// </summary>
+    private async Task RunAdminActionAsync(AdminPlayerDto p, string action, string? role = null,
+        int? amount = null, int? days = null, string? eventId = null)
     {
         if (_adminApi is null)
             return;
         (bool ok, string message) = await _adminApi.SendActionAsync(
             action, uid: string.IsNullOrEmpty(p.Uid) ? null : p.Uid, hwid: p.Hwid,
-            role: role, amount: amount, reason: $"Admin {action}");
+            role: role, amount: amount, reason: $"Admin {action}",
+            days: days, eventId: eventId);
         StatusText.Text = ok
             ? UiText.Format("admin.action.ok", _lang, message, p.Name)
             : UiText.Format("admin.action.failed", _lang, message);
@@ -602,6 +627,165 @@ public partial class MainWindow
         }
         await RunAdminActionAsync(p, p.Banned ? "unban" : "ban");
     }
+
+    /// <summary>
+    /// Белый список хаос-ивентов: совпадает с relay_monitor.py EVENT_IDS и
+    /// resources/leonida-events/server.lua (16 сценариев §4.4).
+    /// </summary>
+    private static readonly string[] AdminEventIds =
+    {
+        "hill_king", "sprint", "armored_truck", "cop_waves", "rare_car",
+        "drift_king", "derby", "infected", "supply_drop", "blackout",
+        "meteor_rain", "slippery_roads", "low_gravity", "car_explosions",
+        "supercarsforall", "storm",
+    };
+
+    /// <summary>«+ $»: сумма из диалога (relay_monitor.py GIVECASH_MIN..GIVECASH_MAX = 1…10 000 000).</summary>
+    private async Task PromptAdminCashAsync(AdminPlayerDto p)
+    {
+        string? raw = await PromptAdminValueAsync(
+            UiText.Format("admin.prompt.cash", _lang, p.Name), "500");
+        if (raw is null)
+            return;
+        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int amount)
+            || amount < 1 || amount > 10_000_000)
+        {
+            StatusText.Text = T("admin.cash_invalid");
+            return;
+        }
+        await RunAdminActionAsync(p, "givecash", amount: amount);
+    }
+
+    /// <summary>«⭐ VIP»: дни из диалога (relay_monitor.py VIP_DAYS_MIN..VIP_DAYS_MAX = 1…365).</summary>
+    private async Task PromptAdminVipAsync(AdminPlayerDto p)
+    {
+        string? raw = await PromptAdminValueAsync(
+            UiText.Format("admin.prompt.vip", _lang, p.Name), "30");
+        if (raw is null)
+            return;
+        if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int days)
+            || days < 1 || days > 365)
+        {
+            StatusText.Text = T("admin.vip_invalid");
+            return;
+        }
+        await RunAdminActionAsync(p, "vip", days: days);
+    }
+
+    /// <summary>«🎲 Ивент»: выбор id из белого списка (adminq event → events:force).</summary>
+    private async Task PromptAdminEventAsync(AdminPlayerDto p)
+    {
+        string? eventId = await PromptAdminValueAsync(
+            T("admin.prompt.event"), "storm", AdminEventIds);
+        if (string.IsNullOrEmpty(eventId))
+            return;
+        await RunAdminActionAsync(p, "event", eventId: eventId);
+    }
+
+
+    /// <summary>
+    /// Модальный диалог ввода для админ-действий: options != null — выпадающий список
+    /// (DarkCombo), иначе текстовое поле (GlassInput). Возвращает null при отмене/Esc/крестике.
+    /// </summary>
+    private Task<string?> PromptAdminValueAsync(string title, string initial, string[]? options = null)
+    {
+        string? result = null;
+        var window = new Window
+        {
+            Title = T("admin.btn"),
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            WindowStyle = WindowStyle.ToolWindow,
+            ShowInTaskbar = false,
+            Background = new SolidColorBrush(Color.FromRgb(0x16, 0x14, 0x26)),
+        };
+
+        var root = new StackPanel { Width = 340, Margin = new Thickness(16) };
+        root.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 12.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = (Brush)FindResource("TextPrimary"),
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        TextBox? textBox = null;
+        ComboBox? comboBox = null;
+        if (options is null)
+        {
+            textBox = new TextBox
+            {
+                Text = initial,
+                Style = (Style)FindResource("GlassInput"),
+                FontSize = 12.5,
+                Height = 32,
+                Margin = new Thickness(0, 10, 0, 0),
+                VerticalContentAlignment = VerticalAlignment.Center,
+            };
+            root.Children.Add(textBox);
+        }
+        else
+        {
+            comboBox = new ComboBox
+            {
+                ItemsSource = options,
+                Style = (Style)FindResource("DarkCombo"),
+                ItemContainerStyle = (Style)FindResource("DarkComboItem"),
+                SelectedIndex = Math.Max(0, Array.IndexOf(options, initial)),
+                FontSize = 12.5,
+                Height = 32,
+                Margin = new Thickness(0, 10, 0, 0),
+            };
+            root.Children.Add(comboBox);
+        }
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 14, 0, 0),
+        };
+        var apply = new Button
+        {
+            Content = T("admin.prompt.apply"),
+            Style = (Style)FindResource("GlassSmallButton"),
+            Height = 30,
+            Padding = new Thickness(16, 0, 16, 0),
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
+            BorderBrush = (Brush)FindResource("NeonCyan"),
+            Foreground = (Brush)FindResource("NeonCyan"),
+            IsDefault = true,
+        };
+        var cancel = new Button
+        {
+            Content = T("admin.prompt.cancel"),
+            Style = (Style)FindResource("GlassSmallButton"),
+            Height = 30,
+            Padding = new Thickness(16, 0, 16, 0),
+            Margin = new Thickness(8, 0, 0, 0),
+            FontSize = 11.5,
+            BorderBrush = (Brush)FindResource("GlassEdge"),
+            Foreground = (Brush)FindResource("TextSecondary"),
+            IsCancel = true, // Esc / крестик → Close без результата (null).
+        };
+        apply.Click += (_, _) =>
+        {
+            result = comboBox is not null ? comboBox.SelectedItem as string : textBox?.Text.Trim();
+            window.Close();
+        };
+        buttons.Children.Add(apply);
+        buttons.Children.Add(cancel);
+        root.Children.Add(buttons);
+        window.Content = root;
+
+        window.ShowDialog(); // модально: к моменту возврата диалог уже закрыт.
+        return Task.FromResult(result);
+    }
+
 
 #if ADMIN_BUILD
     /// <summary>

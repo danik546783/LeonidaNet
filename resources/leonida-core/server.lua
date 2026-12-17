@@ -43,6 +43,8 @@ local NS_GARAGE    = "leonida_garages"    -- uid -> {slot1, slot2} модель 
 local NS_DAILY     = "leonida_daily"      -- uid -> {last_day, streak} ежедневная серия
 local NS_ACH       = "leonida_ach"        -- uid -> {stat1.., claimed1..} достижения
 local NS_ACHEV     = "leonida_ach_events" -- "list" -> сигналы победителей ивентов от leonida-events
+local NS_VIPUNTIL  = "leonida_vipuntil"   -- uid -> {until_ts} дедлайн VIP-роли (TTL adminq/донат)
+local NS_EVENTQ    = "events"             -- "force" -> очередь запуска ивентов (общий с leonida-events)
 
 -- ------------------------------ Роли и доступ (§4.1) ------------------------
 local ROLE_LEVELS = { player = 0, vip = 1, moder = 2, admin = 3, creator = 4 }
@@ -53,8 +55,19 @@ local function role_level(role)
 end
 
 -- Роль — источник истины KV leonida_roles (клиенту не доверяем, §4.1).
+-- VIP-роль выдаётся через adminq/донат с дедлайном (NS_VIPUNTIL): ленивое
+-- истечение — по истечении срока роль тихо возвращается к player.
 local function get_role(uid)
-    return db.get(NS_ROLES, uid) or "player"
+    local role = db.get(NS_ROLES, uid) or "player"
+    if role == "vip" then
+        local rec = db.get(NS_VIPUNTIL, uid)
+        if type(rec) == "table" and rec.until_ts and os.time() > rec.until_ts then
+            db.set(NS_ROLES, uid, "player")
+            db.set(NS_VIPUNTIL, uid, false)
+            return "player"
+        end
+    end
+    return role
 end
 
 local function has_level(player, min_role)
@@ -653,7 +666,47 @@ end
 
 -- ------------------------------ Очередь админ-команд --------------------------
 -- VPS API (admin endpoint relay_monitor) кладёт команды в KV leonida_adminq.list;
--- сервер выполняет их тиком: kick/ban/unban/setrole/givecash по uid.
+-- сервер выполняет их тиком: kick/ban/unban/setrole/givecash/vip/event/say.
+-- Контракт (сверено с relay_monitor.py queue_admin_action):
+--   {action=..., uid=<player_uid>, name=<ник>, ts=...}
+--   + kick/ban: reason; setrole: role; givecash: amount; vip: days; event: id.
+-- Лидер-проблемная пара target/uid: читаем cmd.uid (пишет API), с fallback на
+-- cmd.target (старые/ручные записи очереди не теряются).
+
+local VIP_DAY_SECS = 86400
+local VIP_MIN_DAYS, VIP_MAX_DAYS = 1, 365
+
+-- Запрос запуска хаос-ивента для leonida-events (очередь events:force, хвост 8).
+local function enqueue_event(id)
+    if type(id) ~= "string" or id == "" then
+        return false
+    end
+    local q = db.get(NS_EVENTQ, "force") or {}
+    if type(q) ~= "table" then q = {} end
+    q[#q + 1] = { id = id, ts = os.time() }
+    while #q > 8 do table.remove(q, 1) end
+    db.set(NS_EVENTQ, "force", q)
+    return true
+end
+
+local function queue_vip(uid, days)
+    if type(uid) ~= "string" or uid == "" then
+        return false
+    end
+    if type(days) ~= "number" or days < VIP_MIN_DAYS or days > VIP_MAX_DAYS then
+        return false
+    end
+    db.set(NS_ROLES, uid, "vip")
+    db.set(NS_VIPUNTIL, uid, { until_ts = os.time() + math.floor(days) * VIP_DAY_SECS })
+    local p = find_online_by_uid(uid)
+    if p then
+        local rec = online[p.id]
+        if rec then rec.role = "vip" end
+        players.chat(p.id, "⭐ Выдан VIP на " .. tostring(days) .. " дн. — спасибо за поддержку!")
+    end
+    return true
+end
+
 local function process_admin_queue()
     local q = db.get(NS_ADMINQ, "list")
     if type(q) ~= "table" or #q == 0 then
@@ -663,8 +716,10 @@ local function process_admin_queue()
     local done = 0
     for _, cmd in ipairs(q) do
         local action = tostring(cmd.action or "")
+        -- uid из контракта API; target — legacy/ручной формат очереди.
+        local uid = tostring(cmd.uid or cmd.target or "")
         if action == "kick" then
-            local p = find_online_by_uid(cmd.target)
+            local p = find_online_by_uid(uid)
             if p then
                 save_position(online[p.id])
                 save_balance(p.id)
@@ -672,7 +727,7 @@ local function process_admin_queue()
                 done = done + 1
             end
         elseif action == "ban" then
-            local p = find_online_by_uid(cmd.target)
+            local p = find_online_by_uid(uid)
             if p then
                 save_position(online[p.id])
                 save_balance(p.id)
@@ -685,9 +740,9 @@ local function process_admin_queue()
                 done = done + 1
             end
         elseif action == "setrole" then
-            if cmd.target and ROLE_LEVELS[cmd.role] then
-                db.set(NS_ROLES, cmd.target, cmd.role)
-                local p = find_online_by_uid(cmd.target)
+            if uid ~= "" and ROLE_LEVELS[cmd.role] then
+                db.set(NS_ROLES, uid, cmd.role)
+                local p = find_online_by_uid(uid)
                 if p then
                     local rec = online[p.id]
                     if rec then rec.role = cmd.role end
@@ -695,11 +750,28 @@ local function process_admin_queue()
                 done = done + 1
             end
         elseif action == "givecash" then
-            local p = find_online_by_uid(cmd.target)
+            local p = find_online_by_uid(uid)
             local amount = sanitize_amount(cmd.amount) -- 1..MAX_AMOUNT; NaN/inf отклонены
             if p and amount then
                 players.give_money(p.id, amount)
                 save_balance(p.id)
+                done = done + 1
+            end
+        elseif action == "vip" then
+            if queue_vip(uid, tonumber(cmd.days)) then
+                done = done + 1
+            end
+        elseif action == "event" then
+            if enqueue_event(tostring(cmd.id or "")) then
+                done = done + 1
+            end
+        elseif action == "say" then
+            -- broadcast-сообщение доната/уведомления; санитайз \r\n, обрезка 200.
+            local text = tostring(cmd.text or "")
+            text = text:gsub("[\r\n]+", " "):sub(1, 200)
+            text = text:gsub("^%s+", ""):gsub("%s+$", "")
+            if text ~= "" then
+                players.broadcast("[DONATE] " .. text)
                 done = done + 1
             end
         else
@@ -1766,6 +1838,12 @@ commands_table.testall = function(player, _args)
         { "msk_offset_3h", MSK_OFFSET_SECS == 3 * 3600 },
         { "duel_defeat_fn", type(resolve_duel_defeat) == "function" },
         { "event_queue_fn", type(process_event_winner_queue) == "function" },
+        { "vip_day_secs", VIP_DAY_SECS == 86400 },
+        { "vip_min_days_1", VIP_MIN_DAYS == 1 },
+        { "vip_max_days_365", VIP_MAX_DAYS == 365 },
+        { "enqueue_event_fn", type(enqueue_event) == "function" },
+        { "eventq_ns", NS_EVENTQ == "events" },
+        { "adminq_uid_field", type(process_admin_queue) == "function" },
     }
     local pass, fails = 0, {}
     for _, c in ipairs(checks) do
@@ -1802,7 +1880,7 @@ local Core = {
         nickbind = NS_NICKBIND, adminq = NS_ADMINQ, votecd = NS_VOTECD,
         online = NS_ONLINE, hwprofile = NS_HWPFILE,
         duels = NS_DUELS, garage = NS_GARAGE, daily = NS_DAILY, ach = NS_ACH,
-        achev = NS_ACHEV,
+        achev = NS_ACHEV, vip_until = NS_VIPUNTIL, eventq = NS_EVENTQ,
     },
     start_cash = START_CASH,
     -- защита сумм и антифлуд чата
@@ -1825,6 +1903,12 @@ local Core = {
     bind_name = bind_name,
     process_admin_queue = process_admin_queue,
     online_count = online_count,
+    -- adminq: VIP с TTL и очередь ивентов (Модуль 3)
+    enqueue_event = enqueue_event,
+    vip_day_secs = VIP_DAY_SECS,
+    vip_min_days = VIP_MIN_DAYS,
+    vip_max_days = VIP_MAX_DAYS,
+    event_tail = 8,
     -- дуэли / гараж / daily / достижения / афк
     duel_window_secs = DUEL_WINDOW_SECS,
     duel_fee_pct = DUEL_FEE_PCT,

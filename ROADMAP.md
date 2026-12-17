@@ -9,7 +9,7 @@
 
 > Правило (из конца документа): при завершении пункта отмечать ✅ и приступать к следующему.
 > Пункты, требующие запущенного сервера/VPS, пока пропускаются и остаются ⬜ «не сделано».
-> Обновлено: 15.12.2026.
+> Обновлено: 17.12.2026.
 
 - ✅ **Фаза 1 — Сервер 24/7 на VPS (§2) — ЗАВЕРШЕНА (15.12.2026):**
   VPS `82.24.145.109` (Ubuntu, `/opt/leonidanet/`): menyoo-relay v4.1.1 (MYRL v1) на 27019–27021 (systemd `leonidanet-relay@`, active, NRestarts=0),
@@ -32,7 +32,8 @@
 - ⬜ **Фаза 3 — Аддон + серверное ядро Lua (§4) — частично сделано:** ✅ серверный ресурс `leonida-core` (Lua 5.4) готов локально (14.12.2026): HWID-античит/регистрация (`hwid_registry`/`hwid_bans`/`api_tokens` в `server_kv`), автосохранение позиций и телепорт к дому Джейсона, 5 ролей + валидация `/skin` по группам, комфорт-команды (`/help` `/skin` `/car` кулдаун 5 мин/лимит 1 авто, `/tp_hub`, `/report`, `/pay`), модер-команды (`/tp` `/spectate` `/warn` `/kick` `/mute` `/freeze` `/ban`+HWID, `/weather` `/time` `/givecash`), creator-команды (`/setrole` `/vanish` `/streammode`); 26/26 pytest-тестов через lupa (Lua 5.4) + заглушки API; локальный конфиг `server-local/server.toml` (127.0.0.1:27025).
   ✅ Аддон `LeonidaNet_Addon.dll` готов (15.12.2026, Rust, `menyoo-plugin-sdk` v6): `addon/` — авто-применение профиля из `addon.ini` (`%LOCALAPPDATA%\LeonidaNet\`), цветной HUD-бейдж `[РОЛЬ] НИК`, `/vanish`-скрытие пед через live-фичу тренера (детект из `list_trainer_capabilities()`), F7 — переключение бейджа через raw `GetAsyncKeyState`; сборка `addon/build.ps1` (cargo release → `publish\` + `LeonidaNet_Admin\`, 185 КБ).
   ✅ Расширение каталога/профиля (15.12.2026): `assets/skins.json` + `SkinCatalog` (200+ скинов, 6 групп, детерминированный FNV-1a), UI-селекторы веса и стиля одежды (5+5 пресетов, `BodyWeight`/`ClothStyle` в `prefs.json`), серверные команды `/weight <1-5>` и `/style <1-5>` + группы скинов `citizen/criminal/gov/special/exclusive`; 277/277 dotnet-тестов.
-- ⬜ **Фаза 4 — Инструменты (§5):** ✅ fake-client (§5.1) готов локально (`tools/fake_client.py`, 33/33 pytest-тестов, 14.12.2026); донат-вебхук (§5.2) требует VPS — не сделано.
+- ⬜ **Фаза 4 — Инструменты (§5):** ✅ fake-client (§5.1) готов локально (`tools/fake_client.py`, 33/33 pytest-тестов, 14.12.2026); ✅ донат-вебхук (§5.2) готов локально (`tools/donate_webhook.py` + `tests/test_donate_webhook.py`, 37/37 тестов, 17.12.2026) — остаётся деплой на VPS (`deploy_vps/leonidanet-donate.service`, порт 27027/tcp).
+- ✅ **Админ-панель (приватная ADMIN_BUILD-сборка, шаг Б) — расширена (17.12.2026):** `MainWindow.Admin.cs` — «+ $» с вводом суммы (1 … 10 000 000, `admin.cash_invalid`), «⭐ VIP» с вводом дней (1 … 365 → adminq `vip` → `leonida_vipuntil` TTL), «🎲 Ивент» с выбором одного из 16 хаос-ивентов белого списка relay_monitor `EVENT_IDS` (adminq `event` → `events:force`); модальный диалог ввода на `GlassInput`/`DarkCombo`, шесть кнопок в `WrapPanel`; `AdminApiClient.SendActionAsync` шлёт `days`/`id` в `/admin/action`. Сборка: `tools/build_admin.ps1` (`dotnet publish -p:DefineConstants=ADMIN_BUILD` → `LeonidaNet_Admin\`, копирует `LeonidaNet_Addon.dll` + `manifest.json` + `creator.key`). Проверка: ADMIN_BUILD-сборка 0 ошибок, публичная 0 ошибок; dotnet-тесты 333/333, pytest 191/191.
 - ⬜ **Фаза 5 — Идеи (§6) — не сделано.**
 
 ---
@@ -292,7 +293,11 @@
 - Сценарии теста: массовый join (5 ботов) → проверка 3D-ников/тегов ролей, скинов по группам, античита (бот шлёт NaN/гигантские координаты — сервер обязан отбрасывать), админ-команды, ивенты (§4.4 диспетчер видит ≥2 «игроков»), HWID-дубликаты (2 бота с одним HWID → бан).
 - Запуск: `python tools/fake_client.py --host 127.0.0.1 --count 3` (режим `dev.txt` лаунчера, §3.6).
 
-### 5.2 Автодонат (окупаемость VPS)
+### 5.2 Автодонат (окупаемость VPS) — ✅ готов локально (17.12.2026), ждёт деплоя на VPS
+- ✅ Реализовано: `tools/donate_webhook.py` (stdlib: `http.server`/`hmac`/`sqlite3`), POST `/donate` на порту `27027/tcp`, GET `/health`. Проверка `X-Signature: HMAC-SHA256(raw body, secret)` (`hmac.compare_digest`, префикс `sha256=` допустим), секрет — `/opt/leonidanet/donate_secret.txt` (chmod 640). Тело ≤ 4096 B (413), не-JSON → 400, не-объект → 400, 5 неверных подписей/60 с с одного IP → блок 600 с (429). Идемпотентность по `id` алерта (`leonida_donate.seen`, хвост 200). Маппинг: `vip_30d|vip_90d|vip_180d` → adminq `vip` (30/90/180 дней), `skin_pack` → vip 30, `chaos:<id>|event:<id>` → adminq `event` (белый список 16 id из `leonida-events`), `stream_bonus` → adminq `say`, `#хэштег` из `message` при отсутствии `product`, прочее → аудит `leonida_donate.log` без выдачи. Ник не в `players` → отложено в `leonida_donate.pending` (хвост 64) и выдаётся фоновым потоком `reconcile_pending()` каждые 30 с. Очередь — та же, что у Admin API: `leonida_adminq.list` (хвост 64, элементы `{action, uid, target, name, ts, days|id|text}`). Юнит-тесты: `tests/test_donate_webhook.py` — 37/37 pass (всего 191/191 по `tests/`).
+- Отличия от спеки ниже (осознанные): вместо nginx/caddy+TLS — прямой HTTP на 27027 с HMAC-подписью (TLS-прокси можно навесить позже без правок кода); вместо unix-сокета к диспетчеру ивентов — запись в `server_kv` + тик-поллинг (`menyoo-server` исполняет в ближайшем тике), как и предлагалось в п.3.
+- Деплой: `deploy_vps/leonidanet-donate.service` (+ секция 3c в `setup.sh`: установка, генерация секрета, ufw `27027/tcp`); `tools/deploy_vps.ps1` кладёт `tools/donate_webhook.py` в бандл.
+- Исходная спека (для истории):
 - Сервис `tools/donate-webhook/` (Python FastAPI или Go, один бинарник на VPS, порт 8443 за nginx/caddy c TLS):
   - Приём уведомлений **DonationAlerts** (webhook `alert.created`) и **Boosty** (подписки/поступления) с проверкой подписи/секретного токена.
   - Логика: сумма → продукт: `vip_30d` → роль `vip` в SQLite (TTL 30 дней, cron-чистка), `vip_90d`, `skin_pack` (открытие VIP-группы скинов), `chaos:<event>` → запуск хаос-ивента прямо сейчас (§4.4 п.13–19), `stream_bonus` → сообщение в чат + тост стримеру.

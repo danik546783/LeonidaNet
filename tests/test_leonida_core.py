@@ -1053,6 +1053,91 @@ def test_admin_queue_setrole_invalid_role_ignored(env):
 
 
 # ---------------------------------------------------------------------------
+# Модуль 3: adminq vip/event/say + uid-контракт API + VIP TTL
+# ---------------------------------------------------------------------------
+
+def test_admin_queue_uid_contract_kick(env):
+    """relay_monitor пишет {uid=...}; сервер обязан читать cmd.uid (не только target)."""
+    ns = env.core.namespaces
+    env.join(2, "u-2", "Tommy_C")
+    env.db_set(ns["adminq"], "list", [{"action": "kick", "uid": "u-2", "reason": "api"}])
+    assert _run_adminq(env) == 1
+    kicks = env.kicks()
+    assert kicks and kicks[0][0] == 2
+
+
+def test_admin_queue_vip_by_uid_ttl(env):
+    """vip через uid-контракт: роль + leonida_vipuntil (TTL), чат игроку."""
+    ns = env.core.namespaces
+    env.join(2, "u-2", "Tommy_C")
+    env.db_set(ns["adminq"], "list", [{"action": "vip", "uid": "u-2", "days": 30}])
+    assert _run_adminq(env) == 1
+    assert env.db_get(ns["roles"], "u-2") == "vip"
+    rec = env.db_get(ns["vip_until"], "u-2")
+    assert rec and rec["until_ts"] > 0
+    # VIP-чат игроку на следующий тик... проверка через chat-записи join-периода
+    msgs = [t for _, t in env.chats(pid=2)]
+    assert any("VIP" in m for m in msgs)
+
+
+def test_admin_queue_vip_invalid_days_ignored(env):
+    ns = env.core.namespaces
+    env.join(2, "u-2", "Tommy_C")
+    env.db_set(ns["adminq"], "list", [{"action": "vip", "uid": "u-2", "days": 0}])
+    env.db_set(ns["adminq"], "list", [{"action": "vip", "uid": "u-2", "days": 366}])
+    assert _run_adminq(env) == 0
+    assert env.db_get(ns["roles"], "u-2") is None
+
+
+def test_admin_queue_vip_expires_by_ttl(env):
+    """get_role лениво исткает VIP по leonida_vipuntil."""
+    ns = env.core.namespaces
+    env.set_role("u-9", "vip")
+    env.db_set(ns["vip_until"], "u-9", {"until_ts": 1})  # дедлайн в прошлом
+    assert env.core.get_role("u-9") == "player"
+    assert env.db_get(ns["roles"], "u-9") == "player"
+
+
+def test_admin_queue_event_enqueues_force(env):
+    """event -> очередь events:force (общая с leonida-events), хвост 8."""
+    ns = env.core.namespaces
+    env.join(2, "u-2", "Tommy_C")
+    env.db_set(ns["adminq"], "list", [{"action": "event", "uid": "u-2", "id": "storm"}])
+    assert _run_adminq(env) == 1
+    q = env.db_get(ns["eventq"], "force")
+    assert q and q[1]["id"] == "storm"
+    # пустой/неверный id отклоняется
+    env.db_set(ns["adminq"], "list", [{"action": "event", "uid": "u-2", "id": ""}])
+    assert _run_adminq(env) == 0
+
+
+def test_admin_queue_say_broadcast(env):
+    """say -> broadcast с префиксом [DONATE], санитайз \r\n, обрезка 200."""
+    ns = env.core.namespaces
+    env.join(2, "u-2", "Tommy_C")
+    env.db_set(ns["adminq"], "list", [{"action": "say", "text": "Привет\r\nмир"}])
+    assert _run_adminq(env) == 1
+    bc = [e["text"] for e in env.logs("broadcasts")]
+    assert bc and "[DONATE]" in bc[-1] and "\r" not in bc[-1] and "\n" not in bc[-1]
+    # пустой текст не считается выполненным
+    env.db_set(ns["adminq"], "list", [{"action": "say", "text": "  \r\n "}])
+    assert _run_adminq(env) == 0
+
+
+def test_admin_queue_givecash_uid_and_target(env):
+    """givecash: uid-контракт API и legacy target дают одинаковый результат."""
+    ns = env.core.namespaces
+    env.join(2, "u-2", "Tommy_C")
+    env.db_set(ns["adminq"], "list", [{"action": "givecash", "uid": "u-2", "amount": 700}])
+    assert _run_adminq(env) == 1
+    # 2500 (daily) + 700 (uid) = 3200
+    assert env.db_get(ns["econ"], "u-2")["cash"] == 3200
+    env.db_set(ns["adminq"], "list", [{"action": "givecash", "target": "u-2", "amount": 300}])
+    assert _run_adminq(env) == 1
+    assert env.db_get(ns["econ"], "u-2")["cash"] == 3500
+
+
+# ---------------------------------------------------------------------------
 # /testall — самопроверка ядра
 # ---------------------------------------------------------------------------
 
@@ -1062,7 +1147,7 @@ def test_testall_selfcheck_passes(env):
     text = [t for _, t in env.chats(pid=1)][-1]
     assert "[testall]" in text
     assert "Провал" not in text  # все проверки ядра зелёные
-    assert "44/44" in text
+    assert "50/50" in text
 
 # ---------------------------------------------------------------------------
 # Модуль 2: дуэли / гараж / daily streak / достижения / АФК-кик

@@ -488,3 +488,47 @@ def test_chaos_not_in_auto_pool(env):
     auto_ids = {d["id"] for d in _lua_entries(ev.auto)}
     assert auto_ids == AUTO_IDS
     assert not (auto_ids & CHAOS_IDS)
+
+
+# ---------------------------------------------------------------------------
+# Модуль 3: очередь events:force (adminq API / донат-ивент)
+# ---------------------------------------------------------------------------
+
+def test_force_queue_starts_event(env):
+    """Элемент очереди force запускает ивент через тик диспетчера."""
+    ev = env.ev
+    env.add_player(1, "u1", "Ivan")
+    env.db_set("events", "force", [{"id": "storm", "ts": 1}])
+    env.tick(1000)
+    assert ev.get_active() is not None and ev.get_active()["id"] == "storm"
+    fq = env.db_get("events", "force")
+    assert fq is None or env.lua_len(fq) == 0
+    assert any("Стартовал ивент" in b for b in env.broadcasts())
+
+
+def test_force_queue_waits_when_active_and_keeps_item(env):
+    """Пока ивент идёт — очередь не трогается; после — запускается."""
+    ev = env.ev
+    env.add_player(1, "u1", "Ivan")
+    env.db_set("events", "force", [{"id": "slippery_roads", "ts": 1}])
+    ev.start_event("storm", "test")
+    env.tick(1000)  # ивент активен — очередь ждёт
+    assert ev.get_active()["id"] == "storm"
+    q = env.db_get("events", "force")
+    assert q and q[1]["id"] == "slippery_roads"
+    ev.finish_event("timeout", None)
+    env.tick(1000)  # следующий тик — очередь обрабатывается
+    assert ev.get_active()["id"] == "slippery_roads"
+
+
+def test_force_queue_bad_item_skipped(env):
+    """Мусорный элемент (без id) отбрасывается, тик не падает."""
+    ev = env.ev
+    env.add_player(1, "u1", "Ivan")
+    env.db_set("events", "force", [{"ts": 1}, "broken"])
+    g = env.lua.globals()
+    g["_FN"] = env.ev.handle_force_queue
+    g["_R"] = None
+    env.lua.execute("_R = _FN()")
+    assert g["_R"] == 0
+    assert env.ev.get_active() is None

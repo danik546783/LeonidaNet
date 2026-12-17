@@ -36,9 +36,11 @@ Write-Host "[deploy] host=$Target bundle=$Bundle update=$Update"
 #   * stdin-потоки > ~2 КБ рвутся RST (middlebox/DPI);
 #   * аргументы команд > ~7K символов зависают; 6K проходят;
 #   * частые новые соединения без пауз ловят бан (fail2ban/anti-DDoS хостера).
+# Бандл deploy_vps/ + tools/donate_webhook.py (устанавливается в
+# /opt/leonidanet/donate_webhook.py секцией 3c setup.sh).
 $Tmp = Join-Path $env:TEMP "ln_bundle.tar.gz"
 if (Test-Path $Tmp) { Remove-Item $Tmp -Force }
-tar -czf $Tmp --exclude=__pycache__ -C $Bundle .
+tar -czf $Tmp --exclude=__pycache__ -C $Bundle . -C $Root "tools/donate_webhook.py"
 if ($LASTEXITCODE -ne 0) { throw "tar failed (rc=$LASTEXITCODE)" }
 $GzBytes = [System.IO.File]::ReadAllBytes($Tmp)
 Remove-Item $Tmp -Force
@@ -71,7 +73,7 @@ if ($Remote) {
     Write-Host "[deploy] running setup.sh$ArgFlag"
     # Нормализация CRLF перед запуском (tr -d '\015' не зависит от экранирования).
     $Cmd = $Pre +
-           '; for f in setup.sh relay_monitor.py "leonidanet-relay@.service" leonida-relay-monitor.service' +
+           '; for f in setup.sh relay_monitor.py "leonidanet-relay@.service" leonida-relay-monitor.service "leonidanet-donate.service"' +
            '; do tr -d ''\015'' < "$f" > "$f.lf" && mv "$f.lf" "$f"; done' +
            '; bash setup.sh' + $ArgFlag
 }
