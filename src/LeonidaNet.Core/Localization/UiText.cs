@@ -112,8 +112,8 @@ public static class UiText
         ["status.game_closed"] = ("Игра закрыта.", "Game closed."),
         ["toast.game_crashed"] = ("Игра завершилась с кодом {0} — нажми «🛠  Починить» или скопируй краш-лог.",
             "Game exited with code {0} — press «🛠  Repair» or copy the crash log."),
-        ["status.repaired"] = ("Починено: маркер сейва сброшен, конфиг — строгий онлайн, кэш шейдеров очищен. Нажми ИГРАТЬ.",
-            "Repaired: save marker reset, config is strict online, shader cache cleared. Press PLAY."),
+        ["status.repaired"] = ("Починено: компоненты переустановлены, профиль и VRAM применены, чистый сейв установлен («Пропуск тюрьмы» ✔). Нажми ИГРАТЬ.",
+            "Repaired: components reinstalled, profile and VRAM applied, clean save installed (Skip Prison OK). Press PLAY."),
         ["status.repair_failed"] = ("Не удалось починить: {0}", "Repair failed: {0}"),
         ["status.crash_copied"] = ("Скопировано: краш-лог в буфере обмена.", "Copied: crash log is in the clipboard."),
 

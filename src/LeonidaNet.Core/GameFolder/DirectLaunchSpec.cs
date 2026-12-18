@@ -3,10 +3,13 @@
 using LeonidaNet.Core.Gpu;
 
 /// <summary>
-/// Прямой запуск игры без чужих лаунчеров: паттерн из bin\launch.ps1 сборок Vodka
-/// и _ref_repos/revived-mp/launcher/src/larp.rs:
-///   vodka.exe run "&lt;папка игры&gt;\game_scarlett_master.exe" --execute --console series-s|x -- -skipToIIS
-/// Профиль консоли (Series S/X) передаётся аргументом '--console', а не через options.ini.
+/// Прямой запуск игры без чужих лаунчеров (фикс «код 1» от vodka.exe, подтверждён 2026-12-18):
+///   vodka.exe game_scarlett_master.exe [-skipToIIS]
+/// WorkingDirectory ВСЕГДА задаётся корнем папки GTA 6 (там лежит game_scarlett_master.exe) —
+/// раннер резолвит относительно него игровой exe, SDL3.dll, dlss\ и *.rpf. Длинный рецепт
+/// «run <путь> --execute --console series-s|x -- -skipToIIS» текущая сборка Vodka не поддерживает
+/// и возвращает exit code 1. Профиль консоли (Series S/X) фиксируется в prefs.json
+/// и применяется командой «vodka.exe nvprofile» (см. EnsureVramProfileAsync).
 /// </summary>
 public sealed class DirectLaunchSpec
 {
@@ -26,7 +29,7 @@ public sealed class DirectLaunchSpec
     /// <summary>Профиль консоли ('series-s' / 'series-x').</summary>
     public string Console { get; }
 
-    /// <summary>Пропуск заставки (-skipToIIS) — по умолчанию да.</summary>
+    /// <summary>Пропуск заставки (-skipToIIS) — по тумблеру «Пропуск тюрьмы» в UI.</summary>
     public bool SkipIntro { get; }
 
     public DirectLaunchSpec(ConsoleProfile console, bool skipIntro = true)
@@ -46,23 +49,20 @@ public sealed class DirectLaunchSpec
     }
 
     /// <summary>
-    /// Полный аргумент-лист запуска. RunnerExe — bin\vodka.exe или vodka.exe
-    /// (vodka.exe принимает те же команды larp); gameFolder — папка с game_scarlett_master.exe.
+    /// Полный аргумент-лист запуска: «game_scarlett_master.exe [-skipToIIS]».
+    /// Игровой exe передаётся ИМЕНЕМ — вызывающий обязан задать
+    /// WorkingDirectory = корень папки GTA 6 (gameRoot), где лежит game_scarlett_master.exe;
+    /// раннер резолвит его и игровые ассеты относительно этого каталога.
+    /// RunnerExe — bin\vodka.exe или vodka.exe (vodka.exe принимает те же команды larp).
     /// </summary>
     public IReadOnlyList<string> BuildArguments(string runnerExePath, string gameFolder)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runnerExePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(gameFolder);
 
-        string gameExe = Path.Combine(gameFolder.TrimEnd('\\', '/'), GameExeName);
-        var args = new List<string>
-        {
-            "run",
-            gameExe,
-            "--execute",
-            "--console", Console,
-            "--",
-        };
+        // Короткий рецепт (фикс «код 1»): vodka.exe game_scarlett_master.exe [-skipToIIS].
+        // Длинный «run <путь> --execute --console ... --» текущая сборка Vodka не поддерживает.
+        var args = new List<string> { GameExeName };
         if (SkipIntro)
             args.Add("-skipToIIS");
         return args;

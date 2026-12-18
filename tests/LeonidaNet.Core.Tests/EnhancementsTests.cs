@@ -151,25 +151,25 @@ public class DirectLaunchSpecTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     [Fact]
-    public void BuildArguments_VodkaPatternWithConsole()
+    public void BuildArguments_SimpleVodkaPattern()
     {
+        // Фикс «код 1»: vodka.exe game_scarlett_master.exe -skipToIIS (WorkingDirectory = папка игры).
+        // Длинный «run <путь> --execute --console ... --» текущая сборка Vodka не поддерживает.
         var spec = new DirectLaunchSpec(ConsoleProfile.SeriesS);
         var args = spec.BuildArguments(@"C:\build\bin\vodka.exe", @"C:\GTA6 209GB");
 
         Assert.Equal(
             new[]
             {
-                "run",
-                Path.Combine(@"C:\GTA6 209GB", "game_scarlett_master.exe"),
-                "--execute",
-                "--console", "series-s",
-                "--",
+                "game_scarlett_master.exe",
                 "-skipToIIS",
             },
             args);
 
-        var argsX = new DirectLaunchSpec(ConsoleProfile.SeriesX).BuildArguments(@"C:\build\bin\vodka.exe", @"C:\GTA6 209GB");
-        Assert.Contains("series-x", argsX);
+        // Тумблер «Пропуск тюрьмы» выключен — «-skipToIIS» не добавляется.
+        var argsNoSkip = new DirectLaunchSpec(ConsoleProfile.SeriesX, skipIntro: false)
+            .BuildArguments(@"C:\build\bin\vodka.exe", @"C:\GTA6 209GB");
+        Assert.Equal(new[] { "game_scarlett_master.exe" }, argsNoSkip);
     }
 
     [Fact]

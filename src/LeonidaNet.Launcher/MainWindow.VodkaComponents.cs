@@ -24,11 +24,13 @@ public partial class MainWindow
     /// панель прогресса с %/МБ и кнопка «⏹ Остановить», что и у «⬇ Скачать». Используется
     /// «⬇ Скачать» (путь без сборки), шагом 2 «▶ ИГРАТЬ В 1 КЛИК» и «🛠 Починить».
     /// Отмена мгновенно прерывает загрузку, временные файлы удаляются, кнопки разблокируются.
+    /// force=true («🛠 Починить») — не выходить по «всё уже на месте»: отсутствующие файлы
+    /// (их удаляет вызывающий) докачиваются заново со сверкой SHA-256.
     /// </summary>
-    private async Task InstallVodkaComponentsAsync(string folder)
+    private async Task InstallVodkaComponentsAsync(string folder, bool force = false)
     {
         VodkaComponentPlan plan = BuildComponentPlan();
-        if (VodkaComponentsInstaller.AllFilesPresent(folder, plan))
+        if (!force && VodkaComponentsInstaller.AllFilesPresent(folder, plan))
             return; // всё уже на месте — быстрый выход без сети.
 
         // Сессия уже открыта (скачивание сборки) — не перехватываем панель/CTS у владельца.
@@ -122,21 +124,35 @@ public partial class MainWindow
             StatusText.Text = T("status.need_folder_short");
             return;
         }
-        if (IsGameRunning())
-        {
-            ShowToast(T("toast.uninstall_running"), isError: true);
-            return;
-        }
-
         // Подтверждение тостом (§2: вместо MessageBox): удаляем _LeonidaNet + внедрённые файлы,
-        // сейвы игрока возвращаются из последнего бэкапа .before-leonidanet.
+        // сейвы игрока возвращаются из последнего бэкапа .before-leonidanet. Запущенная игра
+        // НЕ блокирует удаление — UninstallGameBuild сам закрывает vodka/game_scarlett_master
+        // и освобождает занятые .part-файлы.
         ShowConfirmToast(T("toast.uninstall_confirm"), onYes: () => UninstallGameBuild(folder), onNo: null);
     }
 
-    private void UninstallGameBuild(string folder)
+    /// <summary>
+    /// «🗑 Удалить сборку и мод» после подтверждения: сначала освобождаем папку игры —
+    /// отменяем активную загрузку (_downloadCts) и ждём 300 мс, закрываем зависшие
+    /// vodka/game_scarlett_master, удаляем остаточные .part/.tmp-файлы (до 3 ретраев
+    /// с задержкой для занятых) — и только потом полная зачистка + восстановление сейвов.
+    /// </summary>
+    private async void UninstallGameBuild(string folder)
     {
         try
         {
+            // 1) Отменить активную сессию загрузки — освобождаем .part-файлы.
+            _downloadCts?.Cancel();
+            await Task.Delay(300);
+            await WaitForDownloadSessionToCloseAsync();
+
+            // 2) Закрыть зависшие игру/раннер — освобождаем файлы папки игры.
+            KillGameProcesses();
+            await Task.Delay(300);
+
+            // 3) Удалить остаточные .part/.tmp-файлы (до 3 ретраев с задержкой для занятых).
+            BuildCleanup.DeleteTempArtifacts(folder);
+
             string profile = Path.Combine(AppContext.BaseDirectory, "profile");
             BuildUninstallResult result = BuildCleanup.UninstallBuild(folder, profile);
             StatusText.Text = F("toast.uninstall_ok", folder);

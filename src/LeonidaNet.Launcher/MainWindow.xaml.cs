@@ -1798,9 +1798,11 @@ public partial class MainWindow : Window
 
     private void LaunchGame(string folder)
     {
-        // Точный рецепт запуска (подтверждён наблюдением Win32_Process, 2026-12-15):
-        //   vodka.exe run "<папка игры>\game_scarlett_master.exe" --execute --console series-s|x -- -skipToIIS
-        // WorkingDirectory = папка игры: vodka.exe резолвит SDL3.dll, dlss\, fsr\, xess\ и *.rpf относительно неё.
+        // Точный рецепт запуска (фикс «код 1» от vodka.exe, подтверждён 2026-12-18):
+        //   vodka.exe game_scarlett_master.exe [-skipToIIS]
+        // WorkingDirectory ВСЕГДА = корень папки GTA 6 (gameRoot), где лежит game_scarlett_master.exe:
+        // vodka.exe резолвит относительно него игровой exe, SDL3.dll, dlss\, fsr\, xess\ и *.rpf.
+        // «-skipToIIS» добавляется только при включённом тумблере «Пропуск тюрьмы».
         // Жёсткое ограничение: голый game_scarlett_master.exe НИКОГДА не запускается без раннера.
         const string runnerName = "Vodka";
 
@@ -1809,7 +1811,8 @@ public partial class MainWindow : Window
 
         var prefs = _prefs.Load();
         var profile = DirectLaunchSpec.ResolveProfile(prefs.ConsoleProfile, _vramBytes);
-        var spec = new DirectLaunchSpec(profile);
+        // Тумблер «Пропуск тюрьмы» (CleanSaveToggle): «-skipToIIS» только при включённом.
+        var spec = new DirectLaunchSpec(profile, skipIntro: CleanSaveToggle.IsChecked == true);
 
         if (runnerExe is null || !File.Exists(Path.Combine(folder, DirectLaunchSpec.GameExeName)))
         {
@@ -1845,7 +1848,7 @@ public partial class MainWindow : Window
 
         var psi = new ProcessStartInfo(runnerExe)
         {
-            WorkingDirectory = folder, // vodka резолвит игровые ассеты относительно папки игры
+            WorkingDirectory = folder, // корень папки GTA 6 (gameRoot) — vodka резолвит игровые ассеты относительно него
             UseShellExecute = false,
             CreateNoWindow = true,
         };
@@ -1972,13 +1975,14 @@ public partial class MainWindow : Window
     /// <summary>
     /// Шаг 1 клик-пайплайна: VRAM-профиль — 'vodka.exe nvprofile' (с запросом прав UAC) выполняется
     /// ТОЛЬКО при первом запуске: успех фиксируется маркером VramProfileApplied в prefs.json.
+    /// force=true («🛠 Починить») — применять принудительно, даже если маркер уже стоит.
     /// Код 3 «нечего делать» (профиль уже в драйвере) тоже засчитывается как успех.
     /// Отказ UAC/ошибка — молча повторяем попытку при следующем запуске, игру не прерывая.
     /// </summary>
-    private async Task EnsureVramProfileAsync(string folder)
+    private async Task EnsureVramProfileAsync(string folder, bool force = false)
     {
         var prefs = _prefs.Load();
-        if (prefs.VramProfileApplied)
+        if (!force && prefs.VramProfileApplied)
             return;
 
         string? vodkaExe = DirectLaunchSpec.FindRunnerExeIn(folder, DirectLaunchSpec.VodkaExeName);
@@ -2188,13 +2192,92 @@ public partial class MainWindow : Window
         OpenUrl(string.IsNullOrWhiteSpace(url) ? TelegramUrl : url);
     }
 
-    private void RepairButton_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// Закрыть зависшие процессы игры/раннера (vodka.exe / game_scarlett_master.exe) — перед
+    /// «🛠 Починить» и «🗑 Удалить сборку и мод», чтобы освободить файлы папки игры
+    /// (.part, SDL3.dll, D3D12\). Best-effort: процесс уже завершился / нет доступа — пропускаем.
+    /// </summary>
+    private static void KillGameProcesses()
     {
-        // §3.7 п.3: самолечение — сброс маркера сейва + строгий онлайн-конфиг + чистка кэша шейдеров.
+        foreach (string name in new[] { "vodka", "game_scarlett_master" })
+        {
+            Process[] processes;
+            try { processes = Process.GetProcessesByName(name); }
+            catch (Exception) { continue; }
+            foreach (Process process in processes)
+            {
+                try { process.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) { /* уже завершился — нечего закрывать */ }
+                catch (System.ComponentModel.Win32Exception) { /* нет доступа — пропускаем */ }
+                finally { process.Dispose(); }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Дождаться полного закрытия отменённой сессии загрузки (её finally обнуляет
+    /// _downloadCts/_downloading): не более 2 секунд с опросом раз в 100 мс — после этого
+    /// конвейер «🛠 Починить» может безопасно занять панель загрузки.
+    /// </summary>
+    private async Task WaitForDownloadSessionToCloseAsync()
+    {
+        for (int i = 0; i < 20 && (_downloading || _downloadCts is not null); i++)
+            await Task.Delay(100);
+    }
+
+    /// <summary>
+    /// Удалить устаревшие runtime-компоненты (SDL3.dll, D3D12\, dlss\) — для ПРИНУДИТЕЛЬНОЙ
+    /// переустановки при «🛠 Починить»: VodkaComponentsInstaller докачает отсутствующие файлы
+    /// заново со сверкой SHA-256. Файл занят — не роняем починку (установщик перезапишет его).
+    /// </summary>
+    private static void TryDeleteRuntimeComponents(string folder)
+    {
+        foreach (string relative in new[]
+        {
+            "SDL3.dll",
+            Path.Combine("D3D12", "D3D12Core.dll"),
+            Path.Combine("dlss", "nvngx_dlss.dll"),
+        })
+        {
+            try
+            {
+                string path = Path.Combine(folder, relative);
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Файл занят игрой/антивирусом — переустановка всё равно перезапишет его.
+            }
+        }
+    }
+    /// <summary>
+    /// «🛠 Починить» — ПРИНУДИТЕЛЬНОЕ самолечение (§3.7 п.3), без быстрого выхода «всё в порядке»:
+    /// 1) отменить активную загрузку (_downloadCts) и закрыть зависшие vodka/game_scarlett_master;
+    /// 2) удалить остаточные .part/.tmp-файлы (до 3 ретраев с задержкой для занятых);
+    /// 3) переустановить runtime-компоненты (SDL3.dll + D3D12 + DLSS) заново;
+    /// 4) применить профиль консоли + VRAM-профиль;
+    /// 5) принудительно поставить чистый сейв («Пропуск тюрьмы» — пилюля ✔).
+    /// </summary>
+    private async void RepairButton_Click(object sender, RoutedEventArgs e)
+    {
         string folder = GameFolderBox.Text;
+        string profile = Path.Combine(AppContext.BaseDirectory, "profile");
         try
         {
-            SaveInstaller.ResetMarker(Path.Combine(AppContext.BaseDirectory, "profile"));
+            // 1) Отменить активную сессию загрузки и дождаться её закрытия — освобождаем .part-файлы.
+            _downloadCts?.Cancel();
+            await Task.Delay(300);
+            await WaitForDownloadSessionToCloseAsync();
+
+            // 2) Закрыть зависшие игру/раннер — освобождаем файлы папки игры.
+            KillGameProcesses();
+
+            // 3) Удалить остаточные .part/.tmp-файлы (до 3 ретраев с задержкой для занятых).
+            BuildCleanup.DeleteTempArtifacts(folder);
+
+            // 4) Самолечение: сброс маркера сейва + строгий онлайн-конфиг + чистка кэша шейдеров.
+            SaveInstaller.ResetMarker(profile);
             if (Directory.Exists(folder))
             {
                 string shaderCache = Path.Combine(folder, "cache");
@@ -2212,13 +2295,28 @@ public partial class MainWindow : Window
                 // Чистка корневого мусора из архивов мода/сборки (examples/docs/linux/relay, *.bat и пр.).
                 BuildCleanup.CleanupRootJunk(folder);
 
-                // Недостающие обязательные компоненты (D3D12/SDL3/DLSS) — тихая переустановка.
-                if (!VodkaComponentsInstaller.AllFilesPresent(folder, BuildComponentPlan()))
-                    _ = InstallVodkaComponentsAsync(folder);
+                // 5) ПРИНУДИТЕЛЬНАЯ переустановка runtime-компонентов: удаляем устаревшие
+                // SDL3.dll/D3D12/dlss и скачиваем заново со сверкой SHA-256 (без выхода «всё на месте»).
+                TryDeleteRuntimeComponents(folder);
+                await InstallVodkaComponentsAsync(folder, force: true);
+
+                // 6) Профиль консоли + VRAM-профиль ('vodka.exe nvprofile', с запросом прав UAC).
+                EnsureConsoleProfilePinned();
+                await EnsureVramProfileAsync(folder, force: true);
+
+                // 7) Чистый сейв («Пропуск тюрьмы») — СТРОГО принудительно, независимо от тумблера.
+                string fallback = Path.Combine(AppContext.BaseDirectory, "assets", "saves", "jason_house");
+                if (Directory.Exists(fallback))
+                {
+                    var saveResult = new SaveInstaller().InstallFromDirectory(fallback, folder, profile);
+                    StatusText.Text = saveResult.Message;
+                }
             }
             StatusText.Text = T("status.repaired");
+            UpdateStatusPills(); // Пилюля сейва → «✔ Пропуск тюрьмы».
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or InvalidDataException or SaveInstallException)
         {
             StatusText.Text = F("status.repair_failed", ex.Message);
         }

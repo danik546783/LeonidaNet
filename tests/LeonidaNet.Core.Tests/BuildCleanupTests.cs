@@ -273,4 +273,76 @@ public class BuildCleanupTests
         Assert.Empty(second.RemovedPaths);
         Assert.True(File.Exists(Path.Combine(game, "game_scarlett_master.exe")));
     }
+
+    [Fact]
+    public void DeleteTempArtifacts_RemovesPartAndTmp_KeepsNativeParts()
+    {
+        using var tmp = new TempDir();
+        string game = Path.Combine(tmp.Root, "game");
+        Directory.CreateDirectory(Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName, "Vodka"));
+
+        // Остатки загрузок: ".part-<guid>" (BuildDownloader) и "*.tmp" (стейджинг компонентов).
+        string part = Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName, "Vodka", "vodka.zip.part-abc123def456");
+        string stagedTmp = Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName, "Vodka", "staging.tmp");
+        string rootPart = Path.Combine(game, "asset.part-999");
+        // Родной файл GTA 6 (*.parts!) — СТРОГО не временный, не трогаем.
+        string nativeParts = Path.Combine(game, "chunk.parts");
+        File.WriteAllText(part, "partial");
+        File.WriteAllText(stagedTmp, "staging");
+        File.WriteAllText(rootPart, "partial");
+        File.WriteAllText(nativeParts, "native");
+
+        List<string> removed = BuildCleanup.DeleteTempArtifacts(game);
+
+        Assert.False(File.Exists(part));
+        Assert.False(File.Exists(stagedTmp));
+        Assert.False(File.Exists(rootPart));
+        Assert.True(File.Exists(nativeParts), "*.parts — родной файл GTA 6, не должен удаляться");
+        Assert.Contains(part, removed);
+        Assert.Contains(stagedTmp, removed);
+        Assert.Contains(rootPart, removed);
+    }
+
+    [Fact]
+    public void DeleteTempArtifacts_LockedFile_RetriesAndDoesNotThrow()
+    {
+        using var tmp = new TempDir();
+        string game = Path.Combine(tmp.Root, "game");
+        Directory.CreateDirectory(game);
+
+        // Занятый .part-файл (хэндл без FileShare): чистка best-effort — 3 ретрая с задержкой,
+        // затем исключение НЕ бросается, файл остаётся.
+        string locked = Path.Combine(game, "vodka.zip.part-locked000");
+        File.WriteAllText(locked, "partial");
+        using var handle = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        Exception? exception = Record.Exception(() => BuildCleanup.DeleteTempArtifacts(game));
+
+        Assert.Null(exception);
+        Assert.True(File.Exists(locked));
+    }
+
+    [Fact]
+    public void UninstallBuild_RemovesLockedPartAfterRetries_WhenReleased()
+    {
+        using var tmp = new TempDir();
+        string game = Path.Combine(tmp.Root, "game");
+        string buildDir = Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName, "Vodka");
+        Directory.CreateDirectory(buildDir);
+
+        // Занятый .part внутри _LeonidaNet\Vodka: UninstallBuild ретраит удаление папки
+        // (3 × 300 мс); хэндл закрываем до вызова — папка должна удалиться целиком.
+        string part = Path.Combine(buildDir, "vodka.zip.part-busy");
+        File.WriteAllText(part, "partial");
+        using (var handle = new FileStream(part, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            // Хэндл закрыт на выходе из using — до UninstallBuild файл уже свободен.
+            Assert.True(File.Exists(part));
+        }
+
+        BuildUninstallResult result = BuildCleanup.UninstallBuild(game, profileFolder: null);
+
+        Assert.False(Directory.Exists(Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName)));
+        Assert.Contains(Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName), result.RemovedPaths);
+    }
 }
