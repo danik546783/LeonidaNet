@@ -58,4 +58,28 @@
 `queue_item`/`seen`-список в `donate_webhook.py` используют read-modify-write в SQLite **без явной транзакции** (`BEGIN IMMEDIATE`). Под `ThreadingHTTPServer` конкурентные донаты теоретически могут потерять запись в общий ключ очереди/`seen`. Конкурентный тест покрывает «без крашей + БД валидна», но не точный счётчик. Рекомендация на будущее: обернуть обработку алерта в `BEGIN IMMEDIATE` или сериализовать записи через `threading.Lock`.
 
 ## Этап 4 — Финальная сборка
-(в процессе)
+
+### Сборки (обе успешны)
+- **Публичная** — `tools\build_public.ps1` → `publish\LeonidaNet.Launcher.exe`: автономный (self-contained) single-file exe на win-x64, **155 МБ**, + `SHA256SUMS.txt`. В каталоге раздачи **ровно два файла** (`LeonidaNet.Launcher.exe`, `SHA256SUMS.txt`) — без `creator.key`, без `.pdb`, без админ-кода.
+- **Приватная (ADMIN_BUILD)** — `tools\build_admin.ps1` → `LeonidaNet_Admin\LeonidaNet.Launcher.exe` (**155.1 МБ**) + скопированный `creator.key` (из `%LOCALAPPDATA%\LeonidaNet\`). Конфигурация `AdminBuild` (не `Release`), `-p:DefineConstants=ADMIN_BUILD`.
+
+### Smoke-тест в `C:\Temp\NightSmokeTest` (публичный exe)
+- **Валидный PE**: магическое число `MZ`, размер 155 МБ.
+- **Нет `creator.key`** в папке смоук-теста и в `publish\`; в `LeonidaNet_Admin\` `creator.key` присутствует (разделение сборок корректно).
+- **Админ-код физически отсутствует в публичной сборке**: бинарный поиск маркера класса `AdminApiClient` → `PUB=False`, `ADM=True`. Весь код `MainWindow.Admin.cs` обёрнут в `#if ADMIN_BUILD`, поэтому в публичном exe нет ни `AdminApiClient`, ни обработчиков, ни токенов. (`AdminOverlay` — XAML-статика, присутствует в обеих по конструкции, но логика — только в admin.)
+- **Чистый старт**: запуск `LeonidaNet.Launcher.exe` → процесс жив через 5 с, `Responding=True` (без раннего краша).
+- Временная папка `C:\Temp\NightSmokeTest` и вспомогательные файлы (`_smoke_grep.ps1`, `_dbg2.py`) удалены после проверки.
+
+### Ограничение окружения (перенос из Этапа 1)
+`cargo build --release` для `LeonidaNet_Addon.dll` по-прежнему **невозможен**: отсутствуют импортные библиотеки Windows SDK (`user32.lib` не найден, `Windows Kits\10\Lib` пуст), хотя `link.exe` (MSVC 14.52.37025) есть. Код и unit-тесты `addon\src\lib.rs` компилируются (`cargo check --release --tests` — OK), но **пересобранный DLL не выпускался**. В exe лаунчера зашит **существующий пред-собранной** `addon\target\release\LeonidaNet_Addon.dll` (186 880 байт) — weather-изменения из Этапа 1 в него не попали. Для выпуска DLL с поддержкой погоды требуется установить компонент «Windows 10/11 SDK» в Build Tools, после чего `cargo build --release` отработает без правок кода. Рабочая Stage 1 не откатывалась.
+
+### Итоговый гейт верификации
+- `pytest tests -q`: **221 passed, 0 failed**.
+- `dotnet test tests\LeonidaNet.Core.Tests -c Release`: **351 passed, 0 failed**.
+- `tools\lua_check.py resources\leonida-core\server.lua`: **OK (exit 0)**.
+- `cargo check --release --tests` (addon): **OK**.
+- `git status`: дерево чистое; временные файлы удалены.
+- **GitHub Release НЕ публиковался** (согласно политике: без явной команды пользователя). Версия лаунчера в `manifest.json` не повышалась.
+
+### Коммиты прогона
+`2bdc6ee` (Этап 1) → `9d6e88a` (Этап 2) → `e1d9446` (Этап 3) → этот коммит (Этап 4, отчёт).
