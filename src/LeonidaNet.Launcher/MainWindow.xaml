@@ -1303,11 +1303,12 @@
                 </Border>
             </Grid>
 
-            <!-- Toast-хост: неоновые уведомления поверх всего окна (низ, по центру).
+            <!-- Toast-хост: неоновые уведомления поверх всего окна (ПРАВЫЙ ВЕРХНИЙ угол,
+                 чтобы не перекрывать кнопки «🛠 Починить» и «🗑 Удалить сборку и мод»).
                  Плашки строятся в code-behind (ShowToast), автоскрытие 3.5s. -->
             <StackPanel x:Name="ToastHost" Grid.RowSpan="2" Panel.ZIndex="100"
-                    VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                    Margin="0,0,0,18" />
+                    VerticalAlignment="Top" HorizontalAlignment="Right"
+                    Margin="0,56,24,0" />
         </Grid>
     </Border>
 </Window>

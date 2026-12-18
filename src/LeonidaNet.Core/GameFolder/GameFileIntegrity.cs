@@ -4,7 +4,7 @@ namespace LeonidaNet.Core.GameFolder;
 public enum GameFileIssue
 {
     None,
-    MissingSdl3,
+    MissingGameExe,
     NoRpf,
     CorruptRpf,
 }
@@ -16,23 +16,25 @@ public readonly record struct GameFileCheck(GameFileIssue Issue, string? IssueFi
 }
 
 /// <summary>
-/// Пре-летная проверка папки игры перед «▶ ИГРАТЬ»: SDL3.dll обязателен, .rpf-архивов
-/// должен быть хотя бы один и ни один не может быть нулевого размера (перенос игры
-/// на диск мог оборваться). Чистая файловая логика — покрывается юнит-тестами.
+/// Пре-летная проверка папки игры перед «▶ ИГРАТЬ»: ТОЛЬКО оригинальные файлы самой GTA 6 —
+/// game_scarlett_master.exe + хотя бы один .rpf-архив ненулевого размера (перенос игры
+/// на диск мог оборваться). Runtime-компоненты (SDL3.dll, D3D12\, dlss\) здесь НЕ проверяются —
+/// при их отсутствии лаунчер молча доустанавливает их (VodkaComponentsInstaller) и не выдаёт
+/// красную ошибку. Чистая файловая логика — покрывается юнит-тестами.
 /// </summary>
 public static class GameFileIntegrity
 {
     /// <summary>
-    /// Проверить папку игры: SDL3.dll → наличие .rpf → отсутствие пустых .rpf.
+    /// Проверить папку игры: game_scarlett_master.exe → наличие .rpf → отсутствие пустых .rpf.
     /// Возвращает первую найденную проблему; ошибки доступа к каталогу не бросаются.
     /// </summary>
     public static GameFileCheck ValidateFolder(string? folder)
     {
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-            return new GameFileCheck(GameFileIssue.MissingSdl3, null);
+            return new GameFileCheck(GameFileIssue.MissingGameExe, null);
 
-        if (!File.Exists(Path.Combine(folder, "SDL3.dll")))
-            return new GameFileCheck(GameFileIssue.MissingSdl3, "SDL3.dll");
+        if (!File.Exists(Path.Combine(folder, DirectLaunchSpec.GameExeName)))
+            return new GameFileCheck(GameFileIssue.MissingGameExe, DirectLaunchSpec.GameExeName);
 
         string? firstRpf = null;
         try

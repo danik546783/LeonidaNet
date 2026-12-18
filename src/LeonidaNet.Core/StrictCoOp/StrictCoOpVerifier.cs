@@ -67,9 +67,92 @@ public sealed class StrictCoOpVerifier
     }
 
     /// <summary>
+    /// Несъёмный минимум карантина: runtime-компоненты и файлы мода, которые НИКОГДА не
+    /// перемещаются в &lt;папка&gt;\.leonidanet-quarantine\ вне зависимости от белого списка,
+    /// переданного вызывающим кодом (старый баг: SDL3.dll — runtime Vodka — улетал в карантин
+    /// прямо перед запуском игры). SDL3.dll — runtime Vodka; dxgi.dll/version.dll — прокси
+    /// Menyoo DX12; menyooConfig.ini/LeonidaNet_Addon.dll/addon.ini — Co-Op-прослойка.
+    /// </summary>
+    public static readonly IReadOnlySet<string> RuntimeQuarantineWhitelist =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "SDL3.dll", "dxgi.dll", "version.dll",
+            "menyooConfig.ini", "LeonidaNet_Addon.dll", "addon.ini",
+        };
+
+    /// <summary>
+    /// Допустимые папки корня игры, которые карантин и чистка корня никогда не трогают:
+    /// _LeonidaNet\ — сборка, D3D12\ — Agility SDK, dlss\ — библиотеки DLSS
+    /// (VodkaComponentsInstaller кладёт их в корень папки игры). Если такая папка окажется
+    /// внутри карантина, RestoreQuarantinedWhitelisted вернёт её в корень.
+    /// </summary>
+    public static readonly IReadOnlyList<string> RuntimeQuarantineWhitelistDirectories =
+    [
+        GameFolder.DirectLaunchSpec.LeonidaNetDirName, "D3D12", "dlss",
+    ];
+
+    /// <summary>
+    /// Возвращает в корень игры runtime-компоненты/файлы, ошибочно оказавшиеся в карантине:
+    /// каждый whitelist-файл/папку внутри &lt;папка&gt;\.leonidanet-quarantine\ переносит обратно
+    /// в корень (если файл с тем же именем уже лежит в корне — копия карантина остаётся,
+    /// её снимет чистка корня). Посторонние файлы (.asi/.dll не из белого списка) не трогает.
+    /// Вызывается из QuarantineStrayBinaries («▶ ИГРАТЬ») и кнопкой «🛠 Починить».
+    /// Возвращает имена возвращённых элементов.
+    /// </summary>
+    public IReadOnlyList<string> RestoreQuarantinedWhitelisted(string gameFolder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameFolder);
+        if (!Directory.Exists(gameFolder))
+            return Array.Empty<string>();
+
+        string quarantineDir = Path.Combine(gameFolder, ".leonidanet-quarantine");
+        if (!Directory.Exists(quarantineDir))
+            return Array.Empty<string>();
+
+        var restored = new List<string>();
+
+        // Whitelist-файлы (SDL3.dll, dxgi.dll и др.) — из карантина в корень игры.
+        foreach (string name in RuntimeQuarantineWhitelist)
+        {
+            string quarantinedPath = Path.Combine(quarantineDir, name);
+            string targetPath = Path.Combine(gameFolder, name);
+            if (!File.Exists(quarantinedPath) || File.Exists(targetPath))
+                continue;
+            try
+            {
+                File.Move(quarantinedPath, targetPath);
+                restored.Add(name);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        // Whitelist-папки (D3D12\, dlss\, _LeonidaNet\) — если оказались в карантине, вернуть целиком.
+        foreach (string dirName in RuntimeQuarantineWhitelistDirectories)
+        {
+            string quarantinedPath = Path.Combine(quarantineDir, dirName);
+            string targetPath = Path.Combine(gameFolder, dirName);
+            if (!Directory.Exists(quarantinedPath) || Directory.Exists(targetPath))
+                continue;
+            try
+            {
+                Directory.Move(quarantinedPath, targetPath);
+                restored.Add(dirName);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        return restored;
+    }
+
+    /// <summary>
     /// Белый список посторонних .asi/.dll в корне папки игры (§3.4 п.4): все .asi и .dll,
     /// кроме whitelist-имён, перемещаются в карантин &lt;папка&gt;\.leonidanet-quarantine\.
-    /// Возвращает имена перемещённых файлов.
+    /// В белый список ВСЕГДА добавляется <see cref="RuntimeQuarantineWhitelist"/>
+    /// (SDL3.dll, dxgi.dll и др. — в карантин не улетают никогда). Перед сканированием
+    /// <see cref="RestoreQuarantinedWhitelisted"/> возвращает в корень игры runtime-компоненты,
+    /// ошибочно отправленные в карантин предыдущим запуском. Возвращает имена перемещённых файлов.
     /// </summary>
     public IReadOnlyList<string> QuarantineStrayBinaries(
         string gameFolder,
@@ -80,6 +163,10 @@ public sealed class StrictCoOpVerifier
         if (!Directory.Exists(gameFolder))
             return Array.Empty<string>();
 
+        // Возвращаем в корень игры runtime-компоненты, ошибочно отправленные в карантин
+        // предыдущим запуском (SDL3.dll, D3D12\, dlss\ и др.).
+        RestoreQuarantinedWhitelisted(gameFolder);
+
         string quarantineDir = Path.Combine(gameFolder, ".leonidanet-quarantine");
         Directory.CreateDirectory(quarantineDir);
 
@@ -87,7 +174,9 @@ public sealed class StrictCoOpVerifier
         foreach (string file in Directory.GetFiles(gameFolder, "*.asi").Concat(Directory.GetFiles(gameFolder, "*.dll")))
         {
             string name = Path.GetFileName(file);
-            if (whitelistedNames.Contains(name))
+            // Белый список вызывающего кода + несъёмный минимум (runtime-компоненты
+            // в карантин НЕ улетают никогда — фикс исчезновения SDL3.dll после установки).
+            if (whitelistedNames.Contains(name) || RuntimeQuarantineWhitelist.Contains(name))
                 continue;
 
             string target = Path.Combine(quarantineDir, name);

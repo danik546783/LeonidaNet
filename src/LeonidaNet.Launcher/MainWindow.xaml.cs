@@ -1674,12 +1674,11 @@ public partial class MainWindow : Window
             // И в папку игры (рядом с LeonidaNet_Addon.dll).
             WriteAddonIni(folder);
 
-            // Карантин посторонних бинарников (§3.4 п.4): белый список — файлы самого мода.
-            var whitelisted = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                "dxgi.dll", "version.dll", "LeonidaNet_Addon.dll",
-            };
-            var quarantined = _verifier.QuarantineStrayBinaries(folder, whitelisted);
+            // Карантин посторонних бинарников (§3.4 п.4): белый список — файлы самого мода
+            // + runtime-компоненты (SDL3.dll, dxgi.dll и др. НИКОГДА не отправляются в карантин —
+            // StrictCoOpVerifier.RuntimeQuarantineWhitelist; файлы, ошибочно отправленные в карантин
+            // предыдущим запуском, автоматически возвращаются в корень игры).
+            var quarantined = _verifier.QuarantineStrayBinaries(folder, StrictCoOpVerifier.RuntimeQuarantineWhitelist);
 
             // Сейв (§3.3): локальный fallback assets\saves\jason_house, если маркера нет
             // и включён тумблер «Авто-установка чистого сейва» (§5 п.2) — «Пропуск тюрьмы».
@@ -1821,14 +1820,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Целостность игровых файлов: SDL3.dll + хотя бы один непустой .rpf. Поймать
-        // недокопированную игру до старта vodka.exe — понятный красный Toast вместо вылета.
+        // Целостность игровых файлов: ТОЛЬКО оригинальные файлы самой GTA 6
+        // (game_scarlett_master.exe + хотя бы один непустой .rpf) — поймать недокопированную
+        // игру до старта vodka.exe. SDL3.dll/runtime-компоненты здесь НЕ проверяются:
+        // при их отсутствии лаунчер молча доустанавливает их (шаг 2 «▶ ИГРАТЬ»), без красной ошибки.
         var integrity = GameFileIntegrity.ValidateFolder(folder);
         if (integrity.Issue != GameFileIssue.None)
         {
             string msg = integrity.Issue switch
             {
-                GameFileIssue.MissingSdl3 => T("toast.missing_sdl3"),
+                GameFileIssue.MissingGameExe => T("toast.missing_game_exe"),
                 GameFileIssue.NoRpf => T("toast.no_rpf"),
                 _ => F("toast.corrupt_rpf", integrity.IssueFile ?? "?"),
             };
@@ -2202,6 +2203,11 @@ public partial class MainWindow : Window
                 string nick = NicknameValidator.IsValid(NicknameBox.Text.Trim()) ? NicknameBox.Text.Trim() : "player";
                 var (relayHost, relayPort) = _dev.RelayEndpoint;
                 StrictCoOpConfig.RewriteCoopSection(folder, nick, $"{relayHost}:{relayPort}");
+
+                // Возвращаем в корень игры runtime-компоненты, ошибочно отправленные в карантин
+                // предыдущим запуском (SDL3.dll, D3D12\, dlss\) — ДО чистки корня, которая
+                // удаляет .leonidanet-quarantine вместе с содержимым.
+                _verifier.RestoreQuarantinedWhitelisted(folder);
 
                 // Чистка корневого мусора из архивов мода/сборки (examples/docs/linux/relay, *.bat и пр.).
                 BuildCleanup.CleanupRootJunk(folder);

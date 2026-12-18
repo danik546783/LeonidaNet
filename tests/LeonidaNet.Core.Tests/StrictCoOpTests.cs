@@ -59,6 +59,70 @@ public class StrictCoOpTests : IDisposable
     }
 
     [Fact]
+    public void Quarantine_NeverTouchesRuntimeComponents_Sdl3D3D12Dlss()
+    {
+        // Фикс бага: SDL3.dll (runtime Vodka) улетал в карантин прямо перед запуском игры.
+        // RuntimeQuarantineWhitelist — несъёмный минимум поверх узкого whitelist вызывающего кода;
+        // папки D3D12\ и dlss\ карантин тоже не трогает.
+        File.WriteAllText(Path.Combine(_game.Root, "SDL3.dll"), "runtime");
+        Directory.CreateDirectory(Path.Combine(_game.Root, "D3D12"));
+        File.WriteAllText(Path.Combine(_game.Root, "D3D12", "D3D12Core.dll"), "agility");
+        Directory.CreateDirectory(Path.Combine(_game.Root, "dlss"));
+        File.WriteAllText(Path.Combine(_game.Root, "dlss", "nvngx_dlss.dll"), "dlss");
+        File.WriteAllText(Path.Combine(_game.Root, "menyooConfig.ini"), "cfg");
+        File.WriteAllText(Path.Combine(_game.Root, "cheat.dll"), "stray");
+
+        var narrowWhitelist = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "dxgi.dll" };
+        var quarantined = new StrictCoOpVerifier().QuarantineStrayBinaries(_game.Root, narrowWhitelist);
+
+        Assert.Equal(new[] { "cheat.dll" }, quarantined);
+        Assert.True(File.Exists(Path.Combine(_game.Root, "SDL3.dll")), "SDL3.dll должен остаться в корне игры");
+        Assert.True(File.Exists(Path.Combine(_game.Root, "D3D12", "D3D12Core.dll")));
+        Assert.True(File.Exists(Path.Combine(_game.Root, "dlss", "nvngx_dlss.dll")));
+        Assert.True(File.Exists(Path.Combine(_game.Root, "menyooConfig.ini")));
+        Assert.False(File.Exists(Path.Combine(_game.Root, ".leonidanet-quarantine", "SDL3.dll")));
+    }
+
+    [Fact]
+    public void Quarantine_RestoresPreviouslyQuarantinedSdl3AndRuntimeDirs()
+    {
+        // SDL3.dll и папка D3D12\ оказались в карантине после предыдущего запуска —
+        // «▶ ИГРАТЬ» обязан вернуть их в корень игры, а не оставить там.
+        string quarantine = Path.Combine(_game.Root, ".leonidanet-quarantine");
+        Directory.CreateDirectory(quarantine);
+        File.WriteAllText(Path.Combine(quarantine, "SDL3.dll"), "runtime");
+        Directory.CreateDirectory(Path.Combine(quarantine, "D3D12"));
+        File.WriteAllText(Path.Combine(quarantine, "D3D12", "D3D12Core.dll"), "agility");
+        File.WriteAllText(Path.Combine(quarantine, "cheat.dll"), "stray");
+
+        var whitelisted = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "dxgi.dll" };
+        new StrictCoOpVerifier().QuarantineStrayBinaries(_game.Root, whitelisted);
+
+        Assert.True(File.Exists(Path.Combine(_game.Root, "SDL3.dll")));
+        Assert.True(File.Exists(Path.Combine(_game.Root, "D3D12", "D3D12Core.dll")));
+        Assert.False(File.Exists(Path.Combine(quarantine, "SDL3.dll")));
+        Assert.False(Directory.Exists(Path.Combine(quarantine, "D3D12")));
+        // Посторонние файлы внутри карантина НЕ возвращаются — только белый список.
+        Assert.True(File.Exists(Path.Combine(quarantine, "cheat.dll")));
+    }
+
+    [Fact]
+    public void RestoreQuarantinedWhitelisted_KeepsRootCopy_WhenAlreadyPresent()
+    {
+        // В корне уже лежит свежая копия — копия карантина не переносится (её снимет чистка корня).
+        string quarantine = Path.Combine(_game.Root, ".leonidanet-quarantine");
+        Directory.CreateDirectory(quarantine);
+        File.WriteAllText(Path.Combine(_game.Root, "SDL3.dll"), "fresh");
+        File.WriteAllText(Path.Combine(quarantine, "SDL3.dll"), "old");
+
+        var restored = new StrictCoOpVerifier().RestoreQuarantinedWhitelisted(_game.Root);
+
+        Assert.Empty(restored);
+        Assert.Equal("fresh", File.ReadAllText(Path.Combine(_game.Root, "SDL3.dll")));
+        Assert.True(File.Exists(Path.Combine(quarantine, "SDL3.dll")));
+    }
+
+    [Fact]
     public void RunFullCheck_CleanWhenNothingStray()
     {
         var whitelist = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "dxgi.dll" };
