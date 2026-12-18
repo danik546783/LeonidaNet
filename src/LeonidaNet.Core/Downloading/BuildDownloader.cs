@@ -38,12 +38,18 @@ public sealed class BuildDownloader
     /// сверка пропускается (семантика RepoRef.IsSha256Pinned).
     /// </param>
     /// <param name="progress">Прогресс: байты + общий размер (опционально).</param>
+    /// <param name="allowHttp">
+    /// Разрешить http (НЕ https) в URL asset. По умолчанию false — строгий HTTPS-only.
+    /// True передаёт ТОЛЬКО вызывающий код, гарантирующий, что http-ссылка принадлежит
+    /// доверенному зеркалу (VpsMirrorClient: http разрешён лишь по базовому адресу VPS).
+    /// </param>
     public async Task<string> DownloadAsync(
         GitHubAsset asset,
         string destinationPath,
         string? expectedSha256 = null,
         IProgress<DownloadProgress>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool allowHttp = false)
     {
         ArgumentNullException.ThrowIfNull(asset);
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
@@ -56,7 +62,7 @@ public sealed class BuildDownloader
         var tempPath = fullDestination + ".part-" + Guid.NewGuid().ToString("N");
         try
         {
-            await DownloadToTempAsync(asset, tempPath, progress, ct).ConfigureAwait(false);
+            await DownloadToTempAsync(asset, tempPath, progress, ct, allowHttp).ConfigureAwait(false);
 
             if (IsSha256Pinned(expectedSha256))
             {
@@ -92,10 +98,15 @@ public sealed class BuildDownloader
         return Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant();
     }
 
-    private async Task DownloadToTempAsync(GitHubAsset asset, string tempPath, IProgress<DownloadProgress>? progress, CancellationToken ct)
+    private async Task DownloadToTempAsync(
+        GitHubAsset asset,
+        string tempPath,
+        IProgress<DownloadProgress>? progress,
+        CancellationToken ct,
+        bool allowHttp)
     {
         if (!Uri.TryCreate(asset.BrowserDownloadUrl, UriKind.Absolute, out var uri)
-            || uri.Scheme != Uri.UriSchemeHttps)
+            || (uri.Scheme != Uri.UriSchemeHttps && !(allowHttp && uri.Scheme == Uri.UriSchemeHttp)))
         {
             throw new DownloadException(
                 $"скачивание разрешено только по HTTPS, получено '{asset.BrowserDownloadUrl}'.");

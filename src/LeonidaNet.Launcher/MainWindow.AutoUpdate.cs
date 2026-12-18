@@ -73,10 +73,22 @@ public partial class MainWindow
             if (!gameRunning)
                 TryApplyPendingStagedSwap(folder);
 
-            // 4) Сборка Vodka → 5) аддон → 6) мод Menyoo DX12 → 7) runtime-компоненты.
-            await TryAutoUpdateVodkaAsync(manifest, folder, gameRunning);
+            // 4) VPS-зеркало http://82.24.145.109:8088 (Часть 2 из 3): прямое пофайловое
+            //    скачивание сборки/компонентов/мода БЕЗ .zip — manifest.json + files/SHA256SUMS.txt,
+            //    сверка SHA-256, докачка только недостающих/изменённых файлов в папку игры.
+            //    Зеркало недоступно (или игрок закрепил старую версию) — GitHub Releases (резерв).
+            bool mirrored = await TrySyncFromMirrorAsync(folder, gameRunning);
+
+            // 5) Сборка Vodka + мод Menyoo DX12 — только если зеркало не синхронизировалось.
+            if (!mirrored)
+            {
+                await TryAutoUpdateVodkaAsync(manifest, folder, gameRunning);
+                await TryAutoUpdateModAsync(manifest, folder, gameRunning);
+            }
+
+            // 6) Аддон (всегда GitHub: лежит рядом с .exe лаунчера, вне папки игры).
+            // 7) Runtime-компоненты (идемпотентны по SHA-256: если зеркало их доставило — сети не требуется).
             await TryAutoUpdateAddonAsync(manifest, folder, gameRunning);
-            await TryAutoUpdateModAsync(manifest, folder, gameRunning);
             await TryAutoInstallVodkaComponentsAsync(folder, gameRunning);
         }
         catch (Exception ex)
@@ -243,6 +255,83 @@ public partial class MainWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Каталог занят или сбой диска — повтор при следующем запуске.
+        }
+    }
+
+    // ---------- VPS-зеркало: прямое пофайловое скачивание (Часть 2 из 3) ----------
+
+    /// <summary>
+    /// protect-лист для пофайловой синхронизации зеркала: всё ВНЕ '_LeonidaNet\' проходит
+    /// через ModFileFilter.IsProtected (сейвы data\, конфиги, маркеры, *.lock/*.log —
+    /// NEVER перезаписываются содержимым зеркала). Файлы внутри '_LeonidaNet\' — наши
+    /// (сборка Vodka, мод, staging) — зеркало их обновляет свободно.
+    /// </summary>
+    internal static bool ShouldSkipMirrorFile(string relativePath)
+    {
+        string top = relativePath.Replace('\\', '/').Split('/')[0];
+        if (string.Equals(top, DirectLaunchSpec.LeonidaNetDirName, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return ModFileFilter.IsProtected(relativePath);
+    }
+
+    /// <summary>
+    /// Тихая синхронизация папки игры с VPS-зеркалом http://82.24.145.109:8088 (Часть 2 из 3):
+    /// manifest.json + files/SHA256SUMS.txt → сверка SHA-256 локальных файлов → поштучная
+    /// докачка только недостающих/изменённых сразу в папку игры (корень + '_LeonidaNet\'),
+    /// БЕЗ промежуточного .zip и распаковки. True — синхронизация состоялась (вызывающий
+    /// пропускает GitHub-шаги сборки/мода); false — зеркало недоступно, не доставило сборку
+    /// или игрок закрепил старую версию: вызывающий откатывается на GitHub Releases (резерв).
+    /// </summary>
+    private async Task<bool> TrySyncFromMirrorAsync(string folder, bool gameRunning)
+    {
+        if (gameRunning || _downloading)
+            return false; // каталог занят игрой / игрок качает вручную — повтор в след. запуске
+
+        // Закреплённая игроком старая версия скачивается только с GitHub: зеркало всегда
+        // отдаёт latest, подмена закреплённой версии был бы нарушена семантика выбора.
+        var prefs = _prefs.Load();
+        if (prefs.SelectedVersions is not null
+            && prefs.SelectedVersions.TryGetValue("vodka", out string? pinned)
+            && !string.IsNullOrWhiteSpace(pinned))
+            return false;
+
+        try
+        {
+            var client = new VpsMirrorClient(_http);
+            MirrorManifest mirror = await client.FetchManifestAsync();
+            string? version = mirror.EffectiveVersion;
+
+            string phaseVersion = string.IsNullOrWhiteSpace(version) ? "VPS" : version;
+            AutoStatus(F("auto.build_updating", phaseVersion));
+            SetDownloadPhase(F("auto.build_updating", phaseVersion));
+
+            await client.SyncAsync(
+                folder,
+                shouldSkip: ShouldSkipMirrorFile,
+                progress: AutoUpdateProgress);
+
+            string buildDir = DirectLaunchSpec.GetBuildDir(folder);
+            if (!HasVodkaExe(buildDir))
+                return false; // зеркало не доставило сборку — GitHub Releases (резерв)
+
+            // Маркер версии сборки: пишем только если зеркало сообщило версию и она новее.
+            string markerPath = Path.Combine(buildDir, VersionMarkers.BuildMarkerName);
+            if (!string.IsNullOrWhiteSpace(version) && TagVersion.IsNewer(version, VersionMarkers.Read(markerPath)))
+                VersionMarkers.Write(markerPath, version);
+
+            AutoStatus(F("auto.build_updated", phaseVersion));
+            return true;
+        }
+        catch (MirrorUnavailableException)
+        {
+            return false; // VPS недоступен — тихий откат на GitHub Releases (резерв)
+        }
+        catch (Exception ex) when (ex is DownloadException or IOException or UnauthorizedAccessException)
+        {
+            // Зеркало достижимо, но сбой (файл/хеш/диск) — тихий пропуск: GitHub-шаги отработают,
+            // повтор с зеркала — при следующем запуске.
+            AutoStatus(F("auto.failed", ex.Message));
+            return false;
         }
     }
 

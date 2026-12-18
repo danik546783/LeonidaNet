@@ -1,7 +1,52 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LeonidaNet.Core.Updating;
 
 namespace LeonidaNet.Core.Downloading;
+
+/// <summary>
+/// Фильтр поддерживаемых версий сборки (Часть 2 из 3): игрок видит и может скачать
+/// ТОЛЬКО версии >= '0.70' (== '0.7.0' — базовая стабильная) и новее; всё старее
+/// (v0.6.x, v0.5.x и т.п.) отбрасывается из списков версий и из GitHub-ленты.
+/// Нераспознанный формат тега (TagVersion.TryParse == false) сохраняется — неизвестный
+/// формат не ломаем; пустой тег — не поддерживается.
+/// </summary>
+public static class BuildVersionFilter
+{
+    /// <summary>Базовая стабильная версия: '0.70' == '0.7.0' (минимальная поддерживаемая).</summary>
+    public const string MinimumTag = "v0.7.0";
+
+    private static readonly TagVersion Minimum = ParseMinimum();
+
+    private static TagVersion ParseMinimum()
+    {
+        if (TagVersion.TryParse(MinimumTag, out TagVersion min))
+            return min;
+        throw new InvalidOperationException($"Не удалось разобрать порог {MinimumTag}.");
+    }
+
+    /// <summary>
+    /// True, если тег версии сборки поддерживается: >= 0.70 либо формат тега не распознан
+    /// (такой тег считаем «неизвестным» и сохраняем, чтобы не отбросить валидную версию
+    /// нестандартного формата). Пустые/пробельные теги → false.
+    /// </summary>
+    public static bool IsSupported(string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+            return false;
+        if (!TagVersion.TryParse(tag, out TagVersion version))
+            return true; // неизвестный формат — не ломаем, сохраняем
+        return version.CompareTo(Minimum) >= 0;
+    }
+
+    /// <summary>Отбросить записи версий старше 0.70 (порядок сохранением).</summary>
+    public static List<VersionEntry> DropOlderThanMinimum(IEnumerable<VersionEntry>? entries)
+    {
+        if (entries is null)
+            return [];
+        return entries.Where(e => IsSupported(e.TagName)).ToList();
+    }
+}
 
 /// <summary>
 /// Сохраняемая запись версии сборки (versions_history.json): тег релиза + прямые ссылки
@@ -77,11 +122,12 @@ public sealed class VersionsHistoryStore
     /// <summary>
     /// Стартовый список проверенных рабочих версий: даже при первом запуске (без сети и без
     /// локальной истории) игроку сразу есть несколько версий на выбор в выпадающем списке.
+    /// Все версии >= 0.70 (Часть 2 из 3: старьё ниже 0.70 скрыто — см. BuildVersionFilter).
     /// </summary>
     public static IReadOnlyDictionary<string, string[]> BuiltInVersions { get; } =
         new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
-            ["vodka"] = ["v0.7.4", "v0.7.3", "v0.7.1", "v0.5.5"],
+            ["vodka"] = ["v0.7.4", "v0.7.3", "v0.7.1", "v0.7.0"],
         };
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -127,6 +173,10 @@ public sealed class VersionsHistoryStore
         }
 
         ApplyBuiltInDefaults(history);
+        // Часть 2 из 3: из уже сохранённой истории отбрасываем версии ниже 0.70
+        // (старые versions_history.json могли содержать v0.5.x/v0.6.x).
+        foreach (string runnerId in history.Keys.ToList())
+            history[runnerId] = BuildVersionFilter.DropOlderThanMinimum(history[runnerId]);
         return history;
     }
 
@@ -159,6 +209,7 @@ public sealed class VersionsHistoryStore
     /// <summary>
     /// Слияние: свежие релизы GitHub (порядок API — от новых к старым) + локальная история.
     /// Draft-релизы и релизы с пустым тегом пропускаются; дедуп по тегу (регистронезависимо);
+    /// версии сборки НИЖЕ 0.70 отбрасываются (Часть 2 из 3, BuildVersionFilter);
     /// порядок результата: сначала свежие (fetched), затем только-loкальные (stored) в их порядке.
     /// </summary>
     public static List<VersionEntry> Merge(IReadOnlyList<GitHubRelease> fetched, IReadOnlyList<VersionEntry>? stored)
@@ -172,6 +223,8 @@ public sealed class VersionsHistoryStore
         {
             if (release.Draft || string.IsNullOrWhiteSpace(release.TagName))
                 continue;
+            if (!BuildVersionFilter.IsSupported(release.TagName))
+                continue; // версия ниже 0.70 — не поддерживается (Часть 2 из 3)
             if (map.ContainsKey(release.TagName))
                 continue;
             map[release.TagName] = VersionEntry.FromRelease(release);
@@ -184,6 +237,8 @@ public sealed class VersionsHistoryStore
             {
                 if (string.IsNullOrWhiteSpace(entry.TagName) || map.ContainsKey(entry.TagName))
                     continue;
+                if (!BuildVersionFilter.IsSupported(entry.TagName))
+                    continue; // старое сохранённой истории ниже 0.70 — скрываем из списка
                 map[entry.TagName] = entry;
                 order.Add(entry.TagName);
             }

@@ -35,31 +35,33 @@ public class VersionsHistoryTests
     [Fact]
     public void Merge_EmptyHistory_ReturnsStableOnly_SkipsDraft()
     {
+        // v0.6.9 отбрасывается фильтром < 0.70 (Часть 2 из 3); v0.7.2 остаётся в списке.
         var merged = VersionsHistoryStore.Merge(
-            [Release("v0.7.1"), Release("v0.7.0-d", draft: true), Release("v0.6.9")], stored: null);
+            [Release("v0.7.1"), Release("v0.7.0-d", draft: true), Release("v0.6.9"), Release("v0.7.2")],
+            stored: null);
 
-        Assert.Equal(["v0.7.1", "v0.6.9"], merged.Select(e => e.TagName));
+        Assert.Equal(["v0.7.1", "v0.7.2"], merged.Select(e => e.TagName));
         Assert.All(merged, e => Assert.Single(e.Assets));
     }
 
     [Fact]
     public void Merge_KeepsOldStoredEntries_NeverLosesLinks()
     {
-        // GitHub почистили релизы: API вернул только новые — старые из истории обязаны остаться.
+        // GitHub почистили релизы: API вернул только новые — старые (>= 0.70) обязаны остаться.
         var merged = VersionsHistoryStore.Merge(
-            [Release("v0.7.1")], [Stored("v0.6.9", "https://old/v0.6.9.zip"), Stored("v0.5.0")]);
+            [Release("v0.7.4")], [Stored("v0.7.1", "https://old/v0.7.1.zip"), Stored("v0.7.0")]);
 
-        Assert.Equal(["v0.7.1", "v0.6.9", "v0.5.0"], merged.Select(e => e.TagName));
-        Assert.Equal("https://old/v0.6.9.zip", merged[1].Assets[0].Url); // ссылка сохранена
+        Assert.Equal(["v0.7.4", "v0.7.1", "v0.7.0"], merged.Select(e => e.TagName));
+        Assert.Equal("https://old/v0.7.1.zip", merged[1].Assets[0].Url); // ссылка сохранена
     }
 
     [Fact]
     public void Merge_DedupesByTag_FetchedVersionWins()
     {
         var merged = VersionsHistoryStore.Merge(
-            [Release("v0.7.0")], [Stored("v0.7.0", "stale-url"), Stored("v0.6.9")]);
+            [Release("v0.7.0")], [Stored("v0.7.0", "stale-url"), Stored("v0.7.2")]);
 
-        Assert.Equal(["v0.7.0", "v0.6.9"], merged.Select(e => e.TagName));
+        Assert.Equal(["v0.7.0", "v0.7.2"], merged.Select(e => e.TagName));
         Assert.Equal(
             "https://github.com/o/r/releases/download/v0.7.0/v0.7.0.zip",
             merged[0].Assets[0].Url); // свежая ссылка из API заменила устаревшую
@@ -90,12 +92,12 @@ public class VersionsHistoryTests
 
         store.Save(new Dictionary<string, List<VersionEntry>>(StringComparer.OrdinalIgnoreCase)
         {
-            ["vodka"] = [Stored("v0.7.1"), Stored("v0.6.9")],
+            ["vodka"] = [Stored("v0.7.1"), Stored("v0.7.2")],
         });
 
         var loaded = store.Load();
         // Сохранённые записи — первыми; в хвост дописаны встроенные дефолты без дублей.
-        Assert.Equal(["v0.7.1", "v0.6.9", "v0.7.4", "v0.7.3", "v0.5.5"], loaded["vodka"].Select(e => e.TagName));
+        Assert.Equal(["v0.7.1", "v0.7.2", "v0.7.4", "v0.7.3", "v0.7.0"], loaded["vodka"].Select(e => e.TagName));
         Assert.Equal("old-url", loaded["vodka"][0].Assets[0].Url);
     }
 
@@ -106,10 +108,10 @@ public class VersionsHistoryTests
         var store = new VersionsHistoryStore(tmp.Root);
 
         // Файла нет: стартовый список проверенных версий — сразу несколько на выбор.
-        Assert.Equal(["v0.7.4", "v0.7.3", "v0.7.1", "v0.5.5"], store.Load()["vodka"].Select(e => e.TagName));
+        Assert.Equal(["v0.7.4", "v0.7.3", "v0.7.1", "v0.7.0"], store.Load()["vodka"].Select(e => e.TagName));
 
         File.WriteAllText(Path.Combine(tmp.Root, VersionsHistoryStore.FileName), "{ битый json");
-        Assert.Equal(["v0.7.4", "v0.7.3", "v0.7.1", "v0.5.5"], store.Load()["vodka"].Select(e => e.TagName)); // битый файл — тоже дефолты
+        Assert.Equal(["v0.7.4", "v0.7.3", "v0.7.1", "v0.7.0"], store.Load()["vodka"].Select(e => e.TagName)); // битый файл — тоже дефолты
     }
 
     [Fact]
@@ -133,7 +135,7 @@ public class VersionsHistoryTests
     }
 
     [Fact]
-    public async Task Resolver_FetchReleaseList_UsesPerPage30_AndSkipsDrafts()
+    public async Task Resolver_FetchReleaseList_UsesPerPage30_AndSkipsDraftsAndOldVersions()
     {
         const string listJson = """
         [
@@ -148,7 +150,8 @@ public class VersionsHistoryTests
 
         var releases = await resolver.FetchReleaseListAsync("skuza-oss/vodka");
 
-        Assert.Equal(["v0.7.1", "v0.6.9"], releases.Select(r => r.TagName));
+        // Draft пропускается; v0.6.9 отбрасывается фильтром < 0.70 (Часть 2 из 3).
+        Assert.Equal(["v0.7.1"], releases.Select(r => r.TagName));
         var request = Assert.Single(handler.Requests);
         Assert.Equal("https://api.github.com/repos/skuza-oss/vodka/releases?per_page=30", request.Uri.ToString());
     }
@@ -200,8 +203,8 @@ public class VersionsHistoryTests
     public async Task Resolver_ResolveAssetByTag_Tag404_FallsBackToReleaseList()
     {
         const string listJson = """
-        [{"id":1,"tag_name":"v0.6.9","draft":false,"prerelease":false,"assets":[
-          {"id":10,"name":"vodka-0.6.9.zip","browser_download_url":"https://github.com/o/r/releases/download/v0.6.9/vodka-0.6.9.zip","size":5}
+        [{"id":1,"tag_name":"v0.7.2","draft":false,"prerelease":false,"assets":[
+          {"id":10,"name":"vodka-0.7.2.zip","browser_download_url":"https://github.com/o/r/releases/download/v0.7.2/vodka-0.7.2.zip","size":5}
         ]}]
         """;
         var handler = new StubHttpMessageHandler(req =>
@@ -211,10 +214,10 @@ public class VersionsHistoryTests
         using var http = new HttpClient(handler);
         var resolver = new ReleaseResolver(http);
 
-        var (release, asset) = await resolver.ResolveAssetAsync("skuza-oss/vodka", "*.zip", tag: "v0.6.9");
+        var (release, asset) = await resolver.ResolveAssetAsync("skuza-oss/vodka", "*.zip", tag: "v0.7.2");
 
-        Assert.Equal("v0.6.9", release.TagName);
-        Assert.Equal("vodka-0.6.9.zip", asset.Name);
+        Assert.Equal("v0.7.2", release.TagName);
+        Assert.Equal("vodka-0.7.2.zip", asset.Name);
         Assert.Contains("per_page=100", handler.Requests[1].Uri.Query);
     }
 

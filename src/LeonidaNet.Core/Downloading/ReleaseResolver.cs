@@ -73,8 +73,10 @@ public sealed class ReleaseResolver
 
     /// <summary>
     /// Список релизов репозитория (для автообновляемого списка версий): API отдаёт их
-    /// от новых к старым; отбрасываются ТОЛЬКО draft — prerelease разрешены (многие старые
-    /// версии сборки помечены как Pre-release и обязаны попадать в список версий).
+    /// от новых к старым; отбрасываются draft и версии сборки НИЖЕ 0.70 (Часть 2 из 3:
+    /// см. BuildVersionFilter — оставляем 0.70 как базовую стабильную и новее);
+    /// prerelease разрешены (многие старые версии сборки помечены как Pre-release
+    /// и обязаны попадать в список версий, если они >= 0.70).
     /// По умолчанию — 30 последних (per_page=30), чтобы в выпадающем списке было
     /// абсолютно все актуальные релизы без потерь.
     /// </summary>
@@ -110,7 +112,7 @@ public sealed class ReleaseResolver
             throw new DownloadException($"GitHub API для '{repo}' вернул unexpected JSON (null).");
 
         releases.ForEach(r => r.Assets ??= []);
-        return releases.Where(r => !r.Draft).ToList();
+        return releases.Where(r => !r.Draft && BuildVersionFilter.IsSupported(r.TagName)).ToList();
     }
 
     /// <summary>

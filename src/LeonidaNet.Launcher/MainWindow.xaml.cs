@@ -1264,42 +1264,60 @@ public partial class MainWindow : Window
             : !string.IsNullOrWhiteSpace(runner.AssetPattern) ? runner.AssetPattern
             : "*.zip";
 
+        // Выбор источника (Часть 2 из 3): VPS-зеркало http://82.24.145.109:8088 — прямое
+        // пофайловое скачивание в папку игры (корень + '_LeonidaNet\') без промежуточного .zip
+        // и распаковки; GitHub Releases — резерв (VPS недоступен или закреплена старая версия).
+        bool mirrorInstalled = false;
+        string installedTag = selectedTag ?? string.Empty;
+
         // Целевой .zip объявлен вне try: при отмене/сбое удаляем его — чистота папки игры.
         string? destination = null;
         try
         {
-            var resolver = new ReleaseResolver(_http);
-            var (release, asset) = await resolver.ResolveAssetAsync(
-                runner.Repo, pattern, _downloadCts.Token, selectedTag);
-
-            // Изоляция скачанного: сборка живёт в <папка игры>\_LeonidaNet\Vodka\,
-            // а не в корне папки игры (корень — только файлы самой игры и Co-Op-прослойка).
-            string buildRoot = DirectLaunchSpec.GetBuildDir(folder);
-            Directory.CreateDirectory(buildRoot);
-
-            destination = Path.Combine(buildRoot, asset.Name);
-            // Единый прогресс: байты + общий размер (Content-Length) → «фаза: NN% · X / Y МБ».
-            var progress = new Progress<DownloadProgress>(p =>
-                UpdateDownloadProgress(p.DoneBytes, p.TotalBytes));
-            var downloader = new BuildDownloader(_http);
-            await downloader.DownloadAsync(asset, destination, null, progress, _downloadCts.Token);
-            _downloadCts.Token.ThrowIfCancellationRequested(); // «⏹ Остановить» — мгновенно, до распаковки.
-
-            // Авто-распаковка сразу после загрузки .zip: «Распаковка архива…» →
-            // ExtractToDirectory(с перезаписью) в _LeonidaNet\<сборка> → zip удаляется.
-            SetDownloadPhase(T("download.extracting"));
-            _downloadPercent = 100;
-            DownloadProgressFill.Width = DownloadProgressBar.ActualWidth; // полоса на 100%
-            await Task.Run(() =>
+            if (string.IsNullOrWhiteSpace(selectedTag))
             {
-                _downloadCts!.Token.ThrowIfCancellationRequested();
-                SafeArchive.ExtractToDirectory(destination, buildRoot);
-            }, _downloadCts.Token);
-            File.Delete(destination);
+                // Самая свежая версия — сначала пробуем зеркало (пофайлово, с проверкой SHA-256).
+                mirrorInstalled = await TryMirrorInstallAsync(folder);
+                if (mirrorInstalled)
+                    installedTag = _lastMirrorTag ?? installedTag;
+            }
 
-            // Маркер версии для тихого автообновления (тег установленной сборки).
-            try { VersionMarkers.Write(Path.Combine(buildRoot, VersionMarkers.BuildMarkerName), release.TagName); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* не критично */ }
+            if (!mirrorInstalled)
+            {
+                var resolver = new ReleaseResolver(_http);
+                var (release, asset) = await resolver.ResolveAssetAsync(
+                    runner.Repo, pattern, _downloadCts.Token, selectedTag);
+                installedTag = release.TagName;
+
+                // Изоляция скачанного: сборка живёт в <папка игры>\_LeonidaNet\Vodka\,
+                // а не в корне папки игры (корень — только файлы самой игры и Co-Op-прослойка).
+                string buildRoot = DirectLaunchSpec.GetBuildDir(folder);
+                Directory.CreateDirectory(buildRoot);
+
+                destination = Path.Combine(buildRoot, asset.Name);
+                // Единый прогресс: байты + общий размер (Content-Length) → «фаза: NN% · X / Y МБ».
+                var progress = new Progress<DownloadProgress>(p =>
+                    UpdateDownloadProgress(p.DoneBytes, p.TotalBytes));
+                var downloader = new BuildDownloader(_http);
+                await downloader.DownloadAsync(asset, destination, null, progress, _downloadCts.Token);
+                _downloadCts.Token.ThrowIfCancellationRequested(); // «⏹ Остановить» — мгновенно, до распаковки.
+
+                // Авто-распаковка сразу после загрузки .zip: «Распаковка архива…» →
+                // ExtractToDirectory(с перезаписью) в _LeonidaNet\<сборка> → zip удаляется.
+                SetDownloadPhase(T("download.extracting"));
+                _downloadPercent = 100;
+                DownloadProgressFill.Width = DownloadProgressBar.ActualWidth; // полоса на 100%
+                await Task.Run(() =>
+                {
+                    _downloadCts!.Token.ThrowIfCancellationRequested();
+                    SafeArchive.ExtractToDirectory(destination, buildRoot);
+                }, _downloadCts.Token);
+                File.Delete(destination);
+
+                // Маркер версии для тихого автообновления (тег установленной сборки).
+                try { VersionMarkers.Write(Path.Combine(buildRoot, VersionMarkers.BuildMarkerName), release.TagName); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* не критично */ }
+            }
 
             // Co-Op прослойка (install_mode.txt + локальные файлы мода) — в КОРЕНЬ папки игры:
             // vodka.exe хостит игру из папки игры, поэтому dxgi.dll/version.dll/menyooConfig.ini
@@ -1319,9 +1337,9 @@ public partial class MainWindow : Window
             // Привязка распакованной папки как активной сборки + открытие в Проводнике + зелёный Toast.
             SetGameFolder(folder);
             UpdateStatusPills();
-            StatusText.Text = F("download.done", runnerName, release.TagName);
+            StatusText.Text = F("download.done", runnerName, installedTag);
             OpenFolderInExplorer(folder);
-            ShowToast(F("toast.install_ok", runnerName, release.TagName), isError: false);
+            ShowToast(F("toast.install_ok", runnerName, installedTag), isError: false);
 
             // Тумблер «Запустить после установки» (по умолчанию ВЫКЛ): авто-запуск сразу после установки.
             // В пайплайне «▶ ИГРАТЬ В 1 КЛИК» подавлен — запуск будет в конце единой цепочки.
@@ -1349,6 +1367,65 @@ public partial class MainWindow : Window
             _downloadCts = null;
             SetDownloadingUi(false);
             UpdateUpdateButton(); // После разблокировки UI восстановить «✔ Скачано»/активность кнопки.
+        }
+    }
+
+    /// <summary>Тег версии сборки из manifest.json VPS-зеркала (заполняет TryMirrorInstallAsync).</summary>
+    private string? _lastMirrorTag;
+
+    /// <summary>
+    /// Пофайловая установка сборки с VPS-зеркала http://82.24.145.109:8088 (Часть 2 из 3):
+    /// manifest.json + files/SHA256SUMS.txt → сверка SHA-256 локальных файлов → докачка
+    /// только недостающих/изменённых — сразу в папку игры (корень + '_LeonidaNet\'),
+    /// БЕЗ промежуточного .zip и распаковки. Protect-лист: данные игрока вне '_LeonidaNet\'
+    /// (ShouldSkipMirrorFile) никогда не перезаписываются.
+    /// True — сборка установлена с зеркала; false — VPS недоступен либо сборку не доставили
+    /// (вызывающий откатывается на GitHub Releases — резерв). «⏹ Остановить»
+    /// (OperationCanceledException) НЕ проглатывается — отмена игрока уважается.
+    /// </summary>
+    private async Task<bool> TryMirrorInstallAsync(string folder)
+    {
+        try
+        {
+            var client = new VpsMirrorClient(_http);
+            MirrorManifest mirror = await client.FetchManifestAsync(_downloadCts!.Token);
+            _lastMirrorTag = string.IsNullOrWhiteSpace(mirror.EffectiveVersion) ? null : mirror.EffectiveVersion;
+
+            SetDownloadPhase(F("auto.build_updating", _lastMirrorTag ?? "VPS"));
+            var progress = new Progress<DownloadProgress>(p =>
+                UpdateDownloadProgress(p.DoneBytes, p.TotalBytes));
+            await client.SyncAsync(
+                folder,
+                shouldSkip: ShouldSkipMirrorFile,
+                progress: progress,
+                ct: _downloadCts!.Token);
+
+            string buildRoot = DirectLaunchSpec.GetBuildDir(folder);
+            if (!HasVodkaExe(buildRoot))
+                return false; // зеркало не доставило сборку — GitHub Releases (резерв)
+
+            // Маркер версии для тихого автообновления (тег из manifest.json зеркала).
+            if (!string.IsNullOrWhiteSpace(_lastMirrorTag))
+            {
+                try { VersionMarkers.Write(Path.Combine(buildRoot, VersionMarkers.BuildMarkerName), _lastMirrorTag); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* не критично */ }
+            }
+            return true;
+        }
+        catch (MirrorUnavailableException)
+        {
+            return false; // VPS недоступен — откат на GitHub Releases (резерв, Часть 2 из 3)
+        }
+        catch (OperationCanceledException)
+        {
+            throw; // «⏹ Остановить» — решение игрока; на GitHub не откатываемся
+        }
+        catch (Exception ex) when (ex is DownloadException or HttpRequestException
+            or IOException or UnauthorizedAccessException)
+        {
+            // Зеркало достижимо, но сбой (потерянный файл / несовпавший хеш / диск) —
+            // тоже откатываемся на GitHub Releases: сборка должна установиться любым способом.
+            return false;
         }
     }
 
