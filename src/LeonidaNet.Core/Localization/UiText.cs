@@ -65,7 +65,7 @@ public static class UiText
         ["auto.pending_applied"] = ("Применена замена, подготовленная при предыдущем запуске.", "Swap staged from the previous launch has been applied."),
         ["auto.failed"] = ("Автообновление пропущено: {0}", "Auto-update skipped: {0}"),
         ["btn.pick_build_folder"] = ("Указать папку готовой сборки", "Point to an installed build folder"),
-        ["btn.cancel_download"] = ("✕ Отменить", "✕ Cancel"),
+        ["btn.cancel_download"] = ("⏹ Остановить", "⏹ Stop"),
         ["tooltip.open_folder"] = ("Открыть папку игры в проводнике", "Open game folder in Explorer"),
         ["tooltip.pill_build"] = ("Клик — скачать сборку", "Click — download the build"),
         ["tooltip.pill_coop"] = ("Клик — доустановить Menyoo Co-Op", "Click — install Menyoo Co-Op"),
@@ -121,6 +121,11 @@ public static class UiText
         ["download.resolving"] = ("Определение последнего релиза {0}…", "Resolving latest {0} release…"),
         ["download.resolving_version"] = ("Определение сборки {0} {1}…", "Resolving build {0} {1}…"),
         ["download.extracting"] = ("Распаковка архива…", "Extracting archive…"),
+        ["download.component_status"] = ("Установка компонента: {0}…", "Installing component: {0}…"),
+        // Единая строка прогресса («⬇ Скачать» и «▶ ИГРАТЬ В 1 КЛИК» — сборка и runtime-компоненты):
+        // фаза + проценты/МБ; без известного итога — только накопленные МБ.
+        ["download.progress_with_total"] = ("{0}: {1}% · {2} / {3} МБ", "{0}: {1}% · {2} / {3} MB"),
+        ["download.progress_bytes_only"] = ("{0}: {1} МБ", "{0}: {1} MB"),
         ["version.latest_suffix"] = ("(Latest)", "(Latest)"),
         ["download.status"] = ("Скачивание {0} {1}: {2}% ({3} / {4} МБ)", "Downloading {0} {1}: {2}% ({3} / {4} MB)"),
         ["download.done"] = ("Сборка {0} {1} установлена.", "Build {0} {1} installed."),

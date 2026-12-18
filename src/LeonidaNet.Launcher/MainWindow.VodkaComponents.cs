@@ -20,32 +20,47 @@ public partial class MainWindow
         VodkaComponentsInstaller.BuildPlan(_gpu?.IsNvidia == true);
 
     /// <summary>
-    /// Установка компонентов в папку игры (идемпотентно: файлы с верным SHA-256 пропускаются).
-    /// Никогда не бросает: сбой сети/диска — красный Toast со списком компонентов и причиной.
+    /// Полноценная сессия докачки runtime-компонентов (D3D12 / SDL3 / DLSS): та же единая
+    /// панель прогресса с %/МБ и кнопка «⏹ Остановить», что и у «⬇ Скачать». Используется
+    /// «⬇ Скачать» (путь без сборки), шагом 2 «▶ ИГРАТЬ В 1 КЛИК» и «🛠 Починить».
+    /// Отмена мгновенно прерывает загрузку, временные файлы удаляются, кнопки разблокируются.
     /// </summary>
     private async Task InstallVodkaComponentsAsync(string folder)
     {
-        var plan = BuildComponentPlan();
+        VodkaComponentPlan plan = BuildComponentPlan();
         if (VodkaComponentsInstaller.AllFilesPresent(folder, plan))
             return; // всё уже на месте — быстрый выход без сети.
 
+        // Сессия уже открыта (скачивание сборки) — не перехватываем панель/CTS у владельца.
+        if (_downloading || _downloadCts is not null)
+            return;
+
+        var cts = new CancellationTokenSource();
+        _downloadCts = cts;
+        _downloading = true;
+        StatusText.Text = T("download.components_pending");
+        SetDownloadPhase(T("download.components_pending"));
+        SetDownloadingUi(true); // единая панель: полоса с % + «⏹ Остановить».
         try
         {
-            using var downloadHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-            var installer = new VodkaComponentsInstaller(new BuildDownloader(downloadHttp));
-            StatusText.Text = T("download.components_pending");
+            VodkaInstallSummary summary = await InstallComponentsCoreAsync(folder, plan, cts.Token,
+                new Progress<DownloadProgress>(p => UpdateDownloadProgress(p.DoneBytes, p.TotalBytes)));
 
-            VodkaInstallSummary summary = await installer.InstallAsync(folder, plan);
             if (summary.AllInstalled)
             {
+                // Корень игры — только минимальный набор загрузчика (best-effort).
+                TryCleanupGameRoot(folder);
                 StatusText.Text = T("download.components_ok");
                 return;
             }
 
-            string failed = string.Join("; ", summary.Results
-                .Where(r => !r.Installed)
-                .Select(r => r.Error is null ? r.Name : $"{r.Name}: {r.Error}"));
-            ShowToast(F("download.components_failed", failed), isError: true);
+            ShowToast(FormatComponentsFailed(summary), isError: true);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // «⏹ Остановить»: temp-каталоги и .part-файлы уже удалены установщиком (finally);
+            // в папку игры ничего не попало без сверки SHA-256. Кнопки разблокируются в своём finally.
+            StatusText.Text = T("download.cancelled");
         }
         catch (Exception ex) when (ex is DownloadException or HttpRequestException
             or IOException or UnauthorizedAccessException or InvalidDataException)
@@ -54,10 +69,48 @@ public partial class MainWindow
         }
         finally
         {
+            _downloading = false;
+            cts.Dispose();
+            _downloadCts = null;
+            SetDownloadingUi(false);
             // Состояние «✔ Скачано»/активности кнопки «⬇ Скачать» следует за наличием компонентов.
             UpdateUpdateButton();
         }
     }
+
+    /// <summary>
+    /// Компоненты внутри УЖЕ открытой сессии загрузки (скачивание сборки через «⬇ Скачать»
+    /// или «▶ ИГРАТЬ В 1 КЛИК»): делят тот же прогресс-бар с % и «⏹ Остановить»,
+    /// но не трогают состояние сессии и блокировку кнопок (ими владеет вызывающая сессия).
+    /// </summary>
+    private async Task InstallComponentsInSessionAsync(string folder, CancellationToken ct)
+    {
+        VodkaComponentPlan plan = BuildComponentPlan();
+        if (VodkaComponentsInstaller.AllFilesPresent(folder, plan))
+            return;
+
+        VodkaInstallSummary summary = await InstallComponentsCoreAsync(folder, plan, ct,
+            new Progress<DownloadProgress>(p => UpdateDownloadProgress(p.DoneBytes, p.TotalBytes)));
+        if (!summary.AllInstalled)
+            ShowToast(FormatComponentsFailed(summary), isError: true);
+    }
+
+    /// <summary>Ядро установки компонентов: скачивание с прогрессом и отменой по переданному токену.</summary>
+    private async Task<VodkaInstallSummary> InstallComponentsCoreAsync(
+        string folder, VodkaComponentPlan plan, CancellationToken ct, IProgress<DownloadProgress> progress)
+    {
+        using var downloadHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        var installer = new VodkaComponentsInstaller(new BuildDownloader(downloadHttp));
+        return await installer.InstallAsync(folder, plan,
+            status: new Progress<string>(name => SetDownloadPhase(F("download.component_status", name))),
+            ct: ct,
+            progress: progress);
+    }
+
+    private string FormatComponentsFailed(VodkaInstallSummary summary) =>
+        F("download.components_failed", string.Join("; ", summary.Results
+            .Where(r => !r.Installed)
+            .Select(r => r.Error is null ? r.Name : $"{r.Name}: {r.Error}")));
 
     // ---------- «🗑 Удалить сборку и мод» ----------
 

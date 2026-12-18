@@ -7,7 +7,15 @@ namespace LeonidaNet.Core.GameFolder;
 /// Установщик обязательных runtime-компонентов Vodka (те же версии, URL и SHA-256,
 /// что в оригинальном scripts\get-runtimes.ps1 пакета Vodka):
 /// D3D12 Agility SDK 1.620.2 (nuget.org), SDL3 3.4.20 (GitHub) и DLSS 310.9.16 (NVIDIA, NVIDIA GPU).
-/// DLL кладутся строго в папку игры (D3D12\, dlss\, корень) — без засорения _LeonidaNet.
+///
+/// ЖЁСТКИЙ ЗАПРЕТ на засорение корня игры: в корень папки с GTA 6 кладутся ТОЛЬКО файлы
+/// минимального набора загрузчика (BuildCleanup.AllowedRootFiles/AllowedRootDirectories) —
+/// D3D12\ (Agility SDK), SDL3.dll и dlss\ (резолвится относительно папки игры: WorkingDirectory
+/// vodka.exe — см. LaunchGame). Имена сборки/мода (vodka.exe, README, LICENSE, *.bat и т.п.)
+/// в корень не класть НИКОГДА — MoveToGameFolder отклоняет их явно.
+/// Архивы компонентов (nupkg/zip) распаковываются во временный каталог, а в папку игры
+/// переносятся только зафиксированные записи после сверки SHA-256 — весь мусор архива
+/// (README, licenses, *.txt/*.md/*.bat) в папку игры не попадает.
 /// </summary>
 public sealed class VodkaComponentsInstaller
 {
@@ -78,6 +86,10 @@ public sealed class VodkaComponentsInstaller
 
         if (nvidiaGpu)
         {
+            // dlss\ — в КОРНЕ папки игры: vodka.exe/игра резолвит dlss\ относительно папки игры
+            // (WorkingDirectory = папка игры, см. LaunchGame) — это единственная допустимая
+            // альтернатива _LeonidaNet\ из правила «dlss\ только если требуется в корень».
+            // Скачивается ОДНИМ файлом nvngx_dlss.dll (без архива) — лишних .txt/.md/.bat рядом нет.
             components.Add(new VodkaComponent(
                 Name: "NVIDIA DLSS " + DlssVersion,
                 Url: DlssRawBase + "/lib/Windows_x86_64/rel/nvngx_dlss.dll",
@@ -121,12 +133,16 @@ public sealed class VodkaComponentsInstaller
     /// <summary>
     /// Установить все компоненты плана: скачать архив (или прямой файл), сверить SHA-256,
     /// извлечь нужные записи и положить в папку игры. Ошибка одного компонента не ломает остальные.
+    /// Отмена (ct) мгновенно прерывает скачивание; временные файлы удаляются в любом случае —
+    /// папка игры остаётся чистой (частично скачанные DLL в неё не попадают до сверки SHA-256).
     /// </summary>
+    /// <param name="progress">Прогресс каждого файла: байты + общий размер (для единой полоски лаунчера).</param>
     public async Task<VodkaInstallSummary> InstallAsync(
         string gameFolder,
         VodkaComponentPlan plan,
         IProgress<string>? status = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IProgress<DownloadProgress>? progress = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gameFolder);
         ArgumentNullException.ThrowIfNull(plan);
@@ -136,15 +152,16 @@ public sealed class VodkaComponentsInstaller
         var results = new List<VodkaComponentInstallResult>();
         foreach (var component in plan.Components)
         {
+            ct.ThrowIfCancellationRequested(); // «⏹ Остановить» — не начинаем следующий компонент.
             status?.Report(component.Name);
-            results.Add(await InstallComponentAsync(gameFolder, component, ct).ConfigureAwait(false));
+            results.Add(await InstallComponentAsync(gameFolder, component, ct, progress).ConfigureAwait(false));
         }
 
         return new VodkaInstallSummary(results);
     }
 
     private async Task<VodkaComponentInstallResult> InstallComponentAsync(
-        string gameFolder, VodkaComponent component, CancellationToken ct)
+        string gameFolder, VodkaComponent component, CancellationToken ct, IProgress<DownloadProgress>? progress)
     {
         try
         {
@@ -159,19 +176,20 @@ public sealed class VodkaComponentsInstaller
             {
                 if (component.ArchiveSha256 is { } archiveSha)
                 {
-                    var archivePath = await DownloadToTempAsync(component.Url, tempDir, ct).ConfigureAwait(false);
+                    var archivePath = await DownloadToTempAsync(component.Url, tempDir, ct, progress).ConfigureAwait(false);
                     VerifySha256(archivePath, archiveSha, component.Name);
-                    ExtractFiles(gameFolder, archivePath, component);
+                    ExtractFiles(gameFolder, archivePath, component, ct);
                 }
                 else
                 {
                     // Прямой файл (DLSS): Url == SourceEntryOrUrl.
                     foreach (var file in component.Files)
                     {
+                        ct.ThrowIfCancellationRequested();
                         if (FileMatches(gameFolder, file))
                             continue;
                         var tempFile = await DownloadToTempAsync(
-                            file.SourceEntryOrUrl, tempDir, ct).ConfigureAwait(false);
+                            file.SourceEntryOrUrl, tempDir, ct, progress).ConfigureAwait(false);
                         VerifySha256(tempFile, file.Sha256, component.Name);
                         MoveToGameFolder(gameFolder, file, tempFile);
                     }
@@ -195,7 +213,8 @@ public sealed class VodkaComponentsInstaller
         }
     }
 
-    private async Task<string> DownloadToTempAsync(string url, string tempDir, CancellationToken ct)
+    private async Task<string> DownloadToTempAsync(
+        string url, string tempDir, CancellationToken ct, IProgress<DownloadProgress>? progress)
     {
         var asset = new GitHubAsset
         {
@@ -203,15 +222,16 @@ public sealed class VodkaComponentsInstaller
             BrowserDownloadUrl = url,
         };
         return await _downloader
-            .DownloadAsync(asset, Path.Combine(tempDir, asset.Name + ".download"), null, null, ct)
+            .DownloadAsync(asset, Path.Combine(tempDir, asset.Name + ".download"), null, progress, ct)
             .ConfigureAwait(false);
     }
 
-    private static void ExtractFiles(string gameFolder, string archivePath, VodkaComponent component)
+    private static void ExtractFiles(string gameFolder, string archivePath, VodkaComponent component, CancellationToken ct)
     {
         using var zip = ZipFile.OpenRead(archivePath);
         foreach (var file in component.Files)
         {
+            ct.ThrowIfCancellationRequested(); // «⏹ Остановить» — распаковка тоже прерывается.
             if (FileMatches(gameFolder, file))
                 continue;
 
@@ -249,6 +269,17 @@ public sealed class VodkaComponentsInstaller
     {
         // Zip Slip guard: TargetRelativePath обязан лежать строго внутри папки игры.
         var target = SafeArchive.ResolveInside(gameFolder, file.TargetRelativePath);
+
+        // ЖЁСТКИЙ запрет засорения корня: верхний сегмент пути обязан быть допустимым
+        // (D3D12\, dlss\, SDL3.dll и т.п.); имена сборки/мода (vodka.exe, README, *.bat, *.md,
+        // addons\, bins\, config\ и пр.) в корень папки GTA 6 класть нельзя никогда.
+        string topSegment = Path.GetRelativePath(gameFolder, target)
+            .Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)[0];
+        if (BuildCleanup.IsRootJunkName(topSegment))
+            throw new DownloadException(
+                $"runtime-компонент '{file.TargetRelativePath}' не может попадать в корень папки игры — " +
+                "засорение корня GTA 6 запрещено (только минимальный набор загрузчика).");
+
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         if (File.Exists(target))
             File.Replace(stagedFile, target, destinationBackupFileName: null, ignoreMetadataErrors: true);

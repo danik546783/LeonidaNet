@@ -98,9 +98,10 @@ public class BuildCleanupTests
         using var tmp = new TempDir();
         string game = Path.Combine(tmp.Root, "game");
         string[] purgeDirs = ["addons", "bins", "config", "licenses", "scripts", "shader-replace", "relay"];
+        // SDL3.dll — минимальный набор загрузчика: CleanupRootJunk его НЕ удаляет (см. AllowedRootFiles).
         string[] purgeFiles =
         [
-            "SDL3.dll", "vodka-launcher.exe", "menyoo-preview.exe", "bindings.ini", "LICENSE",
+            "vodka-launcher.exe", "menyoo-preview.exe", "bindings.ini", "LICENSE",
             "sdl3-license.txt", "README.md", "README", "asset-policy.md",
             "Install-Menyoo.bat", "Uninstall-Menyoo.bat", "Update-Menyoo.bat",
         ];
@@ -153,25 +154,74 @@ public class BuildCleanupTests
         using var tmp = new TempDir();
         string game = Path.Combine(tmp.Root, "game");
         Directory.CreateDirectory(game);
-        // ReadOnly .lock-файл и дерево menyooStuff с ReadOnly-вложениями — должны удаляться.
+        // ReadOnly .lock-файл и дерево addons с ReadOnly-вложениями — должны удаляться.
         string lockFile = Path.Combine(game, ".vodka-install.lock");
         File.WriteAllText(lockFile, "lock");
         File.SetAttributes(lockFile, FileAttributes.ReadOnly);
 
-        string tree = Path.Combine(game, "menyooStuff", "potholes");
+        string tree = Path.Combine(game, "addons", "inner");
         Directory.CreateDirectory(tree);
-        File.WriteAllText(Path.Combine(tree, "plan.txt"), "pothole");
+        File.WriteAllText(Path.Combine(tree, "plan.txt"), "junk");
+        // Минимальный набор загрузчика — переживает чистку корневого мусора.
         File.WriteAllText(Path.Combine(game, "dxgi.dll"), "proxy");
         File.SetAttributes(Path.Combine(tree, "plan.txt"), FileAttributes.ReadOnly);
         File.SetAttributes(tree, FileAttributes.ReadOnly);
-        File.SetAttributes(Path.Combine(game, "menyooStuff"), FileAttributes.ReadOnly);
+        File.SetAttributes(Path.Combine(game, "addons"), FileAttributes.ReadOnly);
 
         List<string> removed = BuildCleanup.CleanupRootJunk(game);
 
         Assert.False(File.Exists(lockFile));
-        Assert.False(Directory.Exists(Path.Combine(game, "menyooStuff")));
-        Assert.False(File.Exists(Path.Combine(game, "dxgi.dll")));
+        Assert.False(Directory.Exists(Path.Combine(game, "addons")));
+        Assert.True(File.Exists(Path.Combine(game, "dxgi.dll")));
         Assert.Contains(lockFile, removed);
+    }
+
+    [Fact]
+    public void CleanupRootJunk_KeepsMinimalLoaderSet_AndRemovesBuildJunk()
+    {
+        using var tmp = new TempDir();
+        string game = Path.Combine(tmp.Root, "game");
+        Directory.CreateDirectory(game);
+
+        // Минимальный набор загрузчика — ЕДИНСТВЕННОЕ, что остаётся в корне после чистки.
+        foreach (string file in BuildCleanup.AllowedRootFiles)
+            File.WriteAllText(Path.Combine(game, file), "loader");
+        foreach (string dir in BuildCleanup.AllowedRootDirectories.Concat(["data", "pack"]))
+            Directory.CreateDirectory(Path.Combine(game, dir));
+        File.WriteAllText(Path.Combine(game, "menyooStuff", "auto_join.json"), "{}");
+
+        // Мусор корня из архивов сборки/мода — удаляется целиком.
+        Directory.CreateDirectory(Path.Combine(game, "addons", "inner"));
+        Directory.CreateDirectory(Path.Combine(game, "bins"));
+        Directory.CreateDirectory(Path.Combine(game, "config"));
+        Directory.CreateDirectory(Path.Combine(game, "licenses"));
+        Directory.CreateDirectory(Path.Combine(game, "scripts"));
+        Directory.CreateDirectory(Path.Combine(game, "shader-replace"));
+        Directory.CreateDirectory(Path.Combine(game, ".leonidanet-quarantine"));
+        File.WriteAllText(Path.Combine(game, "addons", "inner", "x.dll"), "junk");
+        File.WriteAllText(Path.Combine(game, "vodka.exe"), "runner");
+        File.WriteAllText(Path.Combine(game, "README.md"), "doc");
+        File.WriteAllText(Path.Combine(game, "CHANGELOG.md"), "log");
+        File.WriteAllText(Path.Combine(game, "setup.bat"), "echo hi");
+
+        BuildCleanup.CleanupRootJunk(game);
+
+        foreach (string file in BuildCleanup.AllowedRootFiles)
+            Assert.True(File.Exists(Path.Combine(game, file)), file + " — набор загрузчика должен пережить чистку");
+        foreach (string dir in BuildCleanup.AllowedRootDirectories.Concat(["data", "pack"]))
+            Assert.True(Directory.Exists(Path.Combine(game, dir)), dir);
+        Assert.True(File.Exists(Path.Combine(game, "menyooStuff", "auto_join.json")));
+        Assert.False(Directory.Exists(Path.Combine(game, "addons")));
+        Assert.False(Directory.Exists(Path.Combine(game, "bins")));
+        Assert.False(Directory.Exists(Path.Combine(game, "config")));
+        Assert.False(Directory.Exists(Path.Combine(game, "licenses")));
+        Assert.False(Directory.Exists(Path.Combine(game, "scripts")));
+        Assert.False(Directory.Exists(Path.Combine(game, "shader-replace")));
+        Assert.False(Directory.Exists(Path.Combine(game, ".leonidanet-quarantine")));
+        Assert.False(File.Exists(Path.Combine(game, "vodka.exe")));
+        Assert.False(File.Exists(Path.Combine(game, "README.md")));
+        Assert.False(File.Exists(Path.Combine(game, "CHANGELOG.md")));
+        Assert.False(File.Exists(Path.Combine(game, "setup.bat")));
     }
 
     [Fact]

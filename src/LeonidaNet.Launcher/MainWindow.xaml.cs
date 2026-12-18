@@ -46,6 +46,9 @@ public partial class MainWindow : Window
     private bool _downloading;
     private double _downloadPercent;
 
+    /// <summary>Текущая фаза сессии загрузки (текст слева от «NN% · X / Y МБ» в единой панели).</summary>
+    private string? _downloadPhaseText;
+
     /// <summary>
     /// Пайплайн «▶ ИГРАТЬ В 1 КЛИК» сам управляет последовательностью: во время докачки сборки
     /// внутри клика тумблер «Запустить после установки» не должен запускать игру отдельно.
@@ -1230,22 +1233,23 @@ public partial class MainWindow : Window
 
         _downloading = true;
         _downloadCts = new CancellationTokenSource();
-        SetDownloadingUi(true);
+        SetDownloadingUi(true); // показывает единую панель: прогресс с % + «⏹ Остановить».
         _downloadPercent = 0;
         DownloadProgressFill.Width = 0;
-        DownloadPanel.Visibility = Visibility.Visible;
 
-        // Версия из комбобокса игрока (null — самая свежая): «Скачивание Vodka v0.7.1: 45%».
+        // Версия из комбобокса игрока (null — самая свежая): «Определение сборки Vodka v0.7.1…».
         string? selectedTag = GetSelectedVersionTag(runnerId);
-        DownloadStatusText.Text = string.IsNullOrWhiteSpace(selectedTag)
+        SetDownloadPhase(string.IsNullOrWhiteSpace(selectedTag)
             ? F("download.resolving", runnerName)
-            : F("download.resolving_version", runnerName, selectedTag);
+            : F("download.resolving_version", runnerName, selectedTag));
 
         // Паттерн asset: точное имя → glob → дефолт *.zip.
         string pattern = !string.IsNullOrWhiteSpace(runner.Asset) ? runner.Asset
             : !string.IsNullOrWhiteSpace(runner.AssetPattern) ? runner.AssetPattern
             : "*.zip";
 
+        // Целевой .zip объявлен вне try: при отмене/сбое удаляем его — чистота папки игры.
+        string? destination = null;
         try
         {
             var resolver = new ReleaseResolver(_http);
@@ -1257,15 +1261,18 @@ public partial class MainWindow : Window
             string buildRoot = DirectLaunchSpec.GetBuildDir(folder);
             Directory.CreateDirectory(buildRoot);
 
-            string destination = Path.Combine(buildRoot, asset.Name);
-            var progress = new Progress<long>(bytes =>
-                UpdateDownloadProgress(bytes, asset.Size, runnerName, release.TagName));
+            destination = Path.Combine(buildRoot, asset.Name);
+            // Единый прогресс: байты + общий размер (Content-Length) → «фаза: NN% · X / Y МБ».
+            var progress = new Progress<DownloadProgress>(p =>
+                UpdateDownloadProgress(p.DoneBytes, p.TotalBytes));
             var downloader = new BuildDownloader(_http);
             await downloader.DownloadAsync(asset, destination, null, progress, _downloadCts.Token);
+            _downloadCts.Token.ThrowIfCancellationRequested(); // «⏹ Остановить» — мгновенно, до распаковки.
 
             // Авто-распаковка сразу после загрузки .zip: «Распаковка архива…» →
             // ExtractToDirectory(с перезаписью) в _LeonidaNet\<сборка> → zip удаляется.
-            DownloadStatusText.Text = T("download.extracting");
+            SetDownloadPhase(T("download.extracting"));
+            _downloadPercent = 100;
             DownloadProgressFill.Width = DownloadProgressBar.ActualWidth; // полоса на 100%
             await Task.Run(() =>
             {
@@ -1286,11 +1293,15 @@ public partial class MainWindow : Window
 
             // Обязательные runtime-компоненты Vodka (D3D12 Agility SDK / SDL3 / DLSS) — те же
             // закреплённые версии, URL и SHA-256, что в оригинальном scripts\get-runtimes.ps1.
-            await InstallVodkaComponentsAsync(folder);
+            // Докачиваются в ТОЙ ЖЕ сессии: единый прогресс-бар с % и «⏹ Остановить».
+            await InstallComponentsInSessionAsync(folder, _downloadCts!.Token);
+
+            // Авто-чистка корня после установки (best-effort): в корне GTA 6 остаётся только
+            // минимальный набор загрузчика — без мусора архивов сборки/runtime-компонентов.
+            TryCleanupGameRoot(folder);
 
             // Привязка распакованной папки как активной сборки + открытие в Проводнике + зелёный Toast.
             SetGameFolder(folder);
-            DownloadPanel.Visibility = Visibility.Collapsed;
             UpdateStatusPills();
             StatusText.Text = F("download.done", runnerName, release.TagName);
             OpenFolderInExplorer(folder);
@@ -1303,13 +1314,16 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            // Отмена: BuildDownloader уже удалил .part-файл.
-            DownloadPanel.Visibility = Visibility.Collapsed;
+            // «⏹ Остановить»: BuildDownloader/установщик уже удалили .part-файлы и temp-каталоги;
+            // недопакованный .zip удаляем — папка игры остаётся чистой.
+            if (destination is not null)
+                TryDeleteFileSilently(destination);
             StatusText.Text = T("download.cancelled");
         }
         catch (Exception ex) when (ex is DownloadException or HttpRequestException or IOException)
         {
-            DownloadPanel.Visibility = Visibility.Collapsed;
+            if (destination is not null)
+                TryDeleteFileSilently(destination); // чистота папки игры после сбоя.
             StatusText.Text = F("download.failed", ex.Message);
         }
         finally
@@ -1322,27 +1336,64 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Прогресс: ширина неоновой заливки + строка «Скачивание Vodka v0.7.4: 45% (120 / 260 МБ)».</summary>
-    private void UpdateDownloadProgress(long receivedBytes, long totalBytes, string runnerName, string version)
+    /// <summary>
+    /// Единый прогресс загрузки («⬇ Скачать» и «▶ ИГРАТЬ В 1 КЛИК» — и сборка, и runtime-компоненты):
+    /// неоновая полоса + строка «фаза: NN% · X / Y МБ». Итог неизвестен (Content-Length пуст) —
+    /// полоса неопределённая, а в строке только накопленные МБ.
+    /// </summary>
+    private void UpdateDownloadProgress(long downloadedBytes, long? totalBytes)
     {
-        _downloadPercent = totalBytes > 0 ? Math.Min(100.0, receivedBytes * 100.0 / totalBytes) : 0;
-        DownloadProgressFill.Width = DownloadProgressBar.ActualWidth * _downloadPercent / 100.0;
-        DownloadStatusText.Text = F("download.status",
-            runnerName,
-            version,
-            _downloadPercent.ToString("0"),
-            Math.Round(receivedBytes / 1048576.0).ToString(),
-            Math.Round(totalBytes / 1048576.0).ToString());
+        if (totalBytes is > 0)
+        {
+            _downloadPercent = Math.Min(100.0, downloadedBytes * 100.0 / totalBytes.Value);
+            DownloadProgressFill.Width = DownloadProgressBar.ActualWidth * _downloadPercent / 100.0;
+        }
+        else
+        {
+            _downloadPercent = 0;
+            DownloadProgressFill.Width = DownloadProgressBar.ActualWidth; // неопределённый прогресс
+        }
+
+        string phase = _downloadPhaseText ?? T("download.extracting");
+        string doneMb = Math.Round(downloadedBytes / 1048576.0, 1).ToString("0.#");
+        DownloadStatusText.Text = totalBytes is > 0
+            ? F("download.progress_with_total", phase,
+                _downloadPercent.ToString("0"), doneMb,
+                Math.Round(totalBytes.Value / 1048576.0, 1).ToString("0.#"))
+            : F("download.progress_bytes_only", phase, doneMb);
+    }
+
+    /// <summary>Фаза текущей сессии загрузки (текст слева от «NN% · X / Y МБ» в единой панели).</summary>
+    private void SetDownloadPhase(string text)
+    {
+        _downloadPhaseText = text;
+        DownloadStatusText.Text = text;
     }
 
     private void DownloadProgressBar_SizeChanged(object sender, SizeChangedEventArgs e) =>
         DownloadProgressFill.Width = DownloadProgressBar.ActualWidth * _downloadPercent / 100.0;
 
-    private void CancelDownloadButton_Click(object sender, RoutedEventArgs e) => _downloadCts?.Cancel();
+    /// <summary>
+    /// «⏹ Остановить»: мгновенно прерывает ЛЮБУЮ сессию загрузки — и скачивание сборки
+    /// («⬇ Скачать» / «▶ ИГРАТЬ В 1 КЛИК»), и докачку runtime-компонентов (SDL3/D3D12/DLSS).
+    /// Временные файлы (.part-файлы, temp-каталоги, недопакованный .zip) удаляет сам
+    /// BuildDownloader/установщик; кнопки «⬇ Скачать» и «▶ ИГРАТЬ» разблокируются в finally.
+    /// </summary>
+    private void CancelDownloadButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_downloading)
+        {
+            _downloadCts?.Cancel();
+            StatusText.Text = T("download.cancelled");
+        }
+    }
 
     /// <summary>Блокировка UI на время скачивания: ИГРАТЬ, карточки сборок, кнопки папки.</summary>
     private void SetDownloadingUi(bool busy)
     {
+        // Единая панель прогресса (полоса с % + «⏹ Остановить») видна при ЛЮБОЙ загрузке:
+        // и «⬇ Скачать», и автодокачке сборки/runtime-компонентов в «▶ ИГРАТЬ В 1 КЛИК».
+        DownloadPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         PlayButton.IsEnabled = !busy;
         UpdateButton.IsEnabled = !busy;
         RepairButton.IsEnabled = !busy;
@@ -1597,7 +1648,12 @@ public partial class MainWindow : Window
             else if (!VodkaComponentsInstaller.AllFilesPresent(folder, BuildComponentPlan()))
             {
                 // Шаг 2: сборка на месте, но runtime-компоненты (SDL3/D3D12/DLSS) пропадают.
+                // Та же единая панель прогресса с % и «⏹ Остановить», что и у «⬇ Скачать».
                 await InstallVodkaComponentsAsync(folder);
+
+                // «⏹ Остановить» во время докачки компонентов — не запускаем игру без них.
+                if (!VodkaComponentsInstaller.AllFilesPresent(folder, BuildComponentPlan()))
+                    return;
             }
 
             // Шаг 3: оптимальный профиль консоли — зафиксировать авто-выбор по VRAM, если игрок
@@ -1724,6 +1780,23 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// Best-effort чистка корневого мусора игры (BuildCleanup.CleanupRootJunk): вызывается после
+    /// установки и перед запуском. Сбои диска/занятости не критичны — запуск не прерываем.
+    /// Минимальный набор загрузчика и родные файлы GTA 6 чисткой НЕ затрагиваются.
+    /// </summary>
+    private static void TryCleanupGameRoot(string folder)
+    {
+        try
+        {
+            BuildCleanup.CleanupRootJunk(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Корень занят игрой/антивирусом — чистка best-effort.
+        }
+    }
+
     private void LaunchGame(string folder)
     {
         // Точный рецепт запуска (подтверждён наблюдением Win32_Process, 2026-12-15):
@@ -1763,6 +1836,11 @@ public partial class MainWindow : Window
             ShowToast(msg, isError: true);
             return;
         }
+
+        // Перед запуском — авто-чистка корня (best-effort): в корне GTA 6 не остаётся ни одного
+        // лишнего файла, кроме минимального набора загрузчика (dxgi.dll, menyooConfig.ini,
+        // LeonidaNet_Addon.dll, addon.ini, SDL3.dll, install_mode.txt, D3D12\, dlss\, menyooStuff\).
+        TryCleanupGameRoot(folder);
 
         var psi = new ProcessStartInfo(runnerExe)
         {

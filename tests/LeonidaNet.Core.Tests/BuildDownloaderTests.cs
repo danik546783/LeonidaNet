@@ -18,10 +18,17 @@ public class BuildDownloaderTests
     private static string Sha256Hex(byte[] bytes) =>
         Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
-    private sealed class CollectingProgress : IProgress<long>
+    private sealed class CollectingProgress : IProgress<DownloadProgress>
     {
         public List<long> Values { get; } = [];
-        public void Report(long value) => Values.Add(value);
+        public void Report(DownloadProgress value) => Values.Add(value.DoneBytes);
+    }
+
+    private sealed class DelegateProgress<T> : IProgress<T>
+    {
+        private readonly Action<T> _report;
+        public DelegateProgress(Action<T> report) => _report = report;
+        public void Report(T value) => _report(value);
     }
 
     [Fact]
@@ -140,6 +147,24 @@ public class BuildDownloaderTests
         // Прогресс монотонно не убывает.
         for (var i = 1; i < progress.Values.Count; i++)
             Assert.True(progress.Values[i] >= progress.Values[i - 1]);
+    }
+
+    [Fact]
+    public async Task Download_RichProgress_ReportsTotalBytes()
+    {
+        using var dir = new TempDir();
+        var payload = new byte[123_456];
+        var totals = new List<long?>();
+        var progress = new DelegateProgress<DownloadProgress>(p => totals.Add(p.TotalBytes));
+        var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.Bytes(payload));
+        using var http = new HttpClient(handler);
+        var downloader = new BuildDownloader(http);
+
+        await downloader.DownloadAsync(Asset(), Path.Combine(dir.Root, "file.zip"), null, progress);
+
+        // ByteArrayContent всегда отдаёт Content-Length — итог известен (проценты для полосы).
+        Assert.NotEmpty(totals);
+        Assert.All(totals, t => Assert.Equal((long)payload.Length, t));
     }
 
     [Fact]

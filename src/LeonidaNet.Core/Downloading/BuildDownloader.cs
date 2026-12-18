@@ -3,6 +3,13 @@ using System.Security.Cryptography;
 namespace LeonidaNet.Core.Downloading;
 
 /// <summary>
+/// Прогресс одного скачивания: получено байтов и общий размер
+/// (Content-Length ответа; null — сервер размер не сообщил).
+/// Единая полоска прогресса лаунчера строится по этому событию.
+/// </summary>
+public readonly record struct DownloadProgress(long DoneBytes, long? TotalBytes);
+
+/// <summary>
 /// Скачивание asset'а сборки (ROADMAP §0 п.3): только HTTPS, во временный файл '.part-&lt;guid&gt;',
 /// сверка SHA-256 (из manifest / SHA256SUMS.txt), затем атомарный перенос в целевой путь.
 /// При любой ошибке временный файл удаляется — «сборка не установлена» (карантин, ROADMAP §3.4).
@@ -20,6 +27,9 @@ public sealed class BuildDownloader
 
     /// <summary>
     /// Скачивает asset в destinationPath и возвращает итоговый путь.
+    /// Прогресс — развёрнутый (получено байтов + общий размер из Content-Length):
+    /// по нему строится единственная полоска прогресса лаунчера («⬇ Скачать» и
+    /// «▶ ИГРАТЬ В 1 КЛИК» — сборка и runtime-компоненты одинаково).
     /// </summary>
     /// <param name="asset">Asset релиза GitHub (browser_download_url — только HTTPS).</param>
     /// <param name="destinationPath">Целевой файл (директория создаётся при необходимости).</param>
@@ -27,12 +37,12 @@ public sealed class BuildDownloader
     /// Ожидаемый SHA-256. Плейсхолдеры (не 64 hex-символа, например «&lt;фикс&gt;») и null —
     /// сверка пропускается (семантика RepoRef.IsSha256Pinned).
     /// </param>
-    /// <param name="progress">Прогресс: суммарно байтов получено (опционально).</param>
+    /// <param name="progress">Прогресс: байты + общий размер (опционально).</param>
     public async Task<string> DownloadAsync(
         GitHubAsset asset,
         string destinationPath,
         string? expectedSha256 = null,
-        IProgress<long>? progress = null,
+        IProgress<DownloadProgress>? progress = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(asset);
@@ -82,7 +92,7 @@ public sealed class BuildDownloader
         return Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant();
     }
 
-    private async Task DownloadToTempAsync(GitHubAsset asset, string tempPath, IProgress<long>? progress, CancellationToken ct)
+    private async Task DownloadToTempAsync(GitHubAsset asset, string tempPath, IProgress<DownloadProgress>? progress, CancellationToken ct)
     {
         if (!Uri.TryCreate(asset.BrowserDownloadUrl, UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps)
@@ -106,11 +116,13 @@ public sealed class BuildDownloader
         var buffer = new byte[BufferSize];
         long downloaded = 0;
         int read;
+        // Общий размер для процентов: Content-Length (null — сервер не сообщил).
+        long? totalBytes = response.Content.Headers.ContentLength;
         while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
         {
             await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
             downloaded += read;
-            progress?.Report(downloaded);
+            progress?.Report(new DownloadProgress(downloaded, totalBytes));
         }
         await target.FlushAsync(ct).ConfigureAwait(false);
     }

@@ -1,4 +1,5 @@
 using LeonidaNet.Core.Saves;
+using LeonidaNet.Core.StrictCoOp;
 
 namespace LeonidaNet.Core.GameFolder;
 
@@ -11,13 +12,16 @@ public sealed record BuildUninstallResult(
 
 /// <summary>
 /// Удаление сборки и мода («🗑 Удалить сборку и мод») и чистка корневого мусора («🛠 Починить»):
-/// ПОЛНАЯ зачистка корня папки игры — сборка (_LeonidaNet), карантин, папки мода и runtime-компонентов
-/// (addons/bins/config/D3D12/dlss/licenses/menyooStuff/scripts/shader-replace/examples/docs/linux/relay),
-/// внедрённые корневые файлы (dxgi.dll и др.), бинарники Vodka/Menyoo и мусор архивов. Атрибут ReadOnly
-/// снимается перед удалением, чтобы .lock- и системные файлы не пропускались. Родные файлы GTA 6
-/// (game_scarlett_master.exe, *.rpf, *.xvd, *.parts, *.alignmentchunk, Catalog000.bin, resources.pri,
-/// layout_*, xbs_*, папки data\ и pack\) — СТРОГО не затрагиваются; runtime-компоненты (SDL3.dll, D3D12\,
-/// dlss\) идемпотентно доустанавливаются при следующем скачивании / запуске в 1 клик.
+/// UninstallBuild — ПОЛНАЯ зачистка корня папки игры (сборка _LeonidaNet, карантин, папки мода
+/// и runtime-компонентов, внедрённые файлы, бинарники Vodka/Menyoo, мусор архивов).
+/// CleanupRootJunk — чистка только мусора: в корне GTA 6 остаётся ИСКЛЮЧИТЕЛЬНО минимальный
+/// набор загрузчика (<see cref="AllowedRootFiles"/> + <see cref="AllowedRootDirectories"/>:
+/// dxgi.dll, menyooConfig.ini, LeonidaNet_Addon.dll, addon.ini, SDL3.dll, install_mode.txt,
+/// D3D12\, dlss\, menyooStuff\, _LeonidaNet\); всё остальное (addons/bins/config/licenses/
+/// scripts/shader-replace/examples/docs/linux/relay, README/LICENSE/*.md/*.bat и пр.) удаляется.
+/// Атрибут ReadOnly снимается перед удалением, чтобы .lock- и системные файлы не пропускались.
+/// Родные файлы GTA 6 (game_scarlett_master.exe, *.rpf, *.xvd, *.parts, *.alignmentchunk,
+/// Catalog000.bin, resources.pri, layout_*, xbs_*, папки data\ и pack\) — СТРОГО не затрагиваются.
 /// Сейвы игрока возвращаются из последнего бэкапа &lt;профиль&gt;\.before-leonidanet\&lt;timestamp&gt;\
 /// (см. SaveInstaller.BackupExistingSaves).
 /// </summary>
@@ -31,6 +35,37 @@ public static class BuildCleanup
         "addon.ini",
         "install_mode.txt",
         "menyooConfig.ini",
+    ];
+
+    /// <summary>
+    /// Минимальный набор загрузчика — ЕДИНСТВЕННЫЙ допустимый набор файлов в корне папки игры.
+    /// dxgi.dll — DXGI-прокси мода (без него Windows не подхватит мод при старте
+    /// game_scarlett_master.exe); menyooConfig.ini/LeonidaNet_Addon.dll/addon.ini — Co-Op-прослойка;
+    /// SDL3.dll — runtime Vodka; install_mode.txt — маркер строгого online-режима (читается
+    /// статус-пилюлей Co-Op). CleanupRootJunk эти файлы НИКОГДА не удаляет.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AllowedRootFiles =
+    [
+        "dxgi.dll",
+        "menyooConfig.ini",
+        "LeonidaNet_Addon.dll",
+        "addon.ini",
+        "SDL3.dll",
+        StrictCoOpConfig.InstallModeFileName,
+    ];
+
+    /// <summary>
+    /// Допустимые папки корня игры (помимо родных data\ и pack\): _LeonidaNet\ — сборка и мод,
+    /// D3D12\ — Agility SDK, dlss\ — резолвится относительно папки игры (WorkingDirectory vodka.exe),
+    /// menyooStuff\ — Co-Op-конфиги лаунчера (auto_join.json/relays.json) и файлы мода.
+    /// CleanupRootJunk эти папки НИКОГДА не удаляет.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AllowedRootDirectories =
+    [
+        DirectLaunchSpec.LeonidaNetDirName,
+        "D3D12",
+        "dlss",
+        "menyooStuff",
     ];
 
     // Полная зачистка корня игры: папки сборки/карантина/мода/runtime-компонентов и мусор архивов.
@@ -50,6 +85,24 @@ public static class BuildCleanup
         ".vodka-install.lock",
     ];
 
+    // Корневой мусор при CleanupRootJunk: папки сборки/карантина/мода — ВСЕ, кроме
+    // допустимого набора (AllowedRootDirectories: _LeonidaNet/D3D12/dlss/menyooStuff).
+    private static readonly string[] JunkDirectories =
+    [
+        ".leonidanet-quarantine", "addons", "bins", "config",
+        "licenses", "scripts", "shader-replace", "examples", "docs", "linux", "relay",
+    ];
+
+    // Корневой мусор при CleanupRootJunk: AdditionalPurgeFiles без SDL3.dll
+    // (SDL3.dll — часть минимального набора загрузчика и в корне остаётся).
+    private static readonly string[] JunkFiles =
+    [
+        "vodka.exe", "vodka-launcher.exe", "menyoo-preview.exe", "bindings.ini",
+        "LICENSE", "sdl3-license.txt", "README.md", "README", "SHA256SUMS", "asset-policy.md",
+        "CHANGELOG.md", "Install-Menyoo.bat", "Uninstall-Menyoo.bat", "Update-Menyoo.bat",
+        ".vodka-install.lock",
+    ];
+
     // Родные файлы/папки GTA 6 — СТРОГО не удаляются (страховка от опечаток в списках зачистки).
     private static readonly string[] ProtectedNames =
     [
@@ -63,8 +116,11 @@ public static class BuildCleanup
     private const string SaveBackupDirName = ".before-leonidanet";
 
     /// <summary>
-    /// Чистка корневого мусора игры (полный список зачистки: папки сборки/карантина/мода/runtime,
-    /// внедрённые файлы, остатки архивов + любые прочие *.bat в корне): только прямые вхождения в корне.
+    /// Чистка корневого мусора игры (вызывается после установки/запуска и «🛠 Починить»):
+    /// удаляются папки сборки/карантина/мода (addons/bins/config/licenses/scripts/shader-replace/
+    /// examples/docs/linux/relay), внедрённые бинарники/доки Vodka/Menyoo, ЛЮБЫЕ *.bat и *.md в корне.
+    /// МИНИМАЛЬНЫЙ набор загрузчика (<see cref="AllowedRootFiles"/> + <see cref="AllowedRootDirectories"/>)
+    /// и родные файлы GTA 6 — СТРОГО не затрагиваются. Только прямые вхождения в корне.
     /// Возвращает список удалённых путей.
     /// </summary>
     public static List<string> CleanupRootJunk(string gameFolder)
@@ -73,19 +129,64 @@ public static class BuildCleanup
         if (!Directory.Exists(gameFolder))
             throw new DirectoryNotFoundException(gameFolder);
 
-        List<string> removed = PurgeRoot(gameFolder);
+        List<string> removed = new();
 
-        // Остальные *.bat из архивов Menyoo/Vodka (три именованных .bat уже в списке зачистки).
-        foreach (string bat in Directory.GetFiles(gameFolder, "*.bat", SearchOption.TopDirectoryOnly))
+        foreach (string dir in JunkDirectories)
         {
-            if (IsProtectedRootFile(Path.GetFileName(bat)))
+            string path = Path.Combine(gameFolder, dir);
+            if (!Directory.Exists(path))
                 continue;
-            TryClearReadOnly(bat);
-            File.Delete(bat);
-            removed.Add(bat);
+            ClearReadOnlyTree(path);
+            Directory.Delete(path, recursive: true);
+            removed.Add(path);
+        }
+
+        foreach (string file in JunkFiles)
+        {
+            if (IsProtectedRootFile(file))
+                continue; // Страховка: родные файлы GTA 6 не трогаем.
+            string path = Path.Combine(gameFolder, file);
+            if (!File.Exists(path))
+                continue;
+            TryClearReadOnly(path);
+            File.Delete(path);
+            removed.Add(path);
+        }
+
+        // Прочие *.bat и *.md из архивов Menyoo/Vodka (именованные уже выше) — мусор корня.
+        foreach (string junk in Directory.GetFiles(gameFolder, "*.bat", SearchOption.TopDirectoryOnly)
+            .Concat(Directory.GetFiles(gameFolder, "*.md", SearchOption.TopDirectoryOnly)))
+        {
+            if (IsProtectedRootFile(Path.GetFileName(junk)))
+                continue;
+            TryClearReadOnly(junk);
+            File.Delete(junk);
+            removed.Add(junk);
         }
 
         return removed;
+    }
+
+    /// <summary>
+    /// Имя — корневой мусор сборки/мода (папки addons/bins/config/..., README/LICENSE, *.bat, *.md)?
+    /// Допустимый набор загрузчика (<see cref="AllowedRootFiles"/>/<see cref="AllowedRootDirectories"/>)
+    /// мусором НЕ считается. Используется InstalledBuildApplier/VodkaComponentsInstaller
+    /// как жёсткий запрет засорения корня папки игры.
+    /// </summary>
+    public static bool IsRootJunkName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return true;
+        if (AllowedRootFiles.Contains(name, StringComparer.OrdinalIgnoreCase))
+            return false;
+        if (AllowedRootDirectories.Contains(name, StringComparer.OrdinalIgnoreCase))
+            return false;
+        if (JunkDirectories.Contains(name, StringComparer.OrdinalIgnoreCase))
+            return true;
+        if (JunkFiles.Contains(name, StringComparer.OrdinalIgnoreCase))
+            return true;
+        return name.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
