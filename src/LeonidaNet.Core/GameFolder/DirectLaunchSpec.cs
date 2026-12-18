@@ -1,15 +1,16 @@
 ﻿namespace LeonidaNet.Core.GameFolder;
 
+using System.Globalization;
 using LeonidaNet.Core.Gpu;
 
 /// <summary>
-/// Прямой запуск игры без чужих лаунчеров (фикс «код 1» от vodka.exe, подтверждён 2026-12-18):
-///   vodka.exe game_scarlett_master.exe [-skipToIIS]
-/// WorkingDirectory ВСЕГДА задаётся корнем папки GTA 6 (там лежит game_scarlett_master.exe) —
-/// раннер резолвит относительно него игровой exe, SDL3.dll, dlss\ и *.rpf. Длинный рецепт
-/// «run <путь> --execute --console series-s|x -- -skipToIIS» текущая сборка Vodka не поддерживает
-/// и возвращает exit code 1. Профиль консоли (Series S/X) фиксируется в prefs.json
-/// и применяется командой «vodka.exe nvprofile» (см. EnsureVramProfileAsync).
+/// Прямой запуск игры без чужих лаунчеров (CLI vodka.exe 0.7.7, подтверждён 2026-12-19):
+///   vodka.exe run --execute --console &lt;series-s|series-x&gt; [--stream-budget &lt;MB&gt;] game_scarlett_master.exe [-- -skipToIIS]
+/// '--stream-budget &lt;MB&gt;' передаётся только при выбранном бюджете VRAM &gt; 0; '-- -skipToIIS' —
+/// только при включённом тумблере пропуска вступления. WorkingDirectory ВСЕГДА задаётся
+/// корнем папки GTA 6 (там лежит game_scarlett_master.exe) — раннер резолвит относительно него
+/// игровой exe, SDL3.dll, dlss\ и *.rpf. Профиль консоли (Series S/X) фиксируется в prefs.json
+/// и дополнительно применяется командой «vodka.exe nvprofile» (см. EnsureVramProfileAsync).
 /// </summary>
 public sealed class DirectLaunchSpec
 {
@@ -26,16 +27,20 @@ public sealed class DirectLaunchSpec
     public const string VodkaSubDir = "Vodka";
     public const string MenyooSubDir = "Menyoo";
 
+    /// <summary>Бюджет VRAM в МБ для '--stream-budget &lt;MB&gt;' (0 — не передавать аргумент).</summary>
+    public int StreamBudgetMb { get; }
+
     /// <summary>Профиль консоли ('series-s' / 'series-x').</summary>
     public string Console { get; }
 
-    /// <summary>Пропуск заставки (-skipToIIS) — по тумблеру «Пропуск тюрьмы» в UI.</summary>
+    /// <summary>Пропуск заставки (-- -skipToIIS) — по тумблеру «Пропуск тюрьмы» в UI.</summary>
     public bool SkipIntro { get; }
 
-    public DirectLaunchSpec(ConsoleProfile console, bool skipIntro = true)
+    public DirectLaunchSpec(ConsoleProfile console, bool skipIntro = true, int streamBudgetMb = 0)
     {
         Console = NvProfileAdvisor.ConsoleArgument(console);
         SkipIntro = skipIntro;
+        StreamBudgetMb = streamBudgetMb;
     }
 
     /// <summary>Собрать профиль консоли из prefs ('series-s'/'series-x'); null/мусор → авто по VRAM.</summary>
@@ -49,22 +54,31 @@ public sealed class DirectLaunchSpec
     }
 
     /// <summary>
-    /// Полный аргумент-лист запуска: «game_scarlett_master.exe [-skipToIIS]».
+    /// Полный аргумент-лист запуска под CLI vodka.exe 0.7.7:
+    /// «run --execute --console &lt;series-s|series-x&gt; [--stream-budget &lt;MB&gt;] game_scarlett_master.exe [-- -skipToIIS]».
     /// Игровой exe передаётся ИМЕНЕМ — вызывающий обязан задать
     /// WorkingDirectory = корень папки GTA 6 (gameRoot), где лежит game_scarlett_master.exe;
     /// раннер резолвит его и игровые ассеты относительно этого каталога.
-    /// RunnerExe — bin\vodka.exe или vodka.exe (vodka.exe принимает те же команды larp).
+    /// RunnerExe — _LeonidaNet\vodka\vodka.exe, _LeonidaNet\vodka.exe или vodka.exe в корне игры.
     /// </summary>
     public IReadOnlyList<string> BuildArguments(string runnerExePath, string gameFolder)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runnerExePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(gameFolder);
 
-        // Короткий рецепт (фикс «код 1»): vodka.exe game_scarlett_master.exe [-skipToIIS].
-        // Длинный «run <путь> --execute --console ... --» текущая сборка Vodka не поддерживает.
-        var args = new List<string> { GameExeName };
+        // CLI vodka.exe 0.7.7: run --execute --console <профиль> [--stream-budget <MB>] <game.exe> [-- -skipToIIS].
+        var args = new List<string> { "run", "--execute", "--console", Console };
+        if (StreamBudgetMb > 0)
+        {
+            args.Add("--stream-budget");
+            args.Add(StreamBudgetMb.ToString(CultureInfo.InvariantCulture));
+        }
+        args.Add(GameExeName);
         if (SkipIntro)
+        {
+            args.Add("--");
             args.Add("-skipToIIS");
+        }
         return args;
     }
 
@@ -76,9 +90,9 @@ public sealed class DirectLaunchSpec
     }
 
     /// <summary>
-    /// Найти исполняемый файл раннера для папки игры: сначала стандартный layout
-    /// &lt;gameFolder&gt;\_LeonidaNet\Vodka\(bin\)\&lt;runnerExeName&gt;, затем legacy-locations
-    /// (корень папки игры и родительская папка сборки). null — раннер не установлен.
+    /// Найти исполняемый файл раннера для папки игры (CLI vodka.exe 0.7.7): по порядку
+    /// &lt;gameFolder&gt;\_LeonidaNet\vodka\vodka.exe → &lt;gameFolder&gt;\_LeonidaNet\vodka.exe →
+    /// &lt;gameFolder&gt;\vodka.exe (корень игры). null — раннер не установлен.
     /// </summary>
     public static string? FindRunnerExeIn(string gameFolder, string runnerExeName)
     {
@@ -86,39 +100,19 @@ public sealed class DirectLaunchSpec
             || !Directory.Exists(gameFolder))
             return null;
 
-        // 1) Стандартный layout: _LeonidaNet\Vodka (корень + bin).
-        foreach (string sub in new[] { VodkaSubDir })
+        string root = gameFolder.TrimEnd('\\', '/');
+        foreach (string candidate in new[]
         {
-            string baseDir = Path.Combine(gameFolder, LeonidaNetDirName, sub);
-            foreach (string candidate in new[]
-            {
-                Path.Combine(baseDir, runnerExeName),
-                Path.Combine(baseDir, "bin", runnerExeName),
-            })
-            {
-                if (File.Exists(candidate))
-                    return candidate;
-            }
-        }
-
-        // 2) Legacy: корень папки игры и родительская папка сборки (корень + bin).
-        foreach (string baseDir in new[]
-        {
-            gameFolder,
-            Directory.GetParent(gameFolder.TrimEnd('\\'))?.FullName ?? string.Empty,
+            // 1) Стандартный layout: _LeonidaNet\vodka\vodka.exe.
+            Path.Combine(root, LeonidaNetDirName, VodkaSubDir, runnerExeName),
+            // 2) _LeonidaNet\vodka.exe (без подпапки сборки).
+            Path.Combine(root, LeonidaNetDirName, runnerExeName),
+            // 3) Корень папки игры.
+            Path.Combine(root, runnerExeName),
         })
         {
-            if (string.IsNullOrEmpty(baseDir) || !Directory.Exists(baseDir))
-                continue;
-            foreach (string candidate in new[]
-            {
-                Path.Combine(baseDir, runnerExeName),
-                Path.Combine(baseDir, "bin", runnerExeName),
-            })
-            {
-                if (File.Exists(candidate))
-                    return candidate;
-            }
+            if (File.Exists(candidate))
+                return candidate;
         }
         return null;
     }

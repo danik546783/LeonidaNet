@@ -1894,11 +1894,10 @@ public partial class MainWindow : Window
 
     private void LaunchGame(string folder)
     {
-        // Точный рецепт запуска (фикс «код 1» от vodka.exe, подтверждён 2026-12-18):
-        //   vodka.exe game_scarlett_master.exe [-skipToIIS]
+        // CLI vodka.exe 0.7.7: run --execute --console <профиль> [--stream-budget <MB>] game_scarlett_master.exe [-- -skipToIIS]
         // WorkingDirectory ВСЕГДА = корень папки GTA 6 (gameRoot), где лежит game_scarlett_master.exe:
         // vodka.exe резолвит относительно него игровой exe, SDL3.dll, dlss\, fsr\, xess\ и *.rpf.
-        // «-skipToIIS» добавляется только при включённом тумблере «Пропуск тюрьмы».
+        // '--stream-budget <MB>' только при выбранном бюджете VRAM > 0; '-- -skipToIIS' — при включённом тумблере «Пропуск тюрьмы».
         // Жёсткое ограничение: голый game_scarlett_master.exe НИКОГДА не запускается без раннера.
         const string runnerName = "Vodka";
 
@@ -1907,8 +1906,12 @@ public partial class MainWindow : Window
 
         var prefs = _prefs.Load();
         var profile = DirectLaunchSpec.ResolveProfile(prefs.ConsoleProfile, _vramBytes);
-        // Тумблер «Пропуск тюрьмы» (CleanSaveToggle): «-skipToIIS» только при включённом.
-        var spec = new DirectLaunchSpec(profile, skipIntro: CleanSaveToggle.IsChecked == true);
+        // Бюджет VRAM ('--stream-budget <MB>'): только если видеопамять известна (> 0) —
+        // тогда берём рекомендованный пул NvProfileAdvisor; иначе аргумент не передаём.
+        int streamBudgetMb = _vramBytes > 0 ? NvProfileAdvisor.RecommendedPoolMb(_vramBytes) : 0;
+        // Тумблер «Пропуск тюрьмы» (CleanSaveToggle): '-- -skipToIIS' только при включённом.
+        var spec = new DirectLaunchSpec(profile, skipIntro: CleanSaveToggle.IsChecked == true,
+            streamBudgetMb: streamBudgetMb);
 
         if (runnerExe is null || !File.Exists(Path.Combine(folder, DirectLaunchSpec.GameExeName)))
         {
@@ -1958,6 +1961,10 @@ public partial class MainWindow : Window
             // в памяти храним только последние RunnerOutputTailLines строк.
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            // Vodka 0.7.7 пишет лог в UTF-8: без явной кодировки консольные строки
+            // декодируются кодовой страницей OEM → «кракозябры» в краш-логе.
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (string arg in spec.BuildArguments(runnerExe, folder))
             psi.ArgumentList.Add(arg);
@@ -1977,9 +1984,16 @@ public partial class MainWindow : Window
         WatchRunnerExit(runner);
     }
 
+    /// <summary>ANSI/SGR-коды цветов в выводе vodka.exe ('\x1b[...m') — вырезаем из краш-лога.</summary>
+    private static readonly System.Text.RegularExpressions.Regex AnsiSgrRegex = new("\x1b\\[[0-9;]*m");
+
     /// <summary>Добавить строку вывода vodka.exe в ограниченный хвост краш-лога (поток вывода).</summary>
     private void AppendRunnerOutput(string? line)
     {
+        if (string.IsNullOrWhiteSpace(line))
+            return;
+        // Вырезаем ANSI-коды цветов — иначе в краш-логе остаются «кракозябры» и мусорные escape-последовательности.
+        line = AnsiSgrRegex.Replace(line, string.Empty);
         if (string.IsNullOrWhiteSpace(line))
             return;
         lock (_runnerOutputLock)
@@ -2515,7 +2529,9 @@ public partial class MainWindow : Window
 
         try
         {
-            Clipboard.SetText(report.ToString());
+            // Явный UnicodeText: краш-лог с кириллицей/юникод-символами vodka копируется без потерь.
+            string crashText = report.ToString();
+            Clipboard.SetText(crashText, TextDataFormat.UnicodeText);
             StatusText.Text = T("status.crash_copied");
         }
         catch (System.Runtime.InteropServices.COMException)
