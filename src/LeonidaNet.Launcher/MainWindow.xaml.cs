@@ -1894,15 +1894,21 @@ public partial class MainWindow : Window
 
     private void LaunchGame(string folder)
     {
-        // CLI vodka.exe 0.7.7: run --execute --console <профиль> [--stream-budget <MB>] game_scarlett_master.exe [-- -skipToIIS]
-        // WorkingDirectory ВСЕГДА = корень папки GTA 6 (gameRoot), где лежит game_scarlett_master.exe:
-        // vodka.exe резолвит относительно него игровой exe, SDL3.dll, dlss\, fsr\, xess\ и *.rpf.
+        // Финальный шаг «▶ ИГРАТЬ / СКАЧАТЬ» (всё в 1 клик): после полного конвейера подготовки
+        // открывается родной vodka-launcher.exe — он сразу стартует с уже выбранной папкой GTA 6,
+        // путь к игре передаётся переменной окружения LARP_GAME_DIR (без ручного поиска папки).
+        // Порядок поиска: <папка игры>\_LeonidaNet\Vodka\vodka-launcher.exe →
+        // <папка игры>\_LeonidaNet\vodka-launcher.exe → <папка игры>\vodka-launcher.exe (корень игры);
+        // запасной вариант — CLI vodka.exe со старым аргумент-листом
+        // «run --execute --console <профиль> [--stream-budget <MB>] game_scarlett_master.exe [-- -skipToIIS]».
+        // WorkingDirectory ВСЕГДА = корень папки GTA 6 (gameRoot): раннер/лаунчер резолвит относительно
+        // него игровой exe, SDL3.dll, dlss\, fsr\, xess\ и *.rpf.
         // '--stream-budget <MB>' только при выбранном бюджете VRAM > 0; '-- -skipToIIS' — при включённом тумблере «Пропуск тюрьмы».
         // Жёсткое ограничение: голый game_scarlett_master.exe НИКОГДА не запускается без раннера.
         const string runnerName = "Vodka";
 
-        // Раннер: сначала стандартный layout <папка игры>\_LeonidaNet\Vodka, затем legacy.
-        string? runnerExe = DirectLaunchSpec.FindRunnerExeIn(folder, DirectLaunchSpec.VodkaExeName);
+        // Раннер: сначала родной vodka-launcher.exe (GUI), запасной вариант — CLI vodka.exe.
+        var found = DirectLaunchSpec.FindNativeLauncherIn(folder);
 
         var prefs = _prefs.Load();
         var profile = DirectLaunchSpec.ResolveProfile(prefs.ConsoleProfile, _vramBytes);
@@ -1913,7 +1919,7 @@ public partial class MainWindow : Window
         var spec = new DirectLaunchSpec(profile, skipIntro: CleanSaveToggle.IsChecked == true,
             streamBudgetMb: streamBudgetMb);
 
-        if (runnerExe is null || !File.Exists(Path.Combine(folder, DirectLaunchSpec.GameExeName)))
+        if (found is null || !File.Exists(Path.Combine(folder, DirectLaunchSpec.GameExeName)))
         {
             // Сборка не установлена (или нет exe игры) — подсказка вместо падения запуска.
             string hint = T("toast.need_download");
@@ -1952,9 +1958,11 @@ public partial class MainWindow : Window
             && !File.Exists(Path.Combine(folder, "version.dll")))
             ShowToast(T("hint.dxgi_antivirus"), isError: true);
 
+        (string runnerExe, bool isNativeLauncher) = found.Value;
+
         var psi = new ProcessStartInfo(runnerExe)
         {
-            WorkingDirectory = folder, // корень папки GTA 6 (gameRoot) — vodka резолвит игровые ассеты относительно него
+            WorkingDirectory = folder, // корень папки GTA 6 (gameRoot) — раннер/лаунчер резолвит игровые ассеты относительно него
             UseShellExecute = false,
             CreateNoWindow = true,
             // Хвост вывода для подробного краш-лога («Скопировать краш-лог»): читаем асинхронно,
@@ -1966,8 +1974,17 @@ public partial class MainWindow : Window
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (string arg in spec.BuildArguments(runnerExe, folder))
-            psi.ArgumentList.Add(arg);
+        // Путь к папке GTA 6 (gameRoot) — vodka-launcher.exe открывается сразу с уже выбранной
+        // папкой игры, без ручного поиска (переменная окружения LARP_GAME_DIR).
+        psi.Environment[DirectLaunchSpec.GameDirEnvVar] = folder.TrimEnd('\\', '/');
+        if (!isNativeLauncher)
+        {
+            // Запасной вариант — CLI vodka.exe: старый аргумент-лист запуска
+            // «run --execute --console <профиль> [--stream-budget <MB>] game_scarlett_master.exe [-- -skipToIIS]».
+            // Родному vodka-launcher.exe аргументы НЕ передаются — только LARP_GAME_DIR.
+            foreach (string arg in spec.BuildArguments(runnerExe, folder))
+                psi.ArgumentList.Add(arg);
+        }
         Process? runner = Process.Start(psi);
         if (runner is not null)
         {

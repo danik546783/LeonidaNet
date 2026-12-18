@@ -4,7 +4,10 @@ using System.Globalization;
 using LeonidaNet.Core.Gpu;
 
 /// <summary>
-/// Прямой запуск игры без чужих лаунчеров (CLI vodka.exe 0.7.7, подтверждён 2026-12-19):
+/// Финальный шаг «▶ ИГРАТЬ / СКАЧАТЬ» — родной GUI-лаунчер сборки Vodka
+/// (vodka-launcher.exe): открывается сразу с уже выбранной папкой GTA 6 —
+/// путь к игре передаётся переменной окружения LARP_GAME_DIR (см. GameDirEnvVar).
+/// Запасной вариант — CLI vodka.exe 0.7.7 (подтверждён 2026-12-19):
 ///   vodka.exe run --execute --console &lt;series-s|series-x&gt; [--stream-budget &lt;MB&gt;] game_scarlett_master.exe [-- -skipToIIS]
 /// '--stream-budget &lt;MB&gt;' передаётся только при выбранном бюджете VRAM &gt; 0; '-- -skipToIIS' —
 /// только при включённом тумблере пропуска вступления. WorkingDirectory ВСЕГДА задаётся
@@ -19,6 +22,15 @@ public sealed class DirectLaunchSpec
 
     /// <summary>Исполняемый файл раннера в папке сборки (Vodka — единственный официальный раннер).</summary>
     public const string VodkaExeName = "vodka.exe";
+
+    /// <summary>Родной GUI-лаунчер сборки Vodka — основной целевой exe финального шага запуска.</summary>
+    public const string VodkaLauncherExeName = "vodka-launcher.exe";
+
+    /// <summary>
+    /// Переменная окружения для передачи пути к папке GTA 6 (gameRoot) в vodka-launcher.exe:
+    /// лаунчер открывается сразу с уже выбранной папкой игры, без ручного поиска.
+    /// </summary>
+    public const string GameDirEnvVar = "LARP_GAME_DIR";
 
     /// <summary>Изолированный каталог скачанных сборок внутри папки игры.</summary>
     public const string LeonidaNetDirName = "_LeonidaNet";
@@ -115,6 +127,24 @@ public sealed class DirectLaunchSpec
                 return candidate;
         }
         return null;
+    }
+
+    /// <summary>
+    /// Найти родной лаунчер для финального шага «▶ ИГРАТЬ / СКАЧАТЬ» по папке игры: по порядку
+    /// &lt;gameFolder&gt;\_LeonidaNet\Vodka\vodka-launcher.exe → &lt;gameFolder&gt;\_LeonidaNet\vodka-launcher.exe →
+    /// &lt;gameFolder&gt;\vodka-launcher.exe (корень игры); запасной вариант — vodka.exe в тех же трёх позициях.
+    /// IsNativeLauncher=true — найден родной vodka-launcher.exe (GUI, аргументы CLI не нужны,
+    /// путь к игре передаётся через LARP_GAME_DIR); false — fallback на CLI vodka.exe.
+    /// null — раннер не установлен (лаунчер покажет «сначала нажмите Скачать»).
+    /// </summary>
+    public static (string ExePath, bool IsNativeLauncher)? FindNativeLauncherIn(string gameFolder)
+    {
+        string? native = FindRunnerExeIn(gameFolder, VodkaLauncherExeName);
+        if (native is not null)
+            return (native, true);
+
+        string? fallback = FindRunnerExeIn(gameFolder, VodkaExeName);
+        return fallback is null ? null : (fallback, false);
     }
 
     /// <summary>Найти исполняемый файл раннера в папке сборки (vodka.exe/bin\vodka.exe).</summary>

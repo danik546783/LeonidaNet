@@ -78,10 +78,11 @@ public static class UiText
         // ── Action dock ──
         ["btn.play"] = ("▶  ИГРАТЬ", "▶  PLAY"),
         // Главная кнопка Action Dock (§ UX 2026-12): «▶ ИГРАТЬ / СКАЧАТЬ» — один клик делает ВЕСЬ путь
-        // (докачка файлов → настройка графики → вход на сервер), поэтому в подписи больше нет «1 КЛИК».
+        // (докачка файлов → настройка кооператива → автозаход на сервер → открытие Vodka),
+        // поэтому в подписи больше нет «1 КЛИК».
         ["btn.play.oneclick"] = ("▶  ИГРАТЬ / СКАЧАТЬ", "▶  PLAY / DOWNLOAD"),
-        ["caption.play.oneclick"] = ("Сам докачает файлы, настроит графику и зайдёт на сервер",
-            "Downloads all the files, tunes graphics and joins the server for you"),
+        ["caption.play.oneclick"] = ("Сам настроит кооператив, автозаход на сервер и откроет Vodka",
+            "Sets up co-op, auto-joins the server and opens Vodka for you"),
         ["btn.download"] = ("⬇  Скачать", "⬇  Download"),
         ["btn.update"] = ("↻  Обновить", "↻  Update"),
         ["btn.downloaded"] = ("✔  Скачано", "✔  Downloaded"),

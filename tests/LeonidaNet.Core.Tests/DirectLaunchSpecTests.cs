@@ -135,4 +135,62 @@ public class DirectLaunchSpecTests : IDisposable
         // GetBuildDir: <папка игры>\_LeonidaNet\Vodka.
         Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka"), DirectLaunchSpec.GetBuildDir(_temp.Root));
     }
+
+    [Fact]
+    public void FindNativeLauncherIn_PrefersVodkaLauncher_ThenVodkaFallback()
+    {
+        // Финальный шаг «▶ ИГРАТЬ»: родной vodka-launcher.exe приоритетнее CLI vodka.exe
+        // во всех трёх позициях (_LeonidaNet\Vodka → _LeonidaNet → корень игры).
+        Directory.CreateDirectory(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka"));
+        File.WriteAllText(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka", "vodka.exe"), "x");
+        File.WriteAllText(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka", "vodka-launcher.exe"), "x");
+
+        var native = DirectLaunchSpec.FindNativeLauncherIn(_temp.Root);
+        Assert.NotNull(native);
+        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka", "vodka-launcher.exe"),
+            native!.Value.ExePath);
+        Assert.True(native.Value.IsNativeLauncher);
+
+        // 2) Legacy: launcher в _LeonidaNet\vodka-launcher.exe — всё равно приоритет над
+        // vodka.exe из подпапки сборки _LeonidaNet\Vodka.
+        File.Delete(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka", "vodka-launcher.exe"));
+        File.WriteAllText(Path.Combine(_temp.Root, "_LeonidaNet", "vodka-launcher.exe"), "x");
+        native = DirectLaunchSpec.FindNativeLauncherIn(_temp.Root);
+        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "vodka-launcher.exe"),
+            native!.Value.ExePath);
+        Assert.True(native.Value.IsNativeLauncher);
+
+        // 3) Launcher в корне папки игры — тоже приоритет над _LeonidaNet\Vodka\vodka.exe.
+        File.Delete(Path.Combine(_temp.Root, "_LeonidaNet", "vodka-launcher.exe"));
+        File.WriteAllText(Path.Combine(_temp.Root, "vodka-launcher.exe"), "x");
+        native = DirectLaunchSpec.FindNativeLauncherIn(_temp.Root);
+        Assert.Equal(Path.Combine(_temp.Root, "vodka-launcher.exe"), native!.Value.ExePath);
+        Assert.True(native.Value.IsNativeLauncher);
+
+        // 4) Fallback: vodka-launcher.exe нигде нет — CLI vodka.exe из _LeonidaNet\Vodka.
+        File.Delete(Path.Combine(_temp.Root, "vodka-launcher.exe"));
+        native = DirectLaunchSpec.FindNativeLauncherIn(_temp.Root);
+        Assert.NotNull(native);
+        Assert.Equal(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka", "vodka.exe"),
+            native!.Value.ExePath);
+        Assert.False(native.Value.IsNativeLauncher);
+
+        // 5) Нет раннера вообще → null (подсказка «сначала нажмите Скачать»).
+        File.Delete(Path.Combine(_temp.Root, "_LeonidaNet", "Vodka", "vodka.exe"));
+        Assert.Null(DirectLaunchSpec.FindNativeLauncherIn(_temp.Root));
+
+        // Пустой/несуществующий каталог → null.
+        Assert.Null(DirectLaunchSpec.FindNativeLauncherIn(""));
+        Assert.Null(DirectLaunchSpec.FindNativeLauncherIn(Path.Combine(_temp.Root, "нет-такой-папки")));
+    }
+
+    [Fact]
+    public void GameDirEnvVar_IsLarpGameDir_ConstantsMatchVodkaPackage()
+    {
+        // Путь к папке игры передаётся в vodka-launcher.exe через LARP_GAME_DIR —
+        // лаунчер открывается сразу с уже выбранной папкой GTA 6, без ручного поиска.
+        Assert.Equal("LARP_GAME_DIR", DirectLaunchSpec.GameDirEnvVar);
+        Assert.Equal("vodka-launcher.exe", DirectLaunchSpec.VodkaLauncherExeName);
+        Assert.Equal("vodka.exe", DirectLaunchSpec.VodkaExeName);
+    }
 }
