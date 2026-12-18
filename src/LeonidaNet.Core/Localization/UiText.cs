@@ -64,6 +64,10 @@ public static class UiText
         ["auto.game_running"] = ("Игра запущена — обновление сборки/мода отложено до следующего запуска.", "Game is running — build/mod update deferred until next launch."),
         ["auto.pending_applied"] = ("Применена замена, подготовленная при предыдущем запуске.", "Swap staged from the previous launch has been applied."),
         ["auto.failed"] = ("Автообновление пропущено: {0}", "Auto-update skipped: {0}"),
+        ["auto.checking"] = ("Проверка обновлений…", "Checking for updates…"),
+        ["auto.self_updating"] = ("Лаунчер: тихое обновление до {0}…", "Launcher: silently updating to {0}…"),
+        ["auto.addon_updating"] = ("Аддон: тихое обновление до {0}…", "Addon: silently updating to {0}…"),
+        ["auto.in_progress"] = ("Идёт тихое обновление — подождите…", "Silent update in progress — please wait…"),
         ["btn.pick_build_folder"] = ("Указать папку готовой сборки", "Point to an installed build folder"),
         ["btn.cancel_download"] = ("⏹ Остановить", "⏹ Stop"),
         ["tooltip.open_folder"] = ("Открыть папку игры в проводнике", "Open game folder in Explorer"),
@@ -133,6 +137,9 @@ public static class UiText
         ["download.failed"] = ("Не удалось скачать: {0}", "Download failed: {0}"),
         ["download.no_manifest"] = ("manifest.json не найден рядом с лаунчером — скачать сборку нельзя.",
             "manifest.json not found next to the launcher — cannot download the build."),
+        // Подсказка под полосой прогресса загрузки (видна во время скачивания).
+        ["hint.download_vpn"] = ("💡 Если загрузка идёт слишком медленно — закрой лаунчер, включи VPN и запусти заново.",
+            "💡 If the download is too slow — close the launcher, enable a VPN and start it again."),
 
         // ── Доустановка по клику на красную пилюлю ──
         ["pill.install_coop"] = ("Menyoo Co-Op доустановлен.", "Menyoo Co-Op installed."),
@@ -329,6 +336,10 @@ public static class UiText
             "Press «▶ PLAY» (if it fails, press «🛠 Repair» or copy the crash log)."),
         ["help.telegram"] = ("✈ Помощь в Telegram", "✈ Help on Telegram"),
         ["help.close"] = ("Понятно", "Got it"),
+        // Спокойное объяснение про dxgi.dll и Защитник Windows (ручное добавление в исключения;
+        // лаунчер НИКОГДА не меняет настройки системы/антивируса автоматически).
+        ["hint.dxgi_antivirus"] = ("Если Защитник Windows заблокировал dxgi.dll: это стандартный загрузчик модов Menyoo (как ScriptHookV в GTA 5). Лаунчер не лезет в настройки системы — просто добавь папку с игрой в исключения Безопасности Windows вручную и нажми 🛠 Починить.",
+            "If Windows Defender blocked dxgi.dll: it is the standard Menyoo mod loader (like ScriptHookV in GTA 5). The launcher never touches system settings — just add the game folder to Windows Security exclusions manually and press 🛠 Repair."),
 
         // ── Режим «Новичок | Эксперт» (переключатель в шапке; prefs.json → SkillLevel) ──
         ["mode.beginner"] = ("Новичок", "Beginner"),

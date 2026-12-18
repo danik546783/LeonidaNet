@@ -24,6 +24,12 @@ public partial class MainWindow
     /// <summary>Идёт автообновление: ручное скачивание не должно конфликтовать за каталог сборки.</summary>
     private bool _autoUpdating;
 
+    /// <summary>Прогресс тихих загрузок → единая полоска прогресса лаунчера (создаётся на UI-потоке).</summary>
+    private IProgress<DownloadProgress>? _autoUpdateProgress;
+
+    private IProgress<DownloadProgress> AutoUpdateProgress =>
+        _autoUpdateProgress ??= new Progress<DownloadProgress>(p => UpdateDownloadProgress(p.DoneBytes, p.TotalBytes));
+
     // Стейджинг-каталоги внутри <папка игры>\_LeonidaNet\: сборка и мод.
     private const string VodkaStagingDirName = ".staging-vodka";
     private const string ModStagingDirName = ".staging-mod";
@@ -32,6 +38,10 @@ public partial class MainWindow
     private async Task RunAutoUpdateAsync()
     {
         _autoUpdating = true;
+        // Единая полоса прогресса видна сразу при запуске: «Проверка обновлений…» вместо
+        // невидимой фоновой работы (ранее — только тихая строка статуса, лаунчер выглядел
+        // «не работающим»). Кнопки при этом НЕ блокируются.
+        BeginAutoUpdatePhase(T("auto.checking"));
         try
         {
             // 0) Очистка остатков предыдущего self-update ('…exe.old').
@@ -76,6 +86,7 @@ public partial class MainWindow
         }
         finally
         {
+            EndAutoUpdatePhase();
             _autoUpdating = false;
         }
     }
@@ -86,6 +97,28 @@ public partial class MainWindow
         if (_downloading)
             return;
         StatusText.Text = text;
+    }
+
+    /// <summary>
+    /// Показывает единую полосу прогресса (та же панель <see cref="DownloadPanel"/>, что у
+    /// «⬇ Скачать») во время тихого автообновления: фаза + % + МБ. Кнопки НЕ блокируются;
+    /// «⏹ Остановить» скрыт — тихие шаги доводятся до конца сами, игрок может играть параллельно.
+    /// </summary>
+    private void BeginAutoUpdatePhase(string phaseText)
+    {
+        _downloadPhaseText = phaseText;
+        DownloadStatusText.Text = phaseText;
+        _downloadPercent = 0;
+        DownloadProgressFill.Width = 0;
+        CancelDownloadButton.Visibility = Visibility.Collapsed;
+        DownloadPanel.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Спрятать полосу автообновления; «⏹ Остановить» возвращён ручным сессиям.</summary>
+    private void EndAutoUpdatePhase()
+    {
+        DownloadPanel.Visibility = Visibility.Collapsed;
+        CancelDownloadButton.Visibility = Visibility.Visible;
     }
 
     /// <summary>Игра/раннер запущены → файлы папки игры заняты, обновления откладываются.</summary>
@@ -139,13 +172,14 @@ public partial class MainWindow
                 return false; // версия актуальна (или релизов нет — Resolve выше бросил бы)
 
             AutoStatus(F("auto.self_restarting", release.TagName));
+            SetDownloadPhase(F("auto.self_updating", release.TagName));
 
-            // Скачивание с неограниченным таймаутом в '<текущий exe>.new'.
+            // Скачивание с неограниченным таймаутом в '<текущий exe>.new' — с полосой прогресса.
             string newPath = exePath + ".new";
             using (var downloadHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
             {
                 var downloader = new BuildDownloader(downloadHttp);
-                await downloader.DownloadAsync(asset, newPath, launcherRef.Sha256);
+                await downloader.DownloadAsync(asset, newPath, launcherRef.Sha256, AutoUpdateProgress);
             }
 
             if (!SelfUpdateSwap.IsPeFile(newPath))
@@ -257,15 +291,17 @@ public partial class MainWindow
                 StagedSwap.TryCleanupDir(staging);
 
             AutoStatus(F("auto.build_updating", release.TagName));
+            SetDownloadPhase(F("auto.build_updating", release.TagName));
 
             Directory.CreateDirectory(staging);
             string zipPath = Path.Combine(staging, asset.Name);
             using (var downloadHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
             {
                 var downloader = new BuildDownloader(downloadHttp);
-                await downloader.DownloadAsync(asset, zipPath);
+                await downloader.DownloadAsync(asset, zipPath, null, AutoUpdateProgress);
             }
 
+            SetDownloadPhase(T("download.extracting"));
             await Task.Run(() => SafeArchive.ExtractToDirectory(zipPath, staging));
             TryDeleteFileSilently(zipPath);
 
@@ -330,11 +366,12 @@ public partial class MainWindow
             if (_downloading)
                 return; // игрок качает вручную — не мешаем
 
+            SetDownloadPhase(F("auto.addon_updating", release.TagName));
             string tempDll = targetDll + ".new";
             using (var downloadHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
             {
                 var downloader = new BuildDownloader(downloadHttp);
-                await downloader.DownloadAsync(asset, tempDll, addonRef.Sha256);
+                await downloader.DownloadAsync(asset, tempDll, addonRef.Sha256, AutoUpdateProgress);
             }
 
             if (!SelfUpdateSwap.IsPeFile(tempDll))
@@ -391,9 +428,10 @@ public partial class MainWindow
             if (VodkaComponentsInstaller.AllFilesPresent(folder, plan))
                 return; // компоненты уже стоят — сети не требуем.
 
+            SetDownloadPhase(F("download.components_pending"));
             using var downloadHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
             var installer = new VodkaComponentsInstaller(new BuildDownloader(downloadHttp));
-            VodkaInstallSummary summary = await installer.InstallAsync(folder, plan);
+            VodkaInstallSummary summary = await installer.InstallAsync(folder, plan, progress: AutoUpdateProgress);
             if (!summary.AllInstalled)
             {
                 string failed = string.Join("; ", summary.Results
@@ -444,6 +482,7 @@ public partial class MainWindow
                 return; // файлы мода заняты игрой — повтор в след. запуске
 
             AutoStatus(F("auto.mod_updating", release.TagName));
+            SetDownloadPhase(F("auto.mod_updating", release.TagName));
 
             // Стейджинг создаётся чистым (мусор предыдущей неудачной распаковки удаляем).
             StagedSwap.TryCleanupDir(staging);
@@ -453,9 +492,10 @@ public partial class MainWindow
             using (var downloadHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
             {
                 var downloader = new BuildDownloader(downloadHttp);
-                await downloader.DownloadAsync(asset, zipPath, modRef.Sha256);
+                await downloader.DownloadAsync(asset, zipPath, modRef.Sha256, AutoUpdateProgress);
             }
 
+            SetDownloadPhase(T("download.extracting"));
             await Task.Run(() => SafeArchive.ExtractToDirectory(zipPath, staging));
             TryDeleteFileSilently(zipPath);
 

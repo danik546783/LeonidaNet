@@ -68,6 +68,16 @@ public partial class MainWindow : Window
     /// <summary>Таймер автоскрытия toast-плашки (3.5с).</summary>
     private DispatcherTimer? _toastTimer;
 
+    /// <summary>
+    /// Подробный краш-лог («Скопировать краш-лог», §3.7 п.4): точный код возврата последнего
+    /// vodka.exe, хвост вывода процесса (stdout/stderr, до 200 строк) и текст последней ошибки Toast.
+    /// </summary>
+    private int? _lastRunnerExitCode;
+    private readonly List<string> _runnerOutputTail = new();
+    private readonly object _runnerOutputLock = new();
+    private const int RunnerOutputTailLines = 200;
+    private string? _lastToastError;
+
     /// <summary>Текущий язык интерфейса (RU по умолчанию; сохраняется в prefs.json).</summary>
     private UiLanguage _lang = UiLanguage.Ru;
 
@@ -423,6 +433,8 @@ public partial class MainWindow : Window
         UninstallButton.Content = T("btn.uninstall");
         UninstallButton.ToolTip = T("tooltip.uninstall");
         CancelDownloadButton.Content = T("btn.cancel_download");
+        // Подсказка про VPN под полосой прогресса загрузки (видна во время скачивания).
+        DownloadVpnHintText.Text = T("hint.download_vpn");
 
         // Тултипы кликабельных пилюль и кнопки папки.
         OpenFolderButton.ToolTip = T("tooltip.open_folder");
@@ -1198,9 +1210,13 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task StartRunnerDownloadAsync()
     {
-        // Тихое автообновление идёт — не конфликтуем за каталог сборки/стейджинг.
+        // Тихое автообновление идёт — не конфликтуем за каталог сборки/стейджинг;
+        // вместо «мёртвой» кнопки — понятная подсказка в строке статуса.
         if (_autoUpdating)
+        {
+            StatusText.Text = T("auto.in_progress");
             return;
+        }
 
         // Папка назначения: активная папка игры, если выбрана; иначе — диалог выбора
         // (последний выбор запоминается в prefs.json → BuildFolder).
@@ -1846,17 +1862,52 @@ public partial class MainWindow : Window
         // LeonidaNet_Addon.dll, addon.ini, SDL3.dll, install_mode.txt, D3D12\, dlss\, menyooStuff\).
         TryCleanupGameRoot(folder);
 
+        // Загрузчик мода (dxgi.dll или proxy version.dll) пропал из корня игры — вероятно,
+        // его удалил/заблокировал Защитник Windows. Спокойное объяснение (лаунчер НЕ меняет
+        // настройки системы сам) и запуск НЕ блокируем: игра стартует без мод-загрузчика.
+        if (!File.Exists(Path.Combine(folder, "dxgi.dll"))
+            && !File.Exists(Path.Combine(folder, "version.dll")))
+            ShowToast(T("hint.dxgi_antivirus"), isError: true);
+
         var psi = new ProcessStartInfo(runnerExe)
         {
             WorkingDirectory = folder, // корень папки GTA 6 (gameRoot) — vodka резолвит игровые ассеты относительно него
             UseShellExecute = false,
             CreateNoWindow = true,
+            // Хвост вывода для подробного краш-лога («Скопировать краш-лог»): читаем асинхронно,
+            // в памяти храним только последние RunnerOutputTailLines строк.
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
         };
         foreach (string arg in spec.BuildArguments(runnerExe, folder))
             psi.ArgumentList.Add(arg);
         Process? runner = Process.Start(psi);
+        if (runner is not null)
+        {
+            // Новый сеанс игры — обнуляем краш-лог предыдущего запуска.
+            lock (_runnerOutputLock)
+                _runnerOutputTail.Clear();
+            _lastRunnerExitCode = null;
+            runner.OutputDataReceived += (_, e) => AppendRunnerOutput(e.Data);
+            runner.ErrorDataReceived += (_, e) => AppendRunnerOutput(e.Data);
+            runner.BeginOutputReadLine();
+            runner.BeginErrorReadLine();
+        }
         StatusText.Text = F("status.launched", runnerName, runnerExe);
         WatchRunnerExit(runner);
+    }
+
+    /// <summary>Добавить строку вывода vodka.exe в ограниченный хвост краш-лога (поток вывода).</summary>
+    private void AppendRunnerOutput(string? line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+            return;
+        lock (_runnerOutputLock)
+        {
+            _runnerOutputTail.Add(line);
+            if (_runnerOutputTail.Count > RunnerOutputTailLines)
+                _runnerOutputTail.RemoveAt(0);
+        }
     }
 
     /// <summary>
@@ -1879,6 +1930,7 @@ public partial class MainWindow : Window
             {
                 return; // процесс уже освобождён (лаунчер закрывали) — сообщать нечего
             }
+            _lastRunnerExitCode = code; // точный код возврата vodka.exe → подробный краш-лог
             if (code == 0)
             {
                 StatusText.Text = T("status.game_closed");
@@ -2177,6 +2229,7 @@ public partial class MainWindow : Window
         HelpStep2Text.Text = T("help.step.2");
         HelpStep3Text.Text = T("help.step.3");
         HelpStep4Text.Text = T("help.step.4");
+        HelpAntivirusText.Text = T("hint.dxgi_antivirus");
         HelpTelegramButton.Content = T("help.telegram");
         HelpCloseButton.Content = T("help.close");
         CantLaunchOverlay.Visibility = Visibility.Visible;
@@ -2330,6 +2383,23 @@ public partial class MainWindow : Window
         report.AppendLine($"HWID: {HwidBadge.Text}");
         report.AppendLine($"GPU: {_gpu?.Description ?? T("gpu.unknown")} ({_gpu?.Platform ?? "?"})");
         report.AppendLine($"Игра: {GameFolderBox.Text}");
+        // ── Подробный краш-лог: код возврата vodka.exe, хвост вывода процесса, последняя ошибка ──
+        report.AppendLine();
+        report.AppendLine("--- Код возврата vodka.exe ---");
+        report.AppendLine(_lastRunnerExitCode.HasValue
+            ? $"exit code: {_lastRunnerExitCode.Value}"
+            : "Игра не запускалась в этом сеансе лаунчера (или код возврата неизвестен).");
+        report.AppendLine("--- Последние строки вывода vodka.exe ---");
+        string[] outputTail;
+        lock (_runnerOutputLock)
+            outputTail = _runnerOutputTail.ToArray();
+        if (outputTail.Length == 0)
+            report.AppendLine("(вывод пуст)");
+        else
+            foreach (string line in outputTail)
+                report.AppendLine(line);
+        report.AppendLine("--- Последняя ошибка (Toast) ---");
+        report.AppendLine(_lastToastError ?? "(ошибок в этом сеансе не было)");
         foreach (string logName in new[] { @"logs\play.log", "menyoo_proxy.log" })
         {
             string logPath = Path.Combine(AppContext.BaseDirectory, logName);
@@ -2364,6 +2434,9 @@ public partial class MainWindow : Window
     /// </summary>
     private void ShowToast(string message, bool isError)
     {
+        if (isError)
+            _lastToastError = message; // хвост подробного краш-лога («Скопировать краш-лог»).
+
         var accent = isError
             ? (Brush)FindResource("CrimsonRed")
             : (Brush)FindResource("NeonMint");

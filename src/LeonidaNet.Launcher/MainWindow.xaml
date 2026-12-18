@@ -775,6 +775,10 @@
                                         Background="{StaticResource LogoGradient}"
                                         HorizontalAlignment="Left" Width="0" />
                             </Border>
+                            <!-- Подсказка про VPN: видна, пока открыта панель загрузки (под полосой прогресса) -->
+                            <TextBlock x:Name="DownloadVpnHintText" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{StaticResource TextMuted}" Margin="0,8,0,0"
+                                       Text="💡 Если загрузка идёт слишком медленно — закрой лаунчер, включи VPN и запусти заново." />
                         </StackPanel>
                     </Border>
 
@@ -1285,6 +1289,14 @@
                                        Foreground="{StaticResource TextSecondary}"
                                        TextWrapping="Wrap" MaxWidth="440" Margin="10,1,0,0" />
                         </StackPanel>
+
+                        <!-- Спокойное объяснение про dxgi.dll и Защитник Windows: лаунчер не меняет
+                             настройки системы — игрок сам добавляет папку игры в исключения. -->
+                        <Border Background="#1A2A2440" CornerRadius="8" Padding="12,10" Margin="30,10,0,4"
+                                BorderBrush="#33FFB300" BorderThickness="1">
+                            <TextBlock x:Name="HelpAntivirusText" FontSize="11.5" TextWrapping="Wrap"
+                                       Foreground="{StaticResource TextSecondary}" />
+                        </Border>
 
                         <!-- Действия: Telegram-помощь (telegram_url из manifest.json) + «Понятно» -->
                         <Grid Margin="0,14,0,0">
