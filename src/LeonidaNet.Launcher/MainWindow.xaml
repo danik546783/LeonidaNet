@@ -47,6 +47,10 @@
         <SolidColorBrush x:Key="NeonMint" Color="#00E676" />
         <SolidColorBrush x:Key="AmberGold" Color="#FFB300" />
         <SolidColorBrush x:Key="CrimsonRed" Color="#FF3D57" />
+        <!-- Фоны яркой плашки живого статуса сервера (§ UX 2026-12): cyan-оттенок при онлайне,
+             crimson-оттенок при оффлайне — переключает UpdateOnlineBadge в code-behind. -->
+        <SolidColorBrush x:Key="OnlineBadgeOnBg" Color="#2600F0FF" />
+        <SolidColorBrush x:Key="OnlineBadgeOffBg" Color="#26FF4D6D" />
 
         <SolidColorBrush x:Key="TextPrimary" Color="#F8F7FC" />
         <SolidColorBrush x:Key="TextSecondary" Color="#9A94B8" />
@@ -641,6 +645,36 @@
                         <StackPanel>
                             <TextBlock x:Name="RunnerCardTitle" Text="СБОРКА" Style="{StaticResource CardTitle}" Margin="0,0,0,10" />
 
+                            <!-- ═══ ЖИВОЙ СТАТУС СЕРВЕРА (§ UX 2026-12) ═══
+                                 Яркая неоновая плашка «● ОНЛАЙН · Игроки: X/25 · Пинг: XX мс» вынесена
+                                 из карточки «СЕРВЕР И ПОДДЕРЖКА» в самый видимый центр экрана — в верх
+                                 карточки «СБОРКА», прямо над брендом VODKA. В режиме «Новичок» онлайн
+                                 и пинг бросаются в глаза сразу при открытии окна.
+                                 Обновляет ProbeRelaysAsync → UpdateOnlineBadge (UDP-пробы релея 2с). -->
+                            <Border x:Name="OnlineBadge" Height="42" CornerRadius="10" Margin="0,0,0,12"
+                                    Background="{StaticResource OnlineBadgeOnBg}"
+                                    BorderBrush="{StaticResource NeonCyan}" BorderThickness="1.4"
+                                    Padding="14,0">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#00F0FF" BlurRadius="14" Opacity="0.30" ShadowDepth="0" />
+                                </Border.Effect>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="OnlineBadgeText" Text="● ОНЛАЙН" FontSize="13.5"
+                                               FontWeight="Bold" Foreground="{StaticResource NeonMint}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="·" Foreground="{StaticResource TextMuted}"
+                                               VerticalAlignment="Center" Margin="10,0" />
+                                    <TextBlock x:Name="OnlinePlayersText" Text="Игроки: —/25" FontSize="12.5"
+                                               FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="·" Foreground="{StaticResource TextMuted}"
+                                               VerticalAlignment="Center" Margin="10,0" />
+                                    <TextBlock x:Name="OnlinePingText" Text="Пинг: — мс" FontSize="12.5"
+                                               FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+
                             <!-- Акроним-бренд VODKA + ComboBox версии рядом -->
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -816,19 +850,22 @@
                         </Grid>
                     </Border>
 
-                    <!-- Action Dock (§5 п.3): сетка 1.6* / 1* — «▶ ИГРАТЬ В 1 КЛИК» слева (+ подпись
-                         «Сам скачает, настроит графику и зайдёт на сервер»); «⬇ Скачать» + «🛠 Починить»
-                         компактной стопкой (2×21px + зазор 6px = 48px) справа -->
+                    <!-- Action Dock (§5 п.3): сетка 1.6* / 1* — главная кнопка «▶  ИГРАТЬ / СКАЧАТЬ» слева
+                         (+ подпись «Сам докачает файлы, настроит графику и зайдёт на сервер»); справа
+                         компактной стопкой «⬇ Скачать» + «🛠 Починить» + «🗑 Удалить сборку и мод»
+                         (3×21px + зазоры = 48px — вровень с главной кнопкой и её подписью).
+                         § UX 2026-12: в режиме «Новичок» «⬇ Скачать» и «🛠 Починить» СКРЫТЫ
+                         (ApplySkillModeUi) — рядом с главной кнопкой остаётся только «🗑 Удалить». -->
                     <Grid Grid.Row="6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="1.6*" />
                             <ColumnDefinition Width="1*" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                            <Button x:Name="PlayButton" Content="▶  ИГРАТЬ В 1 КЛИК" Click="PlayButton_Click"
+                            <Button x:Name="PlayButton" Content="▶  ИГРАТЬ / СКАЧАТЬ" Click="PlayButton_Click"
                                     Style="{StaticResource CtaPinkButton}" />
                             <TextBlock x:Name="PlayButtonCaption"
-                                       Text="Сам скачает, настроит графику и зайдёт на сервер"
+                                       Text="Сам докачает файлы, настроит графику и зайдёт на сервер"
                                        FontSize="10" Foreground="{StaticResource TextMuted}"
                                        TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
                         </StackPanel>
@@ -942,26 +979,11 @@
                         <StackPanel>
                             <TextBlock x:Name="ServerCardTitle" Text="СЕРВЕР И ПОДДЕРЖКА" Style="{StaticResource CardTitle}" Margin="0,0,0,10" />
 
-                            <!-- Неоновая плашка «● ОНЛАЙН · Игроки · Пинг» (§1): 38px,
-                                 cyan при онлайне / crimson при оффлайне (обновляет ProbeRelaysAsync) -->
-                            <Border x:Name="OnlineBadge" Height="38" CornerRadius="10" Margin="0,0,0,8"
-                                    Background="{StaticResource GlassInner}" BorderBrush="{StaticResource NeonCyan}"
-                                    BorderThickness="1.2" Padding="12,0">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock x:Name="OnlineBadgeText" Text="● ОНЛАЙН" FontSize="12" FontWeight="Bold"
-                                               Foreground="{StaticResource NeonMint}" VerticalAlignment="Center" />
-                                    <TextBlock Text="·" Foreground="{StaticResource TextMuted}"
-                                               VerticalAlignment="Center" Margin="8,0" />
-                                    <TextBlock x:Name="OnlinePlayersText" Text="Игроки: —/25" FontSize="11"
-                                               Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
-                                    <TextBlock Text="·" Foreground="{StaticResource TextMuted}"
-                                               VerticalAlignment="Center" Margin="8,0" />
-                                    <TextBlock x:Name="OnlinePingText" Text="Пинг: — мс" FontSize="11"
-                                               Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Border>
+                            <!-- Неоновая плашка «● ОНЛАЙН · Игроки · Пинг» (§ UX 2026-12) ПЕРЕЕХАЛА
+                                 в самый видимый центр экрана — в верх карточки «СБОРКА» (OnlineBadge),
+                                 чтобы в режиме «Новичок» онлайн и пинг были заметны сразу. -->
 
-                            <!-- Плашка статуса: онлайн / пинг / Strict Co-Op -->
+                            <!-- Плашка статуса: релеи / Strict Co-Op -->
                             <Border Background="{StaticResource GlassInner}" CornerRadius="8" Padding="12,8">
                                 <StackPanel>
                                     <TextBlock x:Name="ServerInfoText" FontSize="12"
@@ -1225,7 +1247,8 @@
                 </Border>
             </Grid>
 
-            <!-- ═══ «❓ Не могу запустить!» — стеклянная карточка-шпаргалка из 4 шагов.
+            <!-- ═══ «❓ Не могу запустить!» — стеклянная карточка-шпаргалка из 4 шагов
+                 + блок «Инструменты «Эксперта»» (§ UX 2026-12, Часть 2).
                  Открывается заметной янтарной кнопкой в карточке «СЕРВЕР И ПОДДЕРЖКА».
                  Onboarding-оверлей первого запуска УДАЛЁН (UX 2026-12): игрок сразу видит чистый лаунчер. ═══ -->
             <Grid x:Name="CantLaunchOverlay" Grid.RowSpan="2" Panel.ZIndex="93"
@@ -1277,7 +1300,7 @@
                                        TextWrapping="Wrap" MaxWidth="440" Margin="10,1,0,0" />
                         </StackPanel>
 
-                        <!-- Шаг 4 — «▶ ИГРАТЬ» (сбой → «🛠 Починить» / краш-лог) -->
+                        <!-- Шаг 4 — «▶ ИГРАТЬ / СКАЧАТЬ» (при сбое → «❓ Не могу запустить!» / режим «Эксперт») -->
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                             <Border Width="20" Height="20" CornerRadius="10" Background="#33FFB300"
                                     VerticalAlignment="Top">
@@ -1296,6 +1319,25 @@
                                 BorderBrush="#33FFB300" BorderThickness="1">
                             <TextBlock x:Name="HelpAntivirusText" FontSize="11.5" TextWrapping="Wrap"
                                        Foreground="{StaticResource TextSecondary}" />
+                        </Border>
+
+                        <!-- § UX 2026-12 (Часть 2): блок для новичков — как переключиться в режим «Эксперт»
+                             в правом верхнем углу и зачем нужна каждая кнопка там. Видим в обоих режимах. -->
+                        <Border Background="#1A14283C" CornerRadius="8" Padding="12,10" Margin="0,10,0,4"
+                                BorderBrush="#3300F0FF" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock x:Name="HelpExpertTitleText" FontSize="12" FontWeight="Bold"
+                                           TextWrapping="Wrap" Foreground="{StaticResource NeonCyan}"
+                                           Margin="0,0,0,6" />
+                                <TextBlock x:Name="HelpExpertSwitchText" FontSize="11.5" TextWrapping="Wrap"
+                                           Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
+                                <TextBlock x:Name="HelpExpertRepairText" FontSize="11.5" TextWrapping="Wrap"
+                                           Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
+                                <TextBlock x:Name="HelpExpertVramText" FontSize="11.5" TextWrapping="Wrap"
+                                           Foreground="{StaticResource TextSecondary}" Margin="0,0,0,4" />
+                                <TextBlock x:Name="HelpExpertShadersText" FontSize="11.5" TextWrapping="Wrap"
+                                           Foreground="{StaticResource TextSecondary}" />
+                            </StackPanel>
                         </Border>
 
                         <!-- Действия: Telegram-помощь (telegram_url из manifest.json) + «Понятно» -->

@@ -77,9 +77,11 @@ public static class UiText
 
         // ── Action dock ──
         ["btn.play"] = ("▶  ИГРАТЬ", "▶  PLAY"),
-        ["btn.play.oneclick"] = ("▶  ИГРАТЬ В 1 КЛИК", "▶  PLAY IN 1 CLICK"),
-        ["caption.play.oneclick"] = ("Сам скачает, настроит графику и зайдёт на сервер",
-            "Downloads everything, tunes graphics and joins the server for you"),
+        // Главная кнопка Action Dock (§ UX 2026-12): «▶ ИГРАТЬ / СКАЧАТЬ» — один клик делает ВЕСЬ путь
+        // (докачка файлов → настройка графики → вход на сервер), поэтому в подписи больше нет «1 КЛИК».
+        ["btn.play.oneclick"] = ("▶  ИГРАТЬ / СКАЧАТЬ", "▶  PLAY / DOWNLOAD"),
+        ["caption.play.oneclick"] = ("Сам докачает файлы, настроит графику и зайдёт на сервер",
+            "Downloads all the files, tunes graphics and joins the server for you"),
         ["btn.download"] = ("⬇  Скачать", "⬇  Download"),
         ["btn.update"] = ("↻  Обновить", "↻  Update"),
         ["btn.downloaded"] = ("✔  Скачано", "✔  Downloaded"),
@@ -114,8 +116,10 @@ public static class UiText
             "Game not found in the selected folder — download the build (manifest/network required)."),
         ["status.launched"] = ("Запущено ({0}): {1}", "Launched ({0}): {1}"),
         ["status.game_closed"] = ("Игра закрыта.", "Game closed."),
-        ["toast.game_crashed"] = ("Игра завершилась с кодом {0} — нажми «🛠  Починить» или скопируй краш-лог.",
-            "Game exited with code {0} — press «🛠  Repair» or copy the crash log."),
+        // § UX 2026-12 (Часть 2): в «Новичке» кнопки «🛠 Починить» скрыты — текст ошибки ведёт игрока
+        // к оверлею «❓ Не могу запустить!» или к режиму «Эксперт» вверху окна.
+        ["toast.game_crashed"] = ("Игра завершилась с кодом {0} — открой «❓ Не могу запустить!» или переключись в режим «Эксперт» вверху и нажми «🛠 Починить».",
+            "Game exited with code {0} — open «❓ Can't launch?» or switch to «Expert» mode at the top and press «🛠 Repair»."),
         ["status.repaired"] = ("Починено: компоненты переустановлены, профиль и VRAM применены, чистый сейв установлен («Пропуск тюрьмы» ✔). Нажми ИГРАТЬ.",
             "Repaired: components reinstalled, profile and VRAM applied, clean save installed (Skip Prison OK). Press PLAY."),
         ["status.repair_failed"] = ("Не удалось починить: {0}", "Repair failed: {0}"),
@@ -332,14 +336,26 @@ public static class UiText
             "Press «⬇ Download» at the bottom of the window and wait for the green status checks."),
         ["help.step.3"] = ("Нажми «Оптимизировать память видеокарты» (важно для карт на 6–8 ГБ).",
             "Press «Optimize video memory» (important for 6–8 GB graphics cards)."),
-        ["help.step.4"] = ("Нажми «▶ ИГРАТЬ» (при сбое жми «🛠 Починить» или скопируй краш-лог).",
-            "Press «▶ PLAY» (if it fails, press «🛠 Repair» or copy the crash log)."),
+        ["help.step.4"] = ("Нажми «▶ ИГРАТЬ / СКАЧАТЬ» (при сбое открой «❓ Не могу запустить!» или переключись в режим «Эксперт» вверху и нажми «🛠 Починить».",
+            "Press «▶ PLAY / DOWNLOAD» (if it fails, open «❓ Can't launch?» or switch to «Expert» mode at the top and press «🛠 Repair»."),
         ["help.telegram"] = ("✈ Помощь в Telegram", "✈ Help on Telegram"),
         ["help.close"] = ("Понятно", "Got it"),
+        // § UX 2026-12 (Часть 2): блок «Инструменты «Эксперта»» внутри оверлея «❓ Не могу запустить!» —
+        // как переключиться в режим «Эксперт» в правом верхнем углу и зачем нужна каждая кнопка там.
+        // Блок виден в обоих режимах («Новичок» и «Эксперт»).
+        ["help.expert.title"] = ("Инструменты «Эксперта» — зачем они нужны", "«Expert» tools — what they are for"),
+        ["help.expert.switch"] = ("Переключатель «Новичок | Эксперт» — в правом верхнем углу окна. Нажми «Эксперт», чтобы открыть все инструменты.",
+            "The «Beginner | Expert» switch is in the top-right corner of the window. Press «Expert» to unlock all tools."),
+        ["help.expert.repair"] = ("🛠 Починить — перекачает пропавшие файлы и чистый сейв, если антивирус удалил dxgi.dll.",
+            "🛠 Repair — re-downloads missing files and the clean save if the antivirus removed dxgi.dll."),
+        ["help.expert.vram"] = ("⚡ Оптимизировать память — настроит VRAM под твою видеокарту.",
+            "⚡ Optimize memory — tunes VRAM for your graphics card."),
+        ["help.expert.shaders"] = ("⚡ Прогреть шейдеры — уберёт фризы в игре.",
+            "⚡ Warm up shaders — removes in-game stuttering."),
         // Спокойное объяснение про dxgi.dll и Защитник Windows (ручное добавление в исключения;
         // лаунчер НИКОГДА не меняет настройки системы/антивируса автоматически).
-        ["hint.dxgi_antivirus"] = ("Если Защитник Windows заблокировал dxgi.dll: это стандартный загрузчик модов Menyoo (как ScriptHookV в GTA 5). Лаунчер не лезет в настройки системы — просто добавь папку с игрой в исключения Безопасности Windows вручную и нажми 🛠 Починить.",
-            "If Windows Defender blocked dxgi.dll: it is the standard Menyoo mod loader (like ScriptHookV in GTA 5). The launcher never touches system settings — just add the game folder to Windows Security exclusions manually and press 🛠 Repair."),
+        ["hint.dxgi_antivirus"] = ("Если Защитник Windows заблокировал dxgi.dll: это стандартный загрузчик модов Menyoo (как ScriptHookV в GTA 5). Лаунчер не лезет в настройки системы — просто добавь папку с игрой в исключения Безопасности Windows вручную. Открой «❓ Не могу запустить!» или переключись в режим «Эксперт» вверху и нажми «🛠 Починить».",
+            "If Windows Defender blocked dxgi.dll: it is the standard Menyoo mod loader (like ScriptHookV in GTA 5). The launcher never touches system settings — just add the game folder to Windows Security exclusions manually. Open «❓ Can't launch?» or switch to «Expert» mode at the top and press «🛠 Repair»."),
 
         // ── Режим «Новичок | Эксперт» (переключатель в шапке; prefs.json → SkillLevel) ──
         ["mode.beginner"] = ("Новичок", "Beginner"),

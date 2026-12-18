@@ -294,8 +294,8 @@ public partial class MainWindow : Window
             var results = await Task.WhenAll(endpoints.Select(ep =>
                 RelayProbe.ProbeAsync(ep.Host, ep.Port, id)));
 
-            // Дублирующий индикатор «● Онлайн · пинг» из топбара убран — статус сервера
-            // живёт только в неоновом бейдже карточки «Сервер и поддержка» (UpdateOnlineBadge).
+            // Живой статус сервера (§ UX 2026-12) показывает ТОЛЬКО яркая плашка «● ОНЛАЙН · Игроки · Пинг»
+            // в верху карточки «СБОРКА» (UpdateOnlineBadge) — она вынесена в самый видимый центр экрана.
             var online = results.Where(r => r.Online).ToList();
             if (online.Count > 0)
             {
@@ -341,13 +341,16 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Неоновая плашка «● ОНЛАЙН · Игроки · Пинг» (§1): cyan/mint при живом реле, crimson — оффлайн.</summary>
+    /// <summary>Яркая плашка «● ОНЛАЙН · Игроки · Пинг» (§ UX 2026-12, верх карточки «СБОРКА»):
+    /// cyan-фон/mint-текст при живом реле, crimson — оффлайн.</summary>
     private void UpdateOnlineBadge()
     {
         bool online = _serverOnline;
         OnlineBadgeText.Text = T(online ? "badge.online" : "badge.offline");
         OnlineBadgeText.Foreground = (Brush)FindResource(online ? "NeonMint" : "CrimsonRed");
         OnlineBadge.BorderBrush = (Brush)FindResource(online ? "NeonCyan" : "CrimsonRed");
+        // Фон плашки следует за состоянием: cyan-оттенок при онлайне, crimson-оттенок при оффлайне.
+        OnlineBadge.Background = (Brush)FindResource(online ? "OnlineBadgeOnBg" : "OnlineBadgeOffBg");
         // Игроки: приоритет — живой HTTP /status VPS (27026); затем число из PONG релея
         // («<online>/<max>», новый протокол); «—/25» — если ни источник не отдал счётчик.
         OnlinePlayersText.Text = _statusFresh
@@ -467,7 +470,7 @@ public partial class MainWindow : Window
             BuildGalleryCards();
         }
 
-        // Неоновая плашка «● ОНЛАЙН · Игроки · Пинг» (§1).
+        // Яркая плашка «● ОНЛАЙН · Игроки · Пинг» в верху карточки «СБОРКА» (§ UX 2026-12).
         UpdateOnlineBadge();
 
         // VRAM-профиль + профиль консоли + ОЗУ-подсказка + тумблер запуска после установки.
@@ -2279,8 +2282,10 @@ public partial class MainWindow : Window
     /// <summary>
     /// «Новичок» скрывает технические элементы: версии Vodka, профиль консоли Series S/X,
     /// кнопку «Указать папку готовой сборки», тумблеры «Запустить после установки» /
-    /// «Автообновление сборки и мода». Строка «Режим одиночной игры» (TrainerRow)
-    /// видна ВСЕГДА — и в «Новичке», и в «Эксперте» (подпись меняется в ApplyLanguage).
+    /// «Автообновление сборки и мода», кнопку «⚡ Оптимизировать память видеокарты» и лишние
+    /// кнопки Action Dock («⬇ Скачать» / «🛠 Починить») — весь путь делает «▶ ИГРАТЬ / СКАЧАТЬ».
+    /// Строка «Режим одиночной игры» (TrainerRow) видна ВСЕГДА — и в «Новичке», и в «Эксперте»
+    /// (подпись меняется в ApplyLanguage). При переключении в «Эксперт» все элементы видны снова.
     /// </summary>
     private void ApplySkillModeUi()
     {
@@ -2294,11 +2299,21 @@ public partial class MainWindow : Window
         RunAfterInstallToggle.Visibility = advanced;
         AutoUpdateToggle.Visibility = advanced;
         TrainerRow.Visibility = Visibility.Visible;
+
+        // § UX 2026-12 (интерфейс «Новичка»): рядом с главной кнопкой «▶ ИГРАТЬ / СКАЧАТЬ» остаётся
+        // ТОЛЬКО «🗑 Удалить сборку и мод» — «⬇ Скачать» и «🛠 Починить» скрыты, потому что скачивание,
+        // настройка графики и вход на сервер уже делает пайплайн главной кнопки (PlayButton_Click).
+        UpdateButton.Visibility = advanced;
+        RepairButton.Visibility = advanced;
+        // Карточка «СБОРКА»: «⚡ Оптимизировать память видеокарты» — тоже только в режиме «Эксперт»
+        // (в «Новичке» VRAM-профиль применяется автоматически внутри «▶ ИГРАТЬ / СКАЧАТЬ»).
+        VramProfileButton.Visibility = advanced;
     }
 
-    // ---------- «❓ Не могу запустить!» — glass-шпаргалка из 4 шагов ----------
+    // ---------- «❓ Не могу запустить!» — glass-шпаргалка из 4 шагов + блок «Инструменты «Эксперта»» ----------
 
-    /// <summary>Открыть карточку-инструкцию из 4 шагов (строки обновляются под текущий язык).</summary>
+    /// <summary>Открыть карточку-инструкцию из 4 шагов и блок «Инструменты «Эксперта»» (§ UX 2026-12, Часть 2;
+    /// строки обновляются под текущий язык; блок виден в обоих режимах — «Новичок» и «Эксперт»).</summary>
     private void CantLaunchButton_Click(object sender, RoutedEventArgs e)
     {
         HelpTitleText.Text = T("help.title");
@@ -2307,6 +2322,12 @@ public partial class MainWindow : Window
         HelpStep3Text.Text = T("help.step.3");
         HelpStep4Text.Text = T("help.step.4");
         HelpAntivirusText.Text = T("hint.dxgi_antivirus");
+        // Блок «Инструменты «Эксперта»» (§ UX 2026-12, Часть 2): как переключить режим и зачем кнопки.
+        HelpExpertTitleText.Text = T("help.expert.title");
+        HelpExpertSwitchText.Text = T("help.expert.switch");
+        HelpExpertRepairText.Text = T("help.expert.repair");
+        HelpExpertVramText.Text = T("help.expert.vram");
+        HelpExpertShadersText.Text = T("help.expert.shaders");
         HelpTelegramButton.Content = T("help.telegram");
         HelpCloseButton.Content = T("help.close");
         CantLaunchOverlay.Visibility = Visibility.Visible;

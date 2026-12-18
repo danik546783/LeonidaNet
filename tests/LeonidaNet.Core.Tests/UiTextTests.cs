@@ -87,4 +87,28 @@ public class UiTextTests
         Assert.Equal("Определение сборки Vodka v0.7.0…",
             UiText.Format("download.resolving_version", UiLanguage.Ru, "Vodka", "v0.7.0"));
     }
+
+    [Fact]
+    public void ExpertToolsGuide_KeysExist_AndErrorTextsPointToHelpOverlay()
+    {
+        // § UX 2026-12 (Часть 2): блок «Инструменты «Эксперта»» в оверлее «❓ Не могу запустить!».
+        Assert.Contains("help.expert.title", UiText.Keys);
+        Assert.Contains("help.expert.switch", UiText.Keys);
+        Assert.Contains("help.expert.repair", UiText.Keys);
+        Assert.Contains("help.expert.vram", UiText.Keys);
+        Assert.Contains("help.expert.shaders", UiText.Keys);
+        Assert.Contains("правом верхнем углу", UiText.T("help.expert.switch", UiLanguage.Ru));
+        Assert.Contains("dxgi.dll", UiText.T("help.expert.repair", UiLanguage.Ru));
+        Assert.Contains("VRAM", UiText.T("help.expert.vram", UiLanguage.Ru));
+        Assert.Contains("фризы", UiText.T("help.expert.shaders", UiLanguage.Ru));
+
+        // Ошибки запуска/краша больше не обещают скрытую в «Новичке» кнопку «🛠 Починить»:
+        // текст ведёт игрока к оверлею «❓ Не могу запустить!» или к режиму «Эксперт».
+        Assert.Contains("❓ Не могу запустить!", UiText.T("toast.game_crashed", UiLanguage.Ru));
+        Assert.Contains("«Эксперт»", UiText.T("toast.game_crashed", UiLanguage.Ru));
+        Assert.Contains("Can't launch?", UiText.T("toast.game_crashed", UiLanguage.En));
+        Assert.Contains("❓ Не могу запустить!", UiText.T("help.step.4", UiLanguage.Ru));
+        Assert.Contains("❓ Не могу запустить!", UiText.T("hint.dxgi_antivirus", UiLanguage.Ru));
+        Assert.Contains("Can't launch?", UiText.T("hint.dxgi_antivirus", UiLanguage.En));
+    }
 }
