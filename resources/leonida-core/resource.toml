@@ -1,6 +1,6 @@
 name = "leonida-core"
-version = "0.1.0"
+version = "0.3.0"
 author = "LeonidaNet (danik546783)"
-description = "LeonidaNet core: HWID auth/anticheat, HWID bans, position save, 5 roles, skin validation by group, comfort & streaming commands (ROADMAP 4.3 phase 3.1)."
+description = "LeonidaNet clean co-op core: HWID auth/anticheat, HWID bans, 5 roles + VIP, skin picker (/skin + launcher sync), /nick, position save, moderation + admin queue, global weather/time cycle (server.lua v0.3.0)."
 entry = "server.lua"
 enabled = true
