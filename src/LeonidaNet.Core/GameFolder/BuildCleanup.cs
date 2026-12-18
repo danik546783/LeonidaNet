@@ -103,6 +103,14 @@ public static class BuildCleanup
         ".vodka-install.lock",
     ];
 
+    // Базовые имена (БЕЗ расширения, регистронезависимо) последних файлов, которые обязаны
+    // удалиться при «🗑 Удалить сборку и мод»: .bat-скрипты архива Menyoo и README. В архивах
+    // они встречаются как «Install-Menyoo.bat», «install-menyoo» (без расширения),
+    // «INSTALL-MENYOO.BAT», «Readme.txt» и т.п. — вычищаем ЛЮБОЙ регистр и ЛЮБОЕ расширение
+    // (или его отсутствие), дополнительно к точным именам из AdditionalPurgeFiles.
+    private static readonly string[] UninstallPurgeBaseNames =
+        ["install-menyoo", "uninstall-menyoo", "update-menyoo", "readme"];
+
     // Родные файлы/папки GTA 6 — СТРОГО не удаляются (страховка от опечаток в списках зачистки).
     private static readonly string[] ProtectedNames =
     [
@@ -221,6 +229,8 @@ public static class BuildCleanup
     /// Общая зачистка корня игры: папки из <see cref="PurgeDirectories"/> (кроме защищённых data\ и pack\)
     /// и файлы (InjectedRootFiles + AdditionalPurgeFiles, кроме защищённых имён GTA 6).
     /// Перед удалением снимается атрибут ReadOnly — .lock- и системные файлы не пропускаются.
+    /// Финальная доочистка: Install/Uninstall/Update-Menyoo .bat и README в ЛЮБОМ регистре
+    /// и ЛЮБОМ/отсутствующем расширении (см. <see cref="UninstallPurgeBaseNames"/>).
     /// </summary>
     private static List<string> PurgeRoot(string gameFolder)
     {
@@ -248,7 +258,35 @@ public static class BuildCleanup
             removed.Add(path);
         }
 
+        // Гарантированная доочистка «последних 4 файлов»: Install-Menyoo.bat, Uninstall-Menyoo.bat,
+        // Update-Menyoo.bat и README — в любом регистре и с любым расширением (или без него):
+        // «install-menyoo», «UPDATE-MENYOO.BAT», «Readme.txt» и т.п.
+        foreach (string file in EnumerateRootFilesSafely(gameFolder))
+        {
+            string name = Path.GetFileName(file);
+            if (IsProtectedRootFile(name))
+                continue; // Страховка: родные файлы GTA 6 не трогаем.
+            if (!UninstallPurgeBaseNames.Contains(
+                    Path.GetFileNameWithoutExtension(name), StringComparer.OrdinalIgnoreCase))
+                continue;
+            DeleteFileWithRetry(file);
+            removed.Add(file);
+        }
+
         return removed;
+    }
+
+    /// <summary>Файлы верхнего уровня папки игры (best-effort: при недоступности корня — пустой список).</summary>
+    private static List<string> EnumerateRootFilesSafely(string gameFolder)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(gameFolder, "*", SearchOption.TopDirectoryOnly).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return []; // Доочистка не должна ломать основную зачистку.
+        }
     }
 
     /// <summary>

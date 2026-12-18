@@ -21,6 +21,13 @@
      (пути через '/', отсортированы) — ровно тот, что читает VpsMirrorClient.
   5. Удаляет временные `.zip` и чистит старые версии `< 0.70` из каталога-кэша
      версий (экономия места на диске VPS).
+   6. ВСЕГДА (даже без новых релизов) наполняет зеркало ПОЛНЫМ комплектом runtime-
+      компонентов Vodka в `files/`: `SDL3.dll`, `D3D12/D3D12Core.dll`,
+      `D3D12/d3d12SDKLayers.dll` (из NuGet Microsoft.Direct3D.D3D12 1.620.2) и
+      `dlss/nvngx_dlss.dll` — лаунчер в РФ без VPN качает их напрямую с нашего
+      зеркала по http, без внешнего SSL (nuget.org/github.com падают с
+      «The SSL connection could not be established»). Те же версии/URL/SHA-256,
+      что фиксирует VodkaComponentsInstaller.cs.
 
 Схема зеркала (http://82.24.145.109:8088/):
     <root>/manifest.json                 — версия раздачи (version/build_tag/file_count/generated)
@@ -500,6 +507,168 @@ def fetch_releases(repo: str, api: str = GITHUB_API, per_page: int = 30,
     return releases
 
 
+# ============================ Runtime-компоненты Vodka (SDL3 / D3D12 / DLSS) ============================
+
+# Версии/URL/SHA-256 тех же runtime-компонентов, что фиксирует VodkaComponentsInstaller.cs (C#).
+# Зеркало обязано ВСЕГДА содержать полный комплект в files/, чтобы лаунчер в РФ (без VPN)
+# качал их напрямую по http://82.24.145.109:8088/files/... без внешнего SSL.
+
+# SDL3 3.4.20 win-x64 (libsdl-org/SDL, релиз release-3.4.20) — DLL берётся из win32-x64 zip.
+RUNTIME_SDL3_VERSION = "3.4.20"
+RUNTIME_SDL3_ZIP_URL = ("https://github.com/libsdl-org/SDL/releases/download/"
+                        f"release-{RUNTIME_SDL3_VERSION}/SDL3-{RUNTIME_SDL3_VERSION}-win32-x64.zip")
+RUNTIME_SDL3_ZIP_SHA256 = "368bed8b24e44ad9ea372990814f2343fcfb9e468abb7f8f4a3bc146c7304752"
+RUNTIME_SDL3_ENTRY = "SDL3.dll"
+
+# D3D12 Agility SDK 1.620.2 (NuGet Microsoft.Direct3D.D3D12; nupkg — это zip).
+RUNTIME_D3D12_VERSION = "1.620.2"
+RUNTIME_D3D12_NUPKG_URL = ("https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/"
+                           f"{RUNTIME_D3D12_VERSION}/microsoft.direct3d.d3d12.{RUNTIME_D3D12_VERSION}.nupkg")
+RUNTIME_D3D12_NUPKG_SHA256 = "70489669c2bbeaf318b62d72b0ac3e753d521387bfc848c9763791c4e920bfcc"
+# Запись внутри nupkg -> путь в files/ зеркала (папка D3D12\ в корне игры).
+RUNTIME_D3D12_ENTRIES = {
+    "build/native/bin/x64/D3D12Core.dll": "D3D12/D3D12Core.dll",
+    "build/native/bin/x64/d3d12SDKLayers.dll": "D3D12/d3d12SDKLayers.dll",
+}
+
+# NVIDIA DLSS 310.9.16 — прямой файл из репозитория NVIDIA/DLSS (без архива).
+RUNTIME_DLSS_VERSION = "310.9.16"
+RUNTIME_DLSS_URL = ("https://github.com/NVIDIA/DLSS/raw/"
+                    "9981c6350dc58c0ce21f024fd65e31e851c31689/lib/Windows_x86_64/rel/nvngx_dlss.dll")
+
+# Целевой путь в files/ -> ожидаемый SHA-256 (те же хэши, что в VodkaComponentsInstaller.cs).
+DEFAULT_RUNTIME_SHA256: Dict[str, str] = {
+    "SDL3.dll": "66844f10251cc1c10619ed5d8e4e3224f564900ee6d69ba87d63de782addae40",
+    "D3D12/D3D12Core.dll": "70a6d47d335b4a15180544c01a35b84474522a369dc582d85fe057313a3aeaa0",
+    "D3D12/d3d12SDKLayers.dll": "3140822f550003d322b0a0681e0c40af7364c561296a1d7eeb96b3258c9cd32d",
+    "dlss/nvngx_dlss.dll": "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e",
+}
+
+
+@dataclass
+class RuntimeComponentsReport:
+    """Итог наполнения зеркала runtime-компонентами (для отчётов и тестов)."""
+    written: List[str] = field(default_factory=list)   # относительные пути, записанные в files/
+    errors: List[str] = field(default_factory=list)    # человекочитаемые ошибки (сеть/хеш/запись)
+
+
+def sync_runtime_components(mirror_root: str,
+                            download_fn: Callable[[str, str], None] = download_to_file,
+                            sha256map: Optional[Dict[str, str]] = None,
+                            archive_sha256: Optional[Dict[str, str]] = None,
+                            on_error: Optional[Callable[[str], None]] = None) -> RuntimeComponentsReport:
+    """Наполнить зеркало ПОЛНЫМ комплектом runtime-компонентов Vodka в <mirror_root>/files/.
+
+    Источники (те же, что в VodkaComponentsInstaller.cs):
+      * SDL3.dll — из win32-x64 zip релиза SDL3 3.4.20;
+      * D3D12/D3D12Core.dll и D3D12/d3d12SDKLayers.dll — из nupkg
+        Microsoft.Direct3D.D3D12 1.620.2 (nupkg — это zip);
+      * dlss/nvngx_dlss.dll — прямой файл из NVIDIA/DLSS.
+
+    Файл, который уже лежит в files/ с верным SHA-256, НЕ перекачивается. Ошибки
+    (сеть / битый хеш архива или файла / нет записи в архиве) НЕ прерывают процесс:
+    компонент пропускается, сообщение уходит в on_error и в report.errors — демон
+    повторит попытку на следующем такте. `sha256map` / `archive_sha256` переопределяют
+    ожидаемые хэши (юнит-тесты гоняют фейковые байты без реальной сети).
+    """
+    report = RuntimeComponentsReport()
+    expected = dict(DEFAULT_RUNTIME_SHA256)
+    if sha256map:
+        expected.update(sha256map)
+    archives = {"sdl3_zip": RUNTIME_SDL3_ZIP_SHA256, "d3d12_nupkg": RUNTIME_D3D12_NUPKG_SHA256}
+    if archive_sha256:
+        archives.update(archive_sha256)
+    fdir = Path(mirror_root) / FILES_DIRNAME
+
+    def _fail(msg: str) -> None:
+        report.errors.append(msg)
+        if on_error is not None:
+            on_error(msg)
+
+    def _needed(relpath: str) -> bool:
+        """True, если файла нет в files/ или его SHA-256 не совпал с эталонным."""
+        dest = fdir / relpath
+        if not dest.is_file():
+            return True
+        sha = expected.get(relpath)
+        return sha is not None and sha256_file(dest) != sha.lower()
+
+    def _emit(relpath: str, data: bytes) -> None:
+        """Записать файл в files/ ПОСЛЕ сверки SHA-256 (при несовпадении — ошибка, файл не трогаем)."""
+        sha = expected.get(relpath)
+        if sha is not None:
+            actual = hashlib.sha256(data).hexdigest()
+            if actual != sha.lower():
+                _fail(f"runtime '{relpath}': SHA-256 не совпал (ожидался {sha}, получен {actual})")
+                return
+        dest = fdir / relpath
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        report.written.append(relpath)
+
+    with tempfile.TemporaryDirectory(prefix="leonida-runtime-") as td:
+        # --- 1) SDL3.dll: win32-x64 zip релиза libsdl-org/SDL ---
+        try:
+            if _needed("SDL3.dll"):
+                zpath = Path(td) / "sdl3.zip"
+                download_fn(RUNTIME_SDL3_ZIP_URL, str(zpath))
+                if sha256_file(zpath) != archives["sdl3_zip"]:
+                    _fail("runtime 'SDL3.dll': SHA-256 архива SDL3 zip не совпал — компонент пропущен")
+                else:
+                    with zipfile.ZipFile(zpath) as zf:
+                        _emit("SDL3.dll", zf.read(RUNTIME_SDL3_ENTRY))
+        except Exception as exc:  # сеть/архив/запись — best-effort: демон повторит попытку.
+            _fail(f"runtime 'SDL3.dll': {exc}")
+
+        # --- 2) D3D12: nupkg (zip) Microsoft.Direct3D.D3D12 1.620.2 ---
+        try:
+            needed = [entry for entry, rel in RUNTIME_D3D12_ENTRIES.items() if _needed(rel)]
+            if needed:
+                npkg = Path(td) / "d3d12.nupkg"
+                download_fn(RUNTIME_D3D12_NUPKG_URL, str(npkg))
+                if sha256_file(npkg) != archives["d3d12_nupkg"]:
+                    _fail("runtime 'D3D12': SHA-256 nupkg не совпал — компонент пропущен")
+                else:
+                    with zipfile.ZipFile(npkg) as zf:
+                        for entry in needed:
+                            _emit(RUNTIME_D3D12_ENTRIES[entry], zf.read(entry))
+        except Exception as exc:  # best-effort, см. выше.
+            _fail(f"runtime 'D3D12': {exc}")
+
+        # --- 3) dlss/nvngx_dlss.dll: прямой файл NVIDIA/DLSS ---
+        try:
+            if _needed("dlss/nvngx_dlss.dll"):
+                dpath = Path(td) / "nvngx_dlss.dll"
+                download_fn(RUNTIME_DLSS_URL, str(dpath))
+                _emit("dlss/nvngx_dlss.dll", dpath.read_bytes())
+        except Exception as exc:  # best-effort, см. выше.
+            _fail(f"runtime 'dlss/nvngx_dlss.dll': {exc}")
+
+    return report
+
+
+def refresh_distribution(mirror_root: str) -> None:
+    """Перегенерировать files/SHA256SUMS.txt и manifest.json после изменения files/
+    (например, доложили runtime-компоненты): version/build_tag из текущего manifest.json
+    СОХРАНЯЮТСЯ, file_count и sums пересчитываются по всему дереву files/."""
+    mirror_root = Path(mirror_root)
+    fdir = files_dir(mirror_root)
+    mpath = manifest_path(mirror_root)
+    old: Dict[str, object] = {}
+    try:
+        with open(mpath, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            old = data
+    except (OSError, ValueError):
+        old = {}
+    manifest = build_manifest(
+        str(old.get("version") or ""), str(old.get("build_tag") or ""),
+        count_distribution_files(fdir))
+    write_text_atomic(sums_path(mirror_root), build_sums_text(fdir))
+    write_text_atomic(mpath, manifest_json(manifest))
+
+
 # ============================ Оркестрация: синхронизация одного релиза ============================
 
 
@@ -579,11 +748,17 @@ def run_once(mirror_root: str = MIRROR_ROOT, repo: str = LAUNCHER_REPO,
              api: str = GITHUB_API, cache_dir: str = CACHE_DIR,
              fetch_fn: Optional[Callable[[str], object]] = None,
              download_fn: Callable[[str, str], None] = download_to_file,
-             prune_junk: bool = True) -> Optional[SyncReport]:
+             prune_junk: bool = True,
+             sync_runtime: bool = True,
+             runtime_sha256: Optional[Dict[str, str]] = None,
+             runtime_archive_sha256: Optional[Dict[str, str]] = None,
+             on_runtime_error: Optional[Callable[[str], None]] = None) -> Optional[SyncReport]:
     """Одна проверка: найти самый свежий поддерживаемый релиз; если он новее текущего
-    manifest.json — синхронизировать. Всегда чистим кэш старых версий < 0.70.
+    manifest.json — синхронизировать. ВСЕГДА также наполняем зеркало полным комплектом
+    runtime-компонентов (SDL3/D3D12/DLSS, sync_runtime_components -> files/) и чистим
+    кэш старых версий < 0.70.
 
-    Возвращает SyncReport при фактической синхронизации, иначе None.
+    Возвращает SyncReport при фактической синхронизации релиза, иначе None.
     """
     releases = fetch_releases(repo, api=api, fetch_fn=fetch_fn)
     current = read_manifest_version(manifest_path(mirror_root))
@@ -598,6 +773,17 @@ def run_once(mirror_root: str = MIRROR_ROOT, repo: str = LAUNCHER_REPO,
             synced = sync_release(rel, mirror_root, download_fn=download_fn,
                                   prune_junk=prune_junk)
             break
+
+    # Полный комплект runtime-компонентов (SDL3/D3D12/DLSS) — ВСЕГДА, даже без новых
+    # релизов: лаунчер в РФ качает их напрямую с нашего зеркала без внешнего SSL.
+    # После записи новых файлов перегенерируем SHA256SUMS.txt + manifest.json.
+    if sync_runtime:
+        rt = sync_runtime_components(
+            mirror_root, download_fn=download_fn,
+            sha256map=runtime_sha256, archive_sha256=runtime_archive_sha256,
+            on_error=on_runtime_error)
+        if rt.written:
+            refresh_distribution(mirror_root)
 
     # Хозяйственная очистка: старые версии < 0.70 из кэша (экономия места на диске).
     cleanup_stale_versions(cache_dir)
@@ -620,6 +806,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--cache-dir", default=CACHE_DIR, help="каталог-кэш версий (чистка < 0.70)")
     ap.add_argument("--no-prune-junk", action="store_true",
                     help="не отсеивать системный мусор при распаковке")
+    ap.add_argument("--no-runtime", action="store_true",
+                    help="не наполнять зеркало runtime-компонентами (SDL3/D3D12/DLSS)")
     return ap
 
 
@@ -631,7 +819,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         try:
             return run_once(
                 mirror_root=args.mirror_root, repo=args.repo, api=args.api,
-                cache_dir=args.cache_dir, prune_junk=prune_junk)
+                cache_dir=args.cache_dir, prune_junk=prune_junk,
+                sync_runtime=not args.no_runtime,
+                on_runtime_error=lambda msg: print(
+                    f"[sync-mirror] runtime: {msg}", file=sys.stderr))
         except (urllib.error.URLError, OSError, ValueError, zipfile.BadZipFile) as exc:
             print(f"[sync-mirror] ОШИБКА проверки: {exc}", file=sys.stderr)
             return None

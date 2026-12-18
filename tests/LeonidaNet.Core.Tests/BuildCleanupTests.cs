@@ -345,4 +345,34 @@ public class BuildCleanupTests
         Assert.False(Directory.Exists(Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName)));
         Assert.Contains(Path.Combine(game, DirectLaunchSpec.LeonidaNetDirName), result.RemovedPaths);
     }
+
+    [Fact]
+    public void UninstallBuild_RemovesLastFourFiles_AnyCaseAnyExtension()
+    {
+        using var tmp = new TempDir();
+        string game = Path.Combine(tmp.Root, "game");
+        Directory.CreateDirectory(game);
+        // Последние 4 файла архивов Menyoo/Vodka в разных регистрах и с любым расширением
+        // (или без него) — «🗑 Удалить сборку и мод» обязан снести ВСЕ варианты.
+        string[] leftovers =
+        [
+            "Install-Menyoo.bat", "install-menyoo", "Uninstall-Menyoo.BAT",
+            "update-menyoo", "UPDATE-MENYOO.BAT", "README", "Readme.txt",
+        ];
+        foreach (string file in leftovers)
+            File.WriteAllText(Path.Combine(game, file), "junk");
+        // Родной файл GTA 6 — СТРОГО не трогаем.
+        File.WriteAllText(Path.Combine(game, "game_scarlett_master.exe"), "game");
+
+        BuildUninstallResult result = BuildCleanup.UninstallBuild(game, profileFolder: null);
+
+        foreach (string file in leftovers)
+        {
+            string path = Path.Combine(game, file);
+            Assert.False(File.Exists(path), file + " должен быть удалён");
+            Assert.Contains(result.RemovedPaths, p =>
+                string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        }
+        Assert.True(File.Exists(Path.Combine(game, "game_scarlett_master.exe")));
+    }
 }

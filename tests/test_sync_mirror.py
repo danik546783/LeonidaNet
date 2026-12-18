@@ -469,3 +469,134 @@ def test_run_once_cleans_stale_cache(sm, tmp_path):
                 download_fn=lambda u, d: Path(d).write_bytes(b""))
     assert not (cache / "v0.6.9").exists()   # старьё < 0.70 вычищено
     assert (cache / "v0.7.4").is_dir()        # актуальное на месте
+
+
+# ============================ Runtime-компоненты (SDL3 / D3D12 / DLSS) ============================
+
+
+def _sha_bytes(b: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(b).hexdigest()
+
+
+def test_sync_runtime_components_writes_full_set(sm, tmp_path):
+    """Полный комплект: SDL3.dll + D3D12 (2 dll из nupkg) + DLSS ложатся в files/."""
+    mirror = tmp_path / "mirror"
+    sdl, core, layers, dlss = b"sdl-bytes", b"core-bytes", b"layers-bytes", b"dlss-bytes"
+    sdl_zip = _zip_bytes([(sm.RUNTIME_SDL3_ENTRY, sdl)])
+    nupkg = _zip_bytes([
+        ("build/native/bin/x64/D3D12Core.dll", core),
+        ("build/native/bin/x64/d3d12SDKLayers.dll", layers),
+    ])
+    url_map = {
+        sm.RUNTIME_SDL3_ZIP_URL: sdl_zip,
+        sm.RUNTIME_D3D12_NUPKG_URL: nupkg,
+        sm.RUNTIME_DLSS_URL: dlss,
+    }
+    calls = []
+
+    def fake_dl(url, dest):
+        calls.append(url)
+        Path(dest).write_bytes(url_map[url])
+
+    report = sm.sync_runtime_components(
+        str(mirror), download_fn=fake_dl,
+        sha256map={"SDL3.dll": _sha_bytes(sdl),
+                   "D3D12/D3D12Core.dll": _sha_bytes(core),
+                   "D3D12/d3d12SDKLayers.dll": _sha_bytes(layers),
+                   "dlss/nvngx_dlss.dll": _sha_bytes(dlss)},
+        archive_sha256={"sdl3_zip": _sha_bytes(sdl_zip),
+                        "d3d12_nupkg": _sha_bytes(nupkg)})
+
+    assert report.errors == []
+    assert sorted(report.written) == ["D3D12/D3D12Core.dll", "D3D12/d3d12SDKLayers.dll",
+                                      "SDL3.dll", "dlss/nvngx_dlss.dll"]
+    fdir = mirror / "files"
+    assert (fdir / "SDL3.dll").read_bytes() == sdl
+    assert (fdir / "D3D12" / "D3D12Core.dll").read_bytes() == core
+    assert (fdir / "D3D12" / "d3d12SDKLayers.dll").read_bytes() == layers
+    assert (fdir / "dlss" / "nvngx_dlss.dll").read_bytes() == dlss
+    assert len(calls) == 3  # zip SDL3 + nupkg D3D12 + прямой файл DLSS
+
+
+def test_sync_runtime_components_skips_existing(sm, tmp_path):
+    """Файлы, уже лежащие в files/ с верным SHA-256, НЕ перекачиваются."""
+    mirror = tmp_path / "mirror"
+    fdir = mirror / "files"
+    payload = {"SDL3.dll": b"sdl", "D3D12/D3D12Core.dll": b"core",
+               "D3D12/d3d12SDKLayers.dll": b"layers", "dlss/nvngx_dlss.dll": b"dlss"}
+    sha_map = {}
+    for rel, data in payload.items():
+        dest = fdir / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        sha_map[rel] = _sha_bytes(data)
+
+    def no_dl(url, dest):
+        raise AssertionError("скачиваний не должно происходить")
+
+    report = sm.sync_runtime_components(str(mirror), download_fn=no_dl, sha256map=sha_map)
+    assert report.written == []
+    assert report.errors == []
+
+
+def test_sync_runtime_components_hash_mismatch_reports_error(sm, tmp_path):
+    """Битые байты «сети» (реальные эталонные хэши) -> ошибки, файлы НЕ записываются."""
+    mirror = tmp_path / "mirror"
+    sdl_zip = _zip_bytes([(sm.RUNTIME_SDL3_ENTRY, b"fake-sdl")])
+    nupkg = _zip_bytes([
+        ("build/native/bin/x64/D3D12Core.dll", b"fake-core"),
+        ("build/native/bin/x64/d3d12SDKLayers.dll", b"fake-layers"),
+    ])
+    url_map = {sm.RUNTIME_SDL3_ZIP_URL: sdl_zip, sm.RUNTIME_D3D12_NUPKG_URL: nupkg,
+               sm.RUNTIME_DLSS_URL: b"fake-dlss"}
+
+    def fake_dl(url, dest):
+        Path(dest).write_bytes(url_map[url])
+
+    errors = []
+    report = sm.sync_runtime_components(str(mirror), download_fn=fake_dl,
+                                        on_error=errors.append)
+    assert report.written == []
+    assert errors  # по каждой компоненте собрана ошибка
+    assert not (mirror / "files" / "SDL3.dll").exists()
+    assert not (mirror / "files" / "D3D12").exists()
+    assert not (mirror / "files" / "dlss").exists()
+
+
+def test_run_once_syncs_runtime_components_and_refresh_sums(sm, tmp_path):
+    """run_once БЕЗ релизов всё равно наполняет files/ runtime-компонентами и
+    перегенерирует SHA256SUMS.txt + manifest.json."""
+    mirror = tmp_path / "mirror"
+    sdl, core, layers, dlss = b"sdl", b"core", b"layers", b"dlss"
+    sdl_zip = _zip_bytes([(sm.RUNTIME_SDL3_ENTRY, sdl)])
+    nupkg = _zip_bytes([
+        ("build/native/bin/x64/D3D12Core.dll", core),
+        ("build/native/bin/x64/d3d12SDKLayers.dll", layers),
+    ])
+    url_map = {sm.RUNTIME_SDL3_ZIP_URL: sdl_zip, sm.RUNTIME_D3D12_NUPKG_URL: nupkg,
+               sm.RUNTIME_DLSS_URL: dlss}
+
+    def fake_dl(url, dest):
+        Path(dest).write_bytes(url_map[url])
+
+    report = sm.run_once(
+        mirror_root=str(mirror), cache_dir=str(tmp_path / "cache"),
+        fetch_fn=lambda url: [],  # релизов нет вообще
+        download_fn=fake_dl,
+        runtime_sha256={"SDL3.dll": _sha_bytes(sdl),
+                        "D3D12/D3D12Core.dll": _sha_bytes(core),
+                        "D3D12/d3d12SDKLayers.dll": _sha_bytes(layers),
+                        "dlss/nvngx_dlss.dll": _sha_bytes(dlss)},
+        runtime_archive_sha256={"sdl3_zip": _sha_bytes(sdl_zip),
+                                "d3d12_nupkg": _sha_bytes(nupkg)})
+
+    assert report is None  # синхронизации релиза не было
+    fdir = mirror / "files"
+    assert (fdir / "SDL3.dll").read_bytes() == sdl
+    assert (fdir / "D3D12" / "d3d12SDKLayers.dll").read_bytes() == layers
+    # SHA256SUMS.txt + manifest.json перегенерированы и включают новые файлы.
+    sums = (fdir / "SHA256SUMS.txt").read_text(encoding="utf-8")
+    assert "SDL3.dll" in sums and "D3D12/d3d12SDKLayers.dll" in sums
+    manifest = json.loads((mirror / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["file_count"] == 4

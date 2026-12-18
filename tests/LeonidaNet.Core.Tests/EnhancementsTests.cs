@@ -1,5 +1,6 @@
 namespace LeonidaNet.Core.Tests;
 
+using System.IO.Compression;
 using LeonidaNet.Core.Downloading;
 using LeonidaNet.Core.GameFolder;
 using LeonidaNet.Core.Gpu;
@@ -496,12 +497,26 @@ public class VodkaComponentsTests
         var plan = VodkaComponentsInstaller.BuildPlan(nvidiaGpu: false);
         var d3d12 = plan.Components.First();
 
-        var file = Assert.Single(d3d12.Files);
-        Assert.Equal(Path.Combine("D3D12", "D3D12Core.dll"), file.TargetRelativePath);
+        // Полный набор Agility SDK: D3D12Core.dll + d3d12SDKLayers.dll (тот же нупак 1.620.2).
+        Assert.Equal(2, d3d12.Files.Count);
+        Assert.Equal(Path.Combine("D3D12", "D3D12Core.dll"), d3d12.Files[0].TargetRelativePath);
         // Источник — запись внутри nupkg (Agility SDK), а не голый URL.
-        Assert.Equal("build/native/bin/x64/D3D12Core.dll", file.SourceEntryOrUrl);
-        Assert.True(BuildDownloader.IsSha256Pinned(file.Sha256));
+        Assert.Equal("build/native/bin/x64/D3D12Core.dll", d3d12.Files[0].SourceEntryOrUrl);
+        Assert.Equal(Path.Combine("D3D12", "d3d12SDKLayers.dll"), d3d12.Files[1].TargetRelativePath);
+        Assert.Equal("build/native/bin/x64/d3d12SDKLayers.dll", d3d12.Files[1].SourceEntryOrUrl);
+        Assert.All(d3d12.Files, f => Assert.True(BuildDownloader.IsSha256Pinned(f.Sha256)));
         Assert.True(BuildDownloader.IsSha256Pinned(d3d12.ArchiveSha256!));
+    }
+
+    [Fact]
+    public void BuildMirrorFileUrl_NormalizesSeparatorsAndTrailingSlash()
+    {
+        Assert.Equal("http://mirror.local/files/D3D12/D3D12Core.dll",
+            VodkaComponentsInstaller.BuildMirrorFileUrl("http://mirror.local/", @"D3D12\D3D12Core.dll"));
+        Assert.Equal("http://mirror.local/files/SDL3.dll",
+            VodkaComponentsInstaller.BuildMirrorFileUrl("http://mirror.local", "SDL3.dll"));
+        Assert.Equal("http://mirror.local/files/dlss/nvngx_dlss.dll",
+            VodkaComponentsInstaller.BuildMirrorFileUrl("http://mirror.local", "dlss/nvngx_dlss.dll"));
     }
 
     [Fact]
@@ -537,6 +552,9 @@ public class VodkaComponentsTests
         using var tmp = new TempDir();
         var downloader = new BuildDownloader(new HttpClient());
         var installer = new VodkaComponentsInstaller(downloader);
+        // Зеркало выключено — детерминизм: тест проверяет отчёт об ошибке ВНЕШНЕГО
+        // HTTPS, а не реальную доступность нашего VPS-зеркала (без сети/с VPN-фолбэком).
+        installer.MirrorBaseUrl = null;
 
         // Невалидный HTTPS-хост → компонент помечается неустановленным, исключение не всплывает.
         var plan = new VodkaComponentPlan("test",
@@ -563,5 +581,126 @@ public class VodkaComponentsTests
 
         await Assert.ThrowsAsync<DirectoryNotFoundException>(
             () => installer.InstallAsync(Path.Combine(tmp.Root, "no-such-dir"), plan));
+    }
+
+    [Fact]
+    public async Task InstallAsync_MirrorFirst_ServesFileWithoutExternalHttps()
+    {
+        using var tmp = new TempDir();
+        byte[] content = "sdl3-mirror"u8.ToArray();
+        string sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
+
+        // Зеркало отдаёт файл; «архив» плана смотрит на невалидный хост — он не нужен вовсе.
+        string mirrorUrl = VodkaComponentsInstaller.BuildMirrorFileUrl(
+            VpsMirrorClient.DefaultBaseUrl, "SDL3.dll");
+        var stub = new StubHttpMessageHandler(req =>
+            req.RequestUri!.ToString() == mirrorUrl
+                ? StubHttpMessageHandler.Bytes(content)
+                : StubHttpMessageHandler.Text("nope", System.Net.HttpStatusCode.NotFound));
+        using var http = new HttpClient(stub);
+        var installer = new VodkaComponentsInstaller(new BuildDownloader(http));
+
+        var plan = new VodkaComponentPlan("test",
+        [
+            new VodkaComponent("sdl3", "https://leonida-invalid-host.invalid/x.zip",
+                "0000000000000000000000000000000000000000000000000000000000000000",
+                [new VodkaComponentFile("SDL3.dll", "SDL3.dll", sha)]),
+        ]);
+
+        VodkaInstallSummary summary = await installer.InstallAsync(tmp.Root, plan);
+
+        Assert.True(summary.AllInstalled);
+        Assert.True(summary.Results[0].Downloaded);
+        Assert.Equal(content, await File.ReadAllBytesAsync(Path.Combine(tmp.Root, "SDL3.dll")));
+        // ВСЕ запросы ушли только на зеркало — внешний HTTPS не потребовался.
+        Assert.NotEmpty(stub.Requests);
+        Assert.All(stub.Requests, r => Assert.StartsWith(
+            VpsMirrorClient.DefaultBaseUrl, r.Uri.ToString(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task InstallAsync_Mirror404_FallsBackToHttpsArchive()
+    {
+        using var tmp = new TempDir();
+        byte[] content = "sdl3-https"u8.ToArray();
+        string fileSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant();
+
+        // Настоящий zip-архив с записью "SDL3.dll" — формат запасного HTTPS-источника.
+        using var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            ZipArchiveEntry entry = archive.CreateEntry("SDL3.dll");
+            using Stream entryStream = entry.Open();
+            entryStream.Write(content);
+        }
+        byte[] zipBytes = ms.ToArray();
+        string archiveSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(zipBytes)).ToLowerInvariant();
+
+        var stub = new StubHttpMessageHandler(req =>
+        {
+            string url = req.RequestUri!.ToString();
+            // Файла на зеркале нет (404) — установщик обязан откатиться на HTTPS-архив.
+            if (url.StartsWith(VpsMirrorClient.DefaultBaseUrl, StringComparison.OrdinalIgnoreCase))
+                return StubHttpMessageHandler.Text("nope", System.Net.HttpStatusCode.NotFound);
+            return StubHttpMessageHandler.Bytes(zipBytes);
+        });
+        using var http = new HttpClient(stub);
+        var installer = new VodkaComponentsInstaller(new BuildDownloader(http));
+
+        var plan = new VodkaComponentPlan("test",
+        [
+            new VodkaComponent("sdl3", "https://archive.invalid/SDL3.zip", archiveSha,
+                [new VodkaComponentFile("SDL3.dll", "SDL3.dll", fileSha)]),
+        ]);
+
+        VodkaInstallSummary summary = await installer.InstallAsync(tmp.Root, plan);
+
+        Assert.True(summary.AllInstalled);
+        Assert.Equal(content, await File.ReadAllBytesAsync(Path.Combine(tmp.Root, "SDL3.dll")));
+        // Попытка к зеркалу была, затем фолбэк на внешний HTTPS-архив.
+        Assert.Contains(stub.Requests, r => r.Uri.ToString().StartsWith(
+            VpsMirrorClient.DefaultBaseUrl, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(stub.Requests, r => r.Uri.ToString().StartsWith(
+            "https://archive.invalid/", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task InstallAsync_MirrorHashMismatch_FallsBackToHttps()
+    {
+        using var tmp = new TempDir();
+        byte[] goodContent = "sdl3-https-good"u8.ToArray();
+        string fileSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(goodContent)).ToLowerInvariant();
+
+        using var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            ZipArchiveEntry entry = archive.CreateEntry("SDL3.dll");
+            using Stream entryStream = entry.Open();
+            entryStream.Write(goodContent);
+        }
+        byte[] zipBytes = ms.ToArray();
+        string archiveSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(zipBytes)).ToLowerInvariant();
+
+        var stub = new StubHttpMessageHandler(req =>
+        {
+            string url = req.RequestUri!.ToString();
+            // Зеркало отдаёт БИТЫЕ байты (хеш не совпадёт) — откат на HTTPS-архив.
+            if (url.StartsWith(VpsMirrorClient.DefaultBaseUrl, StringComparison.OrdinalIgnoreCase))
+                return StubHttpMessageHandler.Bytes("corrupt-bytes"u8.ToArray());
+            return StubHttpMessageHandler.Bytes(zipBytes);
+        });
+        using var http = new HttpClient(stub);
+        var installer = new VodkaComponentsInstaller(new BuildDownloader(http));
+
+        var plan = new VodkaComponentPlan("test",
+        [
+            new VodkaComponent("sdl3", "https://archive.invalid/SDL3.zip", archiveSha,
+                [new VodkaComponentFile("SDL3.dll", "SDL3.dll", fileSha)]),
+        ]);
+
+        VodkaInstallSummary summary = await installer.InstallAsync(tmp.Root, plan);
+
+        Assert.True(summary.AllInstalled);
+        Assert.Equal(goodContent, await File.ReadAllBytesAsync(Path.Combine(tmp.Root, "SDL3.dll")));
     }
 }

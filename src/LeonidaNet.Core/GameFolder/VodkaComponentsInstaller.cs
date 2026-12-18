@@ -8,6 +8,14 @@ namespace LeonidaNet.Core.GameFolder;
 /// что в оригинальном scripts\get-runtimes.ps1 пакета Vodka):
 /// D3D12 Agility SDK 1.620.2 (nuget.org), SDL3 3.4.20 (GitHub) и DLSS 310.9.16 (NVIDIA, NVIDIA GPU).
 ///
+/// ПРИОРИТЕТ — наше VPS-зеркало (http://82.24.145.109:8088/files/&lt;путь&gt;, см. VpsMirrorClient):
+/// каждый файл компонента (SDL3.dll, D3D12\D3D12Core.dll, D3D12\d3d12SDKLayers.dll,
+/// dlss\nvngx_dlss.dll) сначала пробуется скачать напрямую с зеркала (sync_mirror.py
+/// всегда держит там полный комплект). Внешние HTTPS-источники (nuget.org / github.com)
+/// используются ТОЛЬКО как запасной вариант — в РФ без VPN они падают с
+/// «The SSL connection could not be established». Зеркало недоступно / файла там нет /
+/// хеш не совпал — молча откат на HTTPS.
+///
 /// ЖЁСТКИЙ ЗАПРЕТ на засорение корня игры: в корень папки с GTA 6 кладутся ТОЛЬКО файлы
 /// минимального набора загрузчика (BuildCleanup.AllowedRootFiles/AllowedRootDirectories) —
 /// D3D12\ (Agility SDK), SDL3.dll и dlss\ (резолвится относительно папки игры: WorkingDirectory
@@ -26,6 +34,25 @@ public sealed class VodkaComponentsInstaller
         _downloader = downloader ?? throw new ArgumentNullException(nameof(downloader));
     }
 
+    /// <summary>
+    /// Базовый адрес нашего VPS-зеркала для прямых файлов runtime-компонентов
+    /// (http://82.24.145.109:8088/files/&lt;TargetRelativePath&gt;). null/пусто — зеркалирование
+    /// отключено, компонент сразу качается с внешнего HTTPS-источника (юнит-тесты).
+    /// </summary>
+    public string? MirrorBaseUrl { get; set; } = VpsMirrorClient.DefaultBaseUrl;
+
+    /// <summary>
+    /// URL файла компонента на VPS-зеркале: базовый адрес + '/files/' + относительный путь
+    /// в папке игры (разделители нормализуются в '/', ведущий '/' срезается).
+    /// </summary>
+    public static string BuildMirrorFileUrl(string mirrorBaseUrl, string targetRelativePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mirrorBaseUrl);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetRelativePath);
+        string normalized = targetRelativePath.Replace('\\', '/').TrimStart('/');
+        return $"{mirrorBaseUrl.Trim().TrimEnd('/')}/files/{normalized}";
+    }
+
     // Microsoft Direct3D 12 Agility SDK 1.620.2 (nuget.org; тот же нупак и хэши,
     // что фиксирует get-runtimes.ps1 Vodka).
     public const string AgilitySdkVersion = "1.620.2";
@@ -35,6 +62,10 @@ public sealed class VodkaComponentsInstaller
         "70489669c2bbeaf318b62d72b0ac3e753d521387bfc848c9763791c4e920bfcc";
     private const string AgilitySdkD3D12CoreSha256 =
         "70a6d47d335b4a15180544c01a35b84474522a369dc582d85fe057313a3aeaa0";
+    // d3d12SDKLayers.dll — слой отладки Agility SDK (тот же нупак 1.620.2); хеш
+    // вычислен по build/native/bin/x64/d3d12SDKLayers.dll того же nupkg.
+    private const string AgilitySdkD3D12SdkLayersSha256 =
+        "3140822f550003d322b0a0681e0c40af7364c561296a1d7eeb96b3258c9cd32d";
 
     // SDL3 3.4.20 win-x64 (libsdl-org/SDL, релиз release-3.4.20).
     public const string Sdl3Version = "3.4.20";
@@ -70,6 +101,10 @@ public sealed class VodkaComponentsInstaller
                         TargetRelativePath: Path.Combine("D3D12", "D3D12Core.dll"),
                         SourceEntryOrUrl: "build/native/bin/x64/D3D12Core.dll",
                         Sha256: AgilitySdkD3D12CoreSha256),
+                    new VodkaComponentFile(
+                        TargetRelativePath: Path.Combine("D3D12", "d3d12SDKLayers.dll"),
+                        SourceEntryOrUrl: "build/native/bin/x64/d3d12SDKLayers.dll",
+                        Sha256: AgilitySdkD3D12SdkLayersSha256),
                 ]),
             new(
                 Name: "SDL3 " + Sdl3Version,
@@ -174,6 +209,14 @@ public sealed class VodkaComponentsInstaller
             Directory.CreateDirectory(tempDir);
             try
             {
+                // 1) ПРИОРИТЕТ — наше VPS-зеркало (http://82.24.145.109:8088/files/<путь>):
+                //    прямые файлы без внешнего SSL. В РФ без VPN nuget.org/github.com падают
+                //    с «The SSL connection could not be established», зеркало отдаёт по http.
+                if (await TryInstallFromMirrorAsync(
+                        gameFolder, component, tempDir, ct, progress).ConfigureAwait(false))
+                    return new VodkaComponentInstallResult(component.Name, Installed: true, Downloaded: true);
+
+                // 2) ЗАПАСНОЙ ВАРИАНТ — оригинальные HTTPS-источники (nupkg/zip/raw).
                 if (component.ArchiveSha256 is { } archiveSha)
                 {
                     var archivePath = await DownloadToTempAsync(component.Url, tempDir, ct, progress).ConfigureAwait(false);
@@ -213,8 +256,52 @@ public sealed class VodkaComponentsInstaller
         }
     }
 
+    /// <summary>
+    /// Попытка установить компонент напрямую с нашего VPS-зеркала
+    /// (http://82.24.145.109:8088/files/&lt;TargetRelativePath&gt;): каждый файл скачивается
+    /// поштучно, сверяется по SHA-256 и переносится в папку игры (те же проверки, что
+    /// и у внешнего источника). Зеркало недоступно / файла там нет (404) / хеш не совпал
+    /// — false, и вызывающий код откатывается на внешний HTTPS-источник.
+    /// Отмена (ct) пробрасывается наверх — «⏹ Остановить» прерывает и скачивание с зеркала.
+    /// </summary>
+    private async Task<bool> TryInstallFromMirrorAsync(
+        string gameFolder, VodkaComponent component, string tempDir,
+        CancellationToken ct, IProgress<DownloadProgress>? progress)
+    {
+        string? mirrorBase = MirrorBaseUrl;
+        if (string.IsNullOrWhiteSpace(mirrorBase))
+            return false; // зеркалирование отключено — сразу внешний HTTPS.
+
+        try
+        {
+            foreach (var file in component.Files)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (FileMatches(gameFolder, file))
+                    continue;
+                string url = BuildMirrorFileUrl(mirrorBase!, file.TargetRelativePath);
+                // http разрешён ТОЛЬКО здесь: URL гарантированно собран из базового адреса
+                // нашего зеркала (та же защита, что у VpsMirrorClient.IsAllowedUrl).
+                var tempFile = await DownloadToTempAsync(
+                    url, tempDir, ct, progress, allowHttp: true).ConfigureAwait(false);
+                VerifySha256(tempFile, file.Sha256, component.Name);
+                MoveToGameFolder(gameFolder, file, tempFile);
+            }
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return false; // 404/5xx/SSL/таймаут/битый хеш — молча откатываемся на HTTPS.
+        }
+    }
+
     private async Task<string> DownloadToTempAsync(
-        string url, string tempDir, CancellationToken ct, IProgress<DownloadProgress>? progress)
+        string url, string tempDir, CancellationToken ct, IProgress<DownloadProgress>? progress,
+        bool allowHttp = false)
     {
         var asset = new GitHubAsset
         {
@@ -222,7 +309,7 @@ public sealed class VodkaComponentsInstaller
             BrowserDownloadUrl = url,
         };
         return await _downloader
-            .DownloadAsync(asset, Path.Combine(tempDir, asset.Name + ".download"), null, progress, ct)
+            .DownloadAsync(asset, Path.Combine(tempDir, asset.Name + ".download"), null, progress, ct, allowHttp)
             .ConfigureAwait(false);
     }
 
